@@ -49,6 +49,24 @@ struct FFPGHealthTuning
 
 	/** docs/02 §2.4 정적 지형 충돌. */
 	UPROPERTY() float TerrainCollisionDamage = 60.f;
+
+	/**
+	 * 같은 원인으로 연속 피격되는 것을 막는 최소 간격(초).
+	 *
+	 * 없으면 지형에 닿아 있는 **매 프레임** 데미지가 들어가 60fps에서
+	 * 0.03초 만에 죽습니다. 실제로 그 사고가 났습니다 — 스폰 지점이 지면
+	 * 높이(ALT 1m)라 시작하자마자 격추됐습니다.
+	 */
+	UPROPERTY() float DamageCooldownSec = 1.0f;
+
+	/**
+	 * 스폰 직후 무적 시간(초).
+	 *
+	 * docs/02 §2.6의 시작 시퀀스(T-8s 탑승 → T-0 입력 활성화)가 아직 없어
+	 * 기체가 스폰과 동시에 지형에 놓입니다. 이 유예가 없으면 조작을 시작하기도
+	 * 전에 죽습니다. 시작 연출이 들어오면 값을 재검토하십시오.
+	 */
+	UPROPERTY() float SpawnInvulnerabilitySec = 3.0f;
 };
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FFPGOnDamaged, float /*Amount*/, AActor* /*Instigator*/);
@@ -97,6 +115,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "FPG|Health")
 	bool IsDead() const { return CurrentHP <= 0.f; }
 
+	/** 스폰 무적 또는 피격 쿨다운으로 지금 데미지를 받지 않는 상태인가. */
+	UFUNCTION(BlueprintPure, Category = "FPG|Health")
+	bool IsInvulnerable() const { return GetInvulnerableRemaining() > 0.f; }
+
+	/** 남은 무적 시간(초). HUD 표시용. */
+	UFUNCTION(BlueprintPure, Category = "FPG|Health")
+	float GetInvulnerableRemaining() const;
+
 	/** 현재 손상 상태에 해당하는 비행 성능 배율 (docs/02 §2.5). */
 	FFPGFlightModifiers GetFlightModifiers() const;
 
@@ -131,4 +157,14 @@ private:
 
 	/** 상태 전이 알림을 중복 발송하지 않기 위한 캐시. */
 	EDamageState LastBroadcastState = EDamageState::Healthy;
+
+	/**
+	 * 무적 판정용 시각.
+	 *
+	 * 월드 시각을 씁니다. SimulateMove()와 달리 여기는 순수 함수가 아니고
+	 * P4의 적용 대상도 아닙니다 — HP는 애초에 예측하지 않는 자원이라(P3)
+	 * 서버 시각 하나만 있으면 됩니다.
+	 */
+	float SpawnTimeSeconds = -1.f;
+	float LastDamageTimeSeconds = -1.f;
 };

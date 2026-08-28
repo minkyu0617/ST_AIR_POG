@@ -44,6 +44,8 @@ namespace
 		static const FName CriticalMaxSpeed(TEXT("CRITICAL_MAX_SPEED_MULT"));
 		static const FName CriticalTurnRate(TEXT("CRITICAL_TURN_RATE_MULT"));
 		static const FName TerrainCollisionDamage(TEXT("TERRAIN_COLLISION_DAMAGE"));
+		static const FName DamageCooldown(TEXT("DAMAGE_COOLDOWN_SEC"));
+		static const FName SpawnInvulnerability(TEXT("SPAWN_INVULNERABILITY_SEC"));
 	}
 }
 
@@ -166,6 +168,8 @@ void UFPGDataRegistry::BuildHealthTuning(FFPGHealthTuning& Out) const
 	Out.CriticalMaxSpeedMult   = GetHealthValue(HealthKeys::CriticalMaxSpeed,      Out.CriticalMaxSpeedMult);
 	Out.CriticalTurnRateMult   = GetHealthValue(HealthKeys::CriticalTurnRate,      Out.CriticalTurnRateMult);
 	Out.TerrainCollisionDamage = GetHealthValue(HealthKeys::TerrainCollisionDamage, Out.TerrainCollisionDamage);
+	Out.DamageCooldownSec        = GetHealthValue(HealthKeys::DamageCooldown,       Out.DamageCooldownSec);
+	Out.SpawnInvulnerabilitySec  = GetHealthValue(HealthKeys::SpawnInvulnerability, Out.SpawnInvulnerabilitySec);
 }
 
 bool UFPGDataRegistry::BuildFlightParams(FName AircraftId, FFPGFlightParams& Out) const

@@ -191,9 +191,11 @@ void AFPGDebugHUD::DrawFlightPanel(const UFlightMovementComponent& Movement, flo
 	if (HealthComp)
 	{
 		const EDamageState Damage = HealthComp->GetDamageState();
+		const float InvulnLeft = HealthComp->GetInvulnerableRemaining();
 		DrawText(
-			FString::Printf(TEXT("HP   %.0f / %.0f   %s"),
-				HealthComp->GetCurrentHP(), HealthComp->GetMaxHP(), DamageStateText(Damage)),
+			FString::Printf(TEXT("HP   %.0f / %.0f   %s%s"),
+				HealthComp->GetCurrentHP(), HealthComp->GetMaxHP(), DamageStateText(Damage),
+				InvulnLeft > 0.f ? *FString::Printf(TEXT("  [무적 %.1fs]"), InvulnLeft) : TEXT("")),
 			DamageStateColor(Damage), PanelX, Y, nullptr, Scale);
 		Y += LineHeight;
 		DrawBar(PanelX, Y, BarWidth, HealthComp->GetHealthRatio(), DamageStateColor(Damage));

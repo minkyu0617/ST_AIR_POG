@@ -25,6 +25,11 @@ void UFPGHealthComponent::BeginPlay()
 {
 	Super::BeginPlay();
 	LastBroadcastState = GetDamageState();
+
+	if (const UWorld* World = GetWorld())
+	{
+		SpawnTimeSeconds = World->GetTimeSeconds();
+	}
 }
 
 void UFPGHealthComponent::InitializeFromData(float InMaxHP, const FFPGHealthTuning& InTuning)
@@ -37,6 +42,37 @@ void UFPGHealthComponent::InitializeFromData(float InMaxHP, const FFPGHealthTuni
 	}
 	CurrentHP = MaxHP;
 	LastBroadcastState = EDamageState::Healthy;
+
+	// 무적 시계를 여기서도 다시 잡습니다. BeginPlay 순서에 따라 데이터 주입이
+	// 나중일 수 있고, 그러면 스폰 유예가 이미 지나간 것으로 계산됩니다.
+	if (const UWorld* World = GetWorld())
+	{
+		SpawnTimeSeconds = World->GetTimeSeconds();
+	}
+	LastDamageTimeSeconds = -1.f;
+}
+
+float UFPGHealthComponent::GetInvulnerableRemaining() const
+{
+	const UWorld* World = GetWorld();
+	if (!World)
+	{
+		return 0.f;
+	}
+
+	const float Now = World->GetTimeSeconds();
+	float Remaining = 0.f;
+
+	if (SpawnTimeSeconds >= 0.f)
+	{
+		Remaining = FMath::Max(Remaining, (SpawnTimeSeconds + Tuning.SpawnInvulnerabilitySec) - Now);
+	}
+	if (LastDamageTimeSeconds >= 0.f)
+	{
+		Remaining = FMath::Max(Remaining, (LastDamageTimeSeconds + Tuning.DamageCooldownSec) - Now);
+	}
+
+	return FMath::Max(Remaining, 0.f);
 }
 
 EDamageState UFPGHealthComponent::GetDamageState() const
@@ -97,8 +133,21 @@ float UFPGHealthComponent::ApplyDamage(float Amount, AActor* Instigator)
 		return 0.f;
 	}
 
+	// 🔴 무적 판정. 이게 없으면 지형에 닿아 있는 매 프레임 데미지가 들어가
+	//    60fps에서 0.03초 만에 죽습니다. 스폰 지점이 지면 높이일 때 실제로
+	//    그 사고가 났습니다 — 조작을 시작하기도 전에 격추됐습니다.
+	if (IsInvulnerable())
+	{
+		return 0.f;
+	}
+
 	const float Applied = FMath::Min(Amount, CurrentHP);
 	CurrentHP -= Applied;
+
+	if (const UWorld* World = GetWorld())
+	{
+		LastDamageTimeSeconds = World->GetTimeSeconds();
+	}
 
 	OnDamaged.Broadcast(Applied, Instigator);
 
@@ -145,6 +194,15 @@ void UFPGHealthComponent::ResetToFull()
 	}
 
 	CurrentHP = MaxHP;
+
+	// 부활·정비소 회복 모두 무적 시계를 다시 잡습니다. 회복 직후 같은 지형에
+	// 다시 닿아 즉사하면 회복한 의미가 없습니다.
+	if (const UWorld* World = GetWorld())
+	{
+		SpawnTimeSeconds = World->GetTimeSeconds();
+	}
+	LastDamageTimeSeconds = -1.f;
+
 	BroadcastStateIfChanged();
 }
 

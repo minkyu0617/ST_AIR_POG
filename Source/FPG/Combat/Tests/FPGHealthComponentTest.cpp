@@ -160,4 +160,40 @@ bool FFPGHealthAuthorityTest::RunTest(const FString&)
 	return true;
 }
 
+// ─────────────────────────────────────────────────────────────
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FFPGHealthInvulnerabilityTest,
+	"FPG.Combat.Health.Invulnerability",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FFPGHealthInvulnerabilityTest::RunTest(const FString&)
+{
+	// 실제로 났던 사고를 막는 테스트입니다.
+	//
+	// 스폰 지점이 지면 높이(ALT 1m)라 시작하자마자 지형에 닿았고, 무적 개념이
+	// 없어 **매 프레임** 60 데미지가 들어가 60fps에서 0.03초 만에 격추됐습니다.
+	// 화면에는 STATE DOWN 만 떠서 원인이 입력인지 충돌인지 알기 어려웠습니다.
+	//
+	// 여기서는 튜닝 값이 안전한 범위인지를 봅니다. 시간 경과가 필요한 실제
+	// 쿨다운 동작은 월드가 있어야 해 자동화 테스트로 재현하기 어렵습니다.
+	const FFPGHealthTuning Tuning = FPGHealthTest::DefaultTuning();
+
+	TestTrue(TEXT("피격 쿨다운이 0보다 커야 합니다 — 0이면 매 프레임 피격됩니다"),
+		Tuning.DamageCooldownSec > 0.f);
+	TestTrue(TEXT("스폰 무적이 0보다 커야 합니다 — 0이면 스폰 즉시 죽을 수 있습니다"),
+		Tuning.SpawnInvulnerabilitySec > 0.f);
+
+	// 지형 데미지 한 번에 죽지 않아야 무적 시간이 의미를 가집니다.
+	// 60 데미지 / 100 HP 이면 두 번 맞아야 죽으므로, 쿨다운 1초면
+	// 최소 1초의 회피 기회가 생깁니다.
+	TestTrue(TEXT("지형 데미지가 기본 HP를 한 번에 없애지 않아야 합니다"),
+		Tuning.TerrainCollisionDamage < 100.f);
+
+	// 쿨다운이 너무 길면 연속 충돌이 무의미해집니다.
+	TestTrue(TEXT("피격 쿨다운이 과도하게 길지 않아야 합니다"),
+		Tuning.DamageCooldownSec <= 5.f);
+
+	return true;
+}
+
 #endif // WITH_DEV_AUTOMATION_TESTS

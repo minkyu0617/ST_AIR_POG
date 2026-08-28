@@ -67,6 +67,23 @@ void AFPGAircraftPawn::BeginPlay()
 	const FRotator LevelRotator(0.f, SpawnRotator.Yaw, 0.f);
 	SetActorRotation(LevelRotator);
 
+	SpawnLocation = GetActorLocation();
+	SpawnRotation = LevelRotator;
+
+	// 스폰 지점이 지면에 붙어 있으면 시작하자마자 지형에 충돌합니다.
+	// 무적 유예가 있어 즉사하지는 않지만, 유예가 끝나면 곧 죽습니다.
+	// 레벨 설정 실수를 조용히 넘기지 않고 화면에 알립니다.
+#if !UE_BUILD_SHIPPING
+	if (SpawnLocation.Z < 5000.f && GEngine)   // 50m 미만
+	{
+		GEngine->AddOnScreenDebugMessage(
+			/*Key=*/ 7778, /*TimeToDisplay=*/ 15.f, FColor::Yellow,
+			FString::Printf(
+				TEXT("FPG: PlayerStart 가 너무 낮습니다 (고도 %.0fm). 공중으로 올리십시오."),
+				SpawnLocation.Z / 100.f));
+	}
+#endif
+
 	// DT_Aircraft·DT_Flight에서 읽어 주입합니다 (P5).
 	// 실패해도 계속 진행합니다 — FFPGFlightParams의 C++ 기본값으로 날 수는 있어야
 	// 데이터 문제로 개발이 멈추지 않습니다. 대신 레지스트리가 로그를 크게 남깁니다.
@@ -169,6 +186,23 @@ void AFPGAircraftPawn::Tick(float DeltaSeconds)
 #endif
 
 	}
+}
+
+void AFPGAircraftPawn::FPGResetAircraft()
+{
+	SetActorLocationAndRotation(SpawnLocation, SpawnRotation, /*bSweep=*/false);
+
+	if (Health)
+	{
+		Health->ResetToFull();   // 무적 시계도 함께 재설정됩니다
+	}
+	if (Movement)
+	{
+		Movement->SetModifiers(FFPGFlightModifiers());   // 손상 배율 해제
+		Movement->ResetToCruise(SpawnLocation, SpawnRotation.Quaternion());
+	}
+
+	UE_LOG(LogTemp, Log, TEXT("FPG: 기체를 스폰 지점으로 되돌렸습니다."));
 }
 
 void AFPGAircraftPawn::HandleDamageStateChanged(EDamageState NewState)

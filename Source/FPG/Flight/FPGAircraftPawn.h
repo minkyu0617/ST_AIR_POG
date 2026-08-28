@@ -38,6 +38,16 @@ public:
 	UFUNCTION(BlueprintPure, Category = "FPG|Health")
 	UFPGHealthComponent* GetHealth() const { return Health; }
 
+	/**
+	 * 콘솔 명령 `FPG.ResetAircraft` — HP를 채우고 스폰 지점으로 되돌립니다.
+	 *
+	 * 부활은 원래 GameMode의 몫이지만(docs/16 §16.4) SingleEnduranceGameMode가
+	 * 아직 없습니다. 그전까지 격추되면 복구할 방법이 전혀 없어 테스트가 막히므로
+	 * 개발용으로 열어 둡니다. GameMode가 생기면 제거하십시오.
+	 */
+	UFUNCTION(Exec)
+	void FPGResetAircraft();
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -79,6 +89,10 @@ protected:
 	FName AircraftId = TEXT("AIRCRAFT_FALCON");
 
 private:
+	/** 스폰 위치·자세. `FPG.ResetAircraft` 로 되돌아갈 지점입니다. */
+	FVector SpawnLocation = FVector::ZeroVector;
+	FRotator SpawnRotation = FRotator::ZeroRotator;
+
 	/**
 	 * 시뮬레이션 시각.
 	 *

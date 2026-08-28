@@ -177,13 +177,20 @@ ITEM_RANK_STEAL,RaceOnly,Epic,/Game/Effects/BP_RankSwap.BP_RankSwap_C,0,1,0,0,0,
 | `CRITICAL_MAX_SPEED_MULT` | 0.75 | 〃 — 심각 시 최고 속도 −25% |
 | `CRITICAL_TURN_RATE_MULT` | 0.85 | 〃 — 심각 시 선회율 −15% |
 | `TERRAIN_COLLISION_DAMAGE` | 60 | [02 §2.4](02_core_gameplay.md) — 정적 지형 충돌 |
+| `DAMAGE_COOLDOWN_SEC` | 1.0 | 연속 피격 최소 간격 — 아래 참조 |
+| `SPAWN_INVULNERABILITY_SEC` | 3.0 | 스폰 직후 무적 — 아래 참조 |
 
 > **배율은 곱셈입니다.** [§17.5](#175-dt_module--부품)의 부품과 같은 이유 — 기체가 무엇이든 비례해서 적용되어야 밸런스가 유지됩니다.
 > 손상 효과·부품·속도 버프 아이템이 **모두 `FFPGFlightModifiers` 하나의 통로**를 지나므로, 원본 CSV 값이 훼손되지 않고 회복 시 정확히 되돌아갑니다.
 
 > ⚠️ **`TERRAIN_COLLISION_DAMAGE`는 [02 §2.4](02_core_gameplay.md)의 "충돌 시 즉사 또는 HP −60" 중 후자를 택한 값입니다.** 어느 쪽인지 문서가 확정하지 않았고, [02 §2.2](02_core_gameplay.md) 원칙1("추락하지 않는다 · 하드코어 시뮬의 좌절을 제거")에 비춰 즉사보다 −60이 맞다고 판단했습니다. M1 플레이테스트에서 재검토하십시오.
 
-> 🔴 **무적 시간이 아직 없습니다.** 지형에 계속 닿아 있으면 매 프레임 60씩 깎여 즉사합니다. 도시 충돌(`FPGCityBlockGenerator.bEnableCollision`)을 켜는 시점에 **무적 시간과 넉백을 반드시 함께** 넣어야 합니다.
+> ✅ **무적 시간 추가됨 (2026-08-28).** 실제 사고를 겪고 넣었습니다 — `PlayerStart`가 지면 높이(ALT 1m)라 스폰 즉시 지형에 닿았고, 무적 개념이 없어 **매 프레임 60 데미지**가 들어가 60fps에서 **0.03초 만에 격추**됐습니다. 화면에는 `STATE DOWN`만 떠서 원인이 입력인지 충돌인지 구분되지 않았습니다.
+>
+> - `DAMAGE_COOLDOWN_SEC` — 같은 원인으로 연속 피격되는 최소 간격. **0이면 매 프레임 피격됩니다.**
+> - `SPAWN_INVULNERABILITY_SEC` — [02 §2.6](02_core_gameplay.md)의 시작 시퀀스(T-8s 탑승 → T-0 입력 활성화)가 아직 없어 기체가 스폰과 동시에 지형에 놓입니다. 시작 연출이 들어오면 값을 재검토하십시오.
+>
+> **넉백은 여전히 없습니다.** 도시 충돌(`FPGCityBlockGenerator.bEnableCollision`)을 켜는 시점에 넉백과 [02 §2.4](02_core_gameplay.md)의 인지 거리 규칙(1.2초 = 약 21,600u)에 맞춘 간격 재조정이 함께 필요합니다.
 
 ---
 
