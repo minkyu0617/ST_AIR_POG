@@ -92,6 +92,13 @@ struct FFPGAircraftRow : public FTableRowBase
 
 	UPROPERTY(EditAnywhere) int32 StorePrice_Same = 0;
 	UPROPERTY(EditAnywhere) int32 StorePrice_Upgrade = 0;
+
+	/** 경기 중 비행기 마켓 등급 — Base / Upper / Premium (07 §7.8). 프리미엄도 스탯 합 100 (P8). */
+	UPROPERTY(EditAnywhere) FName Tier;
+	/** 비행기 마켓 가격 (세션 크레딧). */
+	UPROPERTY(EditAnywhere) int32 MarketPrice = 0;
+	/** 특수 성능 — 세미콜론 목록: STEALTH · SLOT_PLUS · GUIDED_ROCKETS · MISSILE_PLUS · FLARE_PLUS · GUN_PLUS */
+	UPROPERTY(EditAnywhere) FString Perks;
 };
 
 /** DT_Item.csv — docs/17 §17.4 */
@@ -155,4 +162,95 @@ struct FFPGValueRow : public FTableRowBase
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere) float Value = 0.f;
+};
+
+/** DT_ItemDropRate.csv — 상황(Context)별 등급 확률(%) (docs/06 §6.4). 행 합계 100 (V6). */
+USTRUCT(BlueprintType)
+struct FFPGItemDropRateRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere) float Common = 0.f;
+	UPROPERTY(EditAnywhere) float Rare = 0.f;
+	UPROPERTY(EditAnywhere) float Epic = 0.f;
+	UPROPERTY(EditAnywhere) float Legendary = 0.f;
+};
+
+/** DT_Poi.csv — 주요 장소 (docs/05 §5.2). */
+USTRUCT(BlueprintType)
+struct FFPGPoiRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	/** AircraftStore / WeaponShop / RepairBay — DT_MapLayout 의 Poi 행 Shape 와 같은 값. */
+	UPROPERTY(EditAnywhere) FName Type;
+	UPROPERTY(EditAnywhere) FString NameKey;
+	UPROPERTY(EditAnywhere) FString IconPath;
+	/** 정박 속도 상한 (cm/s). */
+	UPROPERTY(EditAnywhere) float DockSpeedLimit = 0.f;
+	/** 이만큼 머물러야 정박 완료 (초). */
+	UPROPERTY(EditAnywhere) float DockTimeSec = 0.f;
+	UPROPERTY(EditAnywhere) int32 BaseRepairCost = 0;
+	/** 방문마다 수리비 배율 (docs/04 §4.1 — 1.6배씩 증가). */
+	UPROPERTY(EditAnywhere) float RepairCostMultiplier = 1.f;
+	UPROPERTY(EditAnywhere) int32 BoostRefillCost = 0;
+	UPROPERTY(EditAnywhere) int32 AmmoRefillCost = 0;
+};
+
+/** DT_Mode.csv — 모드 규칙 (docs/04). */
+USTRUCT(BlueprintType)
+struct FFPGModeRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere) FString GameModeClass;
+	/** −1 = 무제한. */
+	UPROPERTY(EditAnywhere) int32 Lives = 0;
+	UPROPERTY(EditAnywhere) float RespawnDelay = 0.f;
+	UPROPERTY(EditAnywhere) float InvulnDuration = 0.f;
+	UPROPERTY(EditAnywhere) float TimeLimitSec = 0.f;
+	UPROPERTY(EditAnywhere) float SuddenDeathAtSec = 0.f;
+	UPROPERTY(EditAnywhere) float HardCutSec = 0.f;
+	UPROPERTY(EditAnywhere) int32 TeamCountMin = 0;
+	UPROPERTY(EditAnywhere) int32 TeamCountMax = 0;
+	UPROPERTY(EditAnywhere) bool AllowFriendlyFire = false;
+	UPROPERTY(EditAnywhere) FString ScoreTable;
+};
+
+/**
+ * DT_MapLayout — 맵 블록아웃 배치 (docs/05 §5.6, D-17).
+ *
+ * 좌표(`Points`)는 **디자인 시안의 픽셀 좌표** 그대로입니다. Claude Design 캔버스의
+ * 맵 보드에서 읽은 값을 옮겨 적으면 되고, 맵별 `Meta` 행의 배율(m/px)로 월드 좌표가 됩니다.
+ * 시안 위쪽 = 북쪽 = 월드 +X, 시안 오른쪽 = 동쪽 = 월드 +Y.
+ *
+ * 형식: `x:y;x:y;...` (세미콜론으로 점 구분). 길이·높이 열은 전부 **미터**.
+ * Kind 별 열 사용법은 Config/DataTables/README.md 를 보십시오.
+ */
+USTRUCT(BlueprintType)
+struct FFPGMapLayoutRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	/** MAP_NEW_YORK 등 (D-17 예약 ID). */
+	UPROPERTY(EditAnywhere) FName MapId;
+
+	/** Meta · Area · Landmark · Cluster · Mountain · Wall · Gate · Route · Poi · Zone */
+	UPROPERTY(EditAnywhere) FName Kind;
+
+	/** Kind 별 세부 형태 (예: Area=Polygon/Ellipse/River, Gate=Start/Checkpoint/Finish). */
+	UPROPERTY(EditAnywhere) FName Shape;
+
+	/** 월드에 띄울 라벨 (ASCII — 기본 TextRender 폰트에 한글 글리프가 없습니다). */
+	UPROPERTY(EditAnywhere) FString Label;
+
+	UPROPERTY(EditAnywhere) FString Points;
+
+	UPROPERTY(EditAnywhere) float Width = 0.f;
+	UPROPERTY(EditAnywhere) float Height = 0.f;
+	UPROPERTY(EditAnywhere) float Altitude = 0.f;
+	UPROPERTY(EditAnywhere) int32 Count = 0;
+
+	/** #RRGGBB */
+	UPROPERTY(EditAnywhere) FString Color;
 };

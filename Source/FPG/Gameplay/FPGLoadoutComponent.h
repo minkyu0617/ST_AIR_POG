@@ -1,0 +1,179 @@
+// FPG — 기체 로드아웃: 코인(크레딧) · 아이템 슬롯 · 아이템 사용 · 상태 효과 (docs/06 §6.1·§6.3).
+//
+// 슬롯 구조 (docs/06 §6.1)
+//   0 = 기본 기총 (항상, 무한)   1·2 = 아이템 (무기점·랜덤박스)   3 = 기체 고유기 (M1 미구현, 비어 있음)
+//
+// 🔴 P3 — 크레딧·탄수·쿨다운·피해는 **서버에서만** 바뀝니다. 클라이언트는 복제된 값을 보여주기만 합니다.
+// 🔴 P5 — 수치는 DT_Item / DT_CombatTuning / DT_Economy 에서 읽습니다. 여기에는 규칙만 있습니다.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
+#include "Flight/FlightTypes.h"
+#include "Gameplay/FPGItemRules.h"
+#include "FPGLoadoutComponent.generated.h"
+
+class AFPGAircraftPawn;
+struct FFPGItemRow;
+
+USTRUCT()
+struct FFPGSlotState
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FName ItemId;
+	/** −1 = 무한. */
+	UPROPERTY() int32 Ammo = 0;
+	/** 월드 시각. 이 시각 전에는 다시 쓸 수 없음. */
+	UPROPERTY() float CooldownUntil = 0.f;
+	UPROPERTY() float CooldownTotal = 0.f;
+	/** 충전·발사 경고 중이면 발사 시각 (레이저 1.5 s · 레일건 0.4 s · EMP 0.4 s). 아니면 −1. */
+	UPROPERTY() float ChargeUntil = -1.f;
+
+	bool IsEmpty() const { return ItemId.IsNone(); }
+};
+
+/** 피격 경고 3단계 (docs/06 §6.8 W1·W2·W3). */
+enum class EFPGWarn : uint8 { None = 0, Lock = 1, Aim = 2, Area = 4 };
+ENUM_CLASS_FLAGS(EFPGWarn);
+
+UCLASS(ClassGroup = (FPG), meta = (BlueprintSpawnableComponent))
+class FPG_API UFPGLoadoutComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	UFPGLoadoutComponent();
+
+	static constexpr int32 NumSlots = 4;
+	static constexpr int32 GunSlot = 0;
+
+	virtual void BeginPlay() override;
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	// ── 조회 ─────────────────────────────────────────────
+	int32 GetCredits() const { return Credits; }
+	const TArray<FFPGSlotState>& GetSlots() const { return Slots; }
+	int32 GetSelected() const { return Selected; }
+	bool HasFreeItemSlot() const;
+	bool HasItem(FName ItemId) const;
+	/** 이 효과를 가진 아이템이 든 슬롯 (없으면 −1). */
+	int32 FindSlotWithEffect(EFPGItemEffect Effect) const;
+	bool IsSlotReady(int32 Slot) const;
+
+	bool IsSealed() const;     // EMP — 부스트·아이템 봉인
+	bool IsFlaring() const;    // 플레어 — 락온 불가
+	bool IsBlinded() const;    // 연막 통과 — 내가 락온 불가
+	EFPGWarn GetWarnings() const;
+	/** 지금 락온 중인 대상 (선택 슬롯이 유도 무기일 때). HUD 락온 괄호용. */
+	AActor* GetLockTarget() const { return LockTarget.Get(); }
+	/** 아이템 버프(니트로 등)의 비행 배율. 손상 배율과 곱해서 씁니다. */
+	FFPGFlightModifiers GetBuffModifiers() const;
+	float GetBuffRemaining() const;
+
+	// ── 기체 (07 §7.8) ───────────────────────────────────
+	/** 아이템 슬롯 수 2~3 (기본 2 + DT_Aircraft.ExtraItemSlots). 슬롯 1..N 이 아이템, 0 은 기총. */
+	int32 GetItemSlotCount() const { return ItemSlotCount; }
+	int32 LastItemSlot() const { return ItemSlotCount; }
+	/** 슬롯 수 변경 — 줄어 사라지는 슬롯의 아이템은 상점 가격만큼 크레딧으로 돌려줍니다. 반환: 환급액. */
+	int32 SetItemSlotCount(int32 Count);
+
+	void SetPerks(const FString& PerkList);
+	bool HasPerk(FName Perk) const { return Perks.Contains(Perk); }
+	const TSet<FName>& GetPerks() const { return Perks; }
+
+	/** 기체 랜덤박스 제안 (F 로 탑승). */
+	void OfferAircraft(FName AircraftId, float Seconds);
+	FName GetAircraftOffer() const;
+	float GetAircraftOfferRemaining() const;
+	void ClearAircraftOffer() { OfferId = NAME_None; }
+
+	/** 이 기체에서 이 아이템의 최대 탄수 (MISSILE_PLUS · FLARE_PLUS 반영). */
+	int32 MaxAmmoFor(FName ItemId, const FFPGItemRow& Row) const;
+
+	// ── 서버 조작 (P3) ───────────────────────────────────
+	void AddCredits(int32 Amount);
+	bool TrySpend(int32 Amount);
+
+	enum class EGive : uint8 { Added, Refilled, Converted, Failed };
+	/**
+	 * 아이템 지급. 같은 아이템이 있으면 탄 +1 (최대 탄수까지), 빈 슬롯이 있으면 넣고,
+	 * 둘 다 아니면 bConvertIfFull 일 때 크레딧으로 바꿉니다 (D-18② 잠정 — BOX_FULL_SLOT_CREDIT).
+	 */
+	EGive GiveItem(FName ItemId, bool bConvertIfFull);
+
+	void SelectSlot(int32 Slot);
+	void CycleSelected();
+
+	/** 발사 입력 (LMB). 기총은 누르고 있는 동안, 아이템은 누른 순간. */
+	void HandleFireInput(bool bHeld, bool bPressed);
+	/** 슬롯 사용 (봇·테스트용 직접 호출). */
+	bool UseSlot(int32 Slot);
+
+	/** 부활 — 아이템 초기화 (docs/06 §6.5 전투 개인전). 크레딧은 유지. */
+	void ResetForRespawn();
+
+	// 다른 기체·효과가 거는 상태
+	void ApplySeal(float Seconds);
+	void ApplyBlind(float Seconds);
+	void Warn(EFPGWarn Kind, float Seconds);
+
+	/** 마지막으로 나를 맞힌 기체·아이템 (격추 귀속). */
+	TWeakObjectPtr<AActor> LastHitBy;
+	FName LastHitItem;
+
+	/** 서버: 피해를 주고 기록을 남깁니다. 반환: 실제 피해량. */
+	static float DealDamage(AActor* Victim, float Amount, AActor* Attacker, FName ItemId);
+
+	/** 살아 있는 상대 기체들 (자신 제외). */
+	TArray<AFPGAircraftPawn*> GetEnemies() const;
+
+private:
+	AFPGAircraftPawn* GetPawn() const;
+	const FFPGItemRow* RowOf(FName ItemId) const;
+	float Now() const;
+
+	/** 실제 효과 발동 (충전·경고가 끝난 시점). */
+	void ActivateEffect(int32 Slot, FName ItemId, const FFPGItemRow& Row);
+	void ConsumeAmmo(int32 Slot, const FFPGItemRow& Row);
+
+	void FireGun(const FFPGItemRow& Row);
+	void FireProjectile(FName ItemId, const FFPGItemRow& Row);
+	void FireBeam(FName ItemId, const FFPGItemRow& Row, bool bPierce);
+	void DropMine(FName ItemId, const FFPGItemRow& Row);
+	void FireEmp(FName ItemId, const FFPGItemRow& Row);
+	void LaunchDrones(FName ItemId, const FFPGItemRow& Row);
+	void UseFlare(const FFPGItemRow& Row);
+	void UseSpeedBuff(const FFPGItemRow& Row);
+	void UseSmoke(const FFPGItemRow& Row);
+	void UseRewind(const FFPGItemRow& Row);
+
+	AFPGAircraftPawn* FindLockTarget(float RangeCm) const;
+	void HandleDamaged(float Amount, AActor* Instigator);
+
+	UPROPERTY(Replicated) int32 Credits = 0;
+	UPROPERTY(Replicated) TArray<FFPGSlotState> Slots;
+	UPROPERTY(Replicated) int32 Selected = 0;
+
+	float SealedUntil = -1.f;
+	float FlareUntil = -1.f;
+	float BlindUntil = -1.f;
+	float BuffUntil = -1.f;
+	FFPGFlightModifiers BuffMods;
+	float HealPerSec = 0.f;
+	float HealUntil = -1.f;
+	float WarnUntil[3] = { -1.f, -1.f, -1.f };
+
+	TWeakObjectPtr<AActor> LockTarget;
+
+	int32 ItemSlotCount = 2;
+	TSet<FName> Perks;
+	FName OfferId;
+	float OfferUntil = -1.f;
+
+	/** 텔레포트 마커용 위치 기록 (최근 몇 초). */
+	struct FSample { float Time; FVector Location; FRotator Rotation; };
+	TArray<FSample> History;
+};

@@ -1,0 +1,68 @@
+// FPG — 봇 조종사 (상대 플레이어 대역 · 자동 테스트용 자동 조종).
+//
+// 사람과 **같은 입력 플래그**(W/S/A/D/Space/Ctrl)를 만들어 기체에 넣습니다. 그래서 봇도
+// 플레이어와 똑같은 비행 모델·제약을 받고, 손맛 튜닝이 봇에도 그대로 반영됩니다.
+//
+// 목표 우선순위: 교전 → (HP 낮으면) 정비소 → (돈이 모이면) 무기점 → 랜덤박스·코인 → 순찰.
+// 아이템은 상황 규칙으로 씁니다 (락온되면 플레어, 조준 경고면 차폐, 뒤에 적이면 기뢰·연막 …).
+//
+// 수치(교전 거리·사격 각도·최저 고도·조준 오차)는 DT_CombatTuning 의 BOT_* (P5).
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
+#include "FPGBotPilotComponent.generated.h"
+
+class AFPGAircraftPawn;
+
+UCLASS(ClassGroup = (FPG), meta = (BlueprintSpawnableComponent))
+class FPG_API UFPGBotPilotComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	UFPGBotPilotComponent();
+
+	void SetEnabled(bool bInEnabled) { bEnabled = bInEnabled; }
+	bool IsEnabled() const { return bEnabled; }
+
+	/** 이번 프레임의 입력 플래그. 기체 Tick 이 시뮬레이션 직전에 부릅니다 (서버). 아이템 사용도 여기서. */
+	uint8 ComputeFlags(float DeltaSeconds);
+
+	/** 디버그·보고서용 현재 목표 이름. */
+	const TCHAR* GetGoalName() const;
+
+	/** 테스트: 교전을 막고 파밍·쇼핑만 하게 (초). */
+	void SetPeacefulFor(float Seconds);
+
+	void ResetForRespawn();
+
+private:
+	enum class EGoal : uint8 { Wander, Pickup, Shop, Repair, Fight };
+
+	void Replan();
+	void UseItems();
+	uint8 Steer(const FVector& Target, float DesiredSpeed, bool bAllowBoost, float DeltaSeconds);
+
+	AFPGAircraftPawn* GetPawn() const;
+	float Tune(const TCHAR* Key, float Fallback) const;
+
+	bool bEnabled = false;
+	EGoal Goal = EGoal::Wander;
+	FVector GoalLocation = FVector::ZeroVector;
+	double GoalRadius = 0.0;
+	/** Shop 목표의 POI 종류 — WeaponShop / AircraftStore. */
+	FName ShopType = TEXT("WeaponShop");
+	/** 비행기 마켓에 갔는데 살 게 없었으면 이 시각까지 다시 가지 않음. */
+	float MarketRetryAt = -1.f;
+	TWeakObjectPtr<AFPGAircraftPawn> Enemy;
+	FVector WanderPoint = FVector::ZeroVector;
+	float ReplanIn = 0.f;
+	float WanderIn = 0.f;
+	float PeacefulUntil = -1.f;
+	FVector AimJitter = FVector::ZeroVector;
+	float JitterIn = 0.f;
+	uint32 Frame = 0;
+	FRandomStream Rng;
+};

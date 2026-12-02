@@ -112,11 +112,16 @@ bool UFPGDataRegistry::LoadFromDirectory(const FString& Directory, TArray<FStrin
 	ModuleTable   = LoadTable(Directory, TEXT("DT_Module"),   FFPGModuleRow::StaticStruct(),   OutProblems);
 	FlightTable   = LoadTable(Directory, TEXT("DT_Flight"),   FFPGValueRow::StaticStruct(),    OutProblems);
 	HealthTable   = LoadTable(Directory, TEXT("DT_Health"),   FFPGValueRow::StaticStruct(),    OutProblems);
+	EconomyTable  = LoadTable(Directory, TEXT("DT_Economy"),  FFPGValueRow::StaticStruct(),    OutProblems);
+	CombatTable   = LoadTable(Directory, TEXT("DT_CombatTuning"), FFPGValueRow::StaticStruct(), OutProblems);
+	DropRateTable = LoadTable(Directory, TEXT("DT_ItemDropRate"), FFPGItemDropRateRow::StaticStruct(), OutProblems);
+	PoiTable      = LoadTable(Directory, TEXT("DT_Poi"),      FFPGPoiRow::StaticStruct(),      OutProblems);
+	ModeTable     = LoadTable(Directory, TEXT("DT_Mode"),     FFPGModeRow::StaticStruct(),     OutProblems);
 
-	// DT_Poi·DT_Map·DT_Mode·DT_Enemy·DT_LevelCurve·DT_ItemDropRate는 아직
-	// 읽지 않습니다. 그 값을 쓰는 시스템(POI·모드 규칙·적기·진행도)이 M1
-	// 범위 밖이라, 지금 읽어봐야 쓰는 곳이 없고 행 구조체만 늘어납니다.
-	// 해당 시스템을 만들 때 여기에 한 줄씩 추가하십시오.
+	// DT_Map·DT_Enemy·DT_LevelCurve 는 아직 읽지 않습니다. 그 값을 쓰는 시스템
+	// (맵 선택·적기·진행도)을 만들 때 여기에 한 줄씩 추가하십시오.
+	// DT_Economy·DT_CombatTuning·DT_ItemDropRate·DT_Poi·DT_Mode 는 아이템 획득·전투
+	// (2026-12-01, docs/06 §6.9)부터 읽습니다.
 
 	return OutProblems.Num() == ProblemsBefore;
 }
@@ -157,6 +162,57 @@ float UFPGDataRegistry::GetHealthValue(FName Key, float Fallback) const
 		return Row->Value;
 	}
 	return Fallback;
+}
+
+namespace
+{
+	float FindValue(const UDataTable* Table, FName Key, float Fallback, const TCHAR* Context)
+	{
+		if (!Table) { return Fallback; }
+		if (const FFPGValueRow* Row = Table->FindRow<FFPGValueRow>(Key, Context, false)) { return Row->Value; }
+		return Fallback;
+	}
+}
+
+float UFPGDataRegistry::GetEconomyValue(FName Key, float Fallback) const
+{
+	return FindValue(EconomyTable, Key, Fallback, TEXT("GetEconomyValue"));
+}
+
+float UFPGDataRegistry::GetCombatValue(FName Key, float Fallback) const
+{
+	return FindValue(CombatTable, Key, Fallback, TEXT("GetCombatValue"));
+}
+
+const FFPGItemDropRateRow* UFPGDataRegistry::FindDropRate(FName Context) const
+{
+	return DropRateTable ? DropRateTable->FindRow<FFPGItemDropRateRow>(Context, TEXT("FindDropRate"), false) : nullptr;
+}
+
+const FFPGPoiRow* UFPGDataRegistry::FindPoiByType(FName Type) const
+{
+	if (!PoiTable) { return nullptr; }
+	for (const TPair<FName, uint8*>& Pair : PoiTable->GetRowMap())
+	{
+		const FFPGPoiRow* Row = reinterpret_cast<const FFPGPoiRow*>(Pair.Value);
+		if (Row && Row->Type == Type) { return Row; }
+	}
+	return nullptr;
+}
+
+const FFPGModeRow* UFPGDataRegistry::FindMode(FName Id) const
+{
+	return ModeTable ? ModeTable->FindRow<FFPGModeRow>(Id, TEXT("FindMode"), false) : nullptr;
+}
+
+TArray<FName> UFPGDataRegistry::GetAircraftIds() const
+{
+	return AircraftTable ? AircraftTable->GetRowNames() : TArray<FName>();
+}
+
+TArray<FName> UFPGDataRegistry::GetItemIds() const
+{
+	return ItemTable ? ItemTable->GetRowNames() : TArray<FName>();
 }
 
 void UFPGDataRegistry::BuildHealthTuning(FFPGHealthTuning& Out) const

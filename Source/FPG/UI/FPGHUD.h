@@ -1,0 +1,58 @@
+// FPG — 게임 HUD 액터. UMG 인게임 HUD(UFPGHudWidget)를 띄웁니다.
+//
+// 개발용 계측 오버레이(AFPGDebugHUD)를 상속하므로 `FPG.ToggleDebugHUD` 는 그대로 동작합니다.
+// 실제 HUD 와 좌하단(미니맵)이 겹치므로 계측 오버레이는 기본으로 꺼 둡니다.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "UI/FPGDebugHUD.h"
+#include "FPGHUD.generated.h"
+
+class UFPGHudWidget;
+
+UCLASS()
+class FPG_API AFPGHUD : public AFPGDebugHUD
+{
+	GENERATED_BODY()
+
+public:
+	AFPGHUD();
+
+	UFPGHudWidget* GetHudWidget() const { return HudWidget; }
+
+	/** `FPGToggleHud` — 촬영·디버깅용으로 인게임 HUD 를 숨깁니다. */
+	UFUNCTION(Exec)
+	void FPGToggleHud();
+
+	/** `FPGToggleSafeZone` — docs/09 §9.4 중앙 60% 금지 영역 가이드 표시. */
+	UFUNCTION(Exec)
+	void FPGToggleSafeZone();
+
+	/** `FPGToggleNorthUp` — 미니맵 기수 정렬 ↔ 북쪽 고정 (docs/05 §5.3). */
+	UFUNCTION(Exec)
+	void FPGToggleNorthUp();
+
+	/**
+	 * `FPGDemoItems` — 개발용. 무기 슬롯 시스템(M1 미구현) 대신 예시 아이템으로 슬롯을 채웁니다.
+	 * 기총 ∞ · 유도 미사일 3 (선택) · 로켓 포드 2 (쿨다운) · 빈 슬롯. 썸네일은 사진 부스 렌더.
+	 */
+	UFUNCTION(Exec)
+	void FPGDemoItems();
+
+	/** `FPGShowThumbs` — 사진 부스 썸네일 전체를 격자로 표시 (렌더 확인용). */
+	UFUNCTION(Exec)
+	void FPGShowThumbs();
+
+	virtual void DrawHUD() override;
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+private:
+	UPROPERTY(Transient)
+	TObjectPtr<UFPGHudWidget> HudWidget;
+
+	bool bShowThumbs = false;
+};

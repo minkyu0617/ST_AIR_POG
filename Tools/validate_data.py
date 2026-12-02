@@ -38,8 +38,9 @@ AIRCRAFT_STATS = ("Speed", "Accel", "Turn", "Durability", "BoostPower")
 
 EXPECTED_TABLES = [
     "DT_Aircraft", "DT_Item", "DT_Module", "DT_Poi", "DT_Map", "DT_Mode",
-    "DT_Economy", "DT_Progression", "DT_LevelCurve", "DT_ItemDropRate",
+    "DT_Economy", "DT_CombatTuning", "DT_Progression", "DT_LevelCurve", "DT_ItemDropRate",
     "DT_Enemy", "DT_DifficultyScaling", "DT_Flight", "DT_Health",
+    "DT_MapLayout",  # 레벨 배치 데이터 (docs/05 §5.6) — 상세 규칙은 C++ 테스트 FPG.World.MapLayout
 ]
 
 # DT_Flight가 반드시 담고 있어야 하는 키. SimulateMove()가 전부 참조하므로

@@ -71,6 +71,10 @@ float UFPGHealthComponent::GetInvulnerableRemaining() const
 	{
 		Remaining = FMath::Max(Remaining, (LastDamageTimeSeconds + Tuning.DamageCooldownSec) - Now);
 	}
+	if (ShieldUntilSeconds >= 0.f)
+	{
+		Remaining = FMath::Max(Remaining, ShieldUntilSeconds - Now);
+	}
 
 	return FMath::Max(Remaining, 0.f);
 }
@@ -119,6 +123,30 @@ FFPGFlightModifiers UFPGHealthComponent::GetFlightModifiers() const
 
 float UFPGHealthComponent::ApplyDamage(float Amount, AActor* Instigator)
 {
+	return ApplyInternal(Amount, Instigator, /*bTerrainCooldown=*/true);
+}
+
+float UFPGHealthComponent::ApplyCombatDamage(float Amount, AActor* Instigator)
+{
+	return ApplyInternal(Amount, Instigator, /*bTerrainCooldown=*/false);
+}
+
+void UFPGHealthComponent::GrantShield(float Seconds)
+{
+	const AActor* Owner = GetOwner();
+	const UWorld* World = GetWorld();
+	if (!Owner || !Owner->HasAuthority() || !World || Seconds <= 0.f) { return; }
+	ShieldUntilSeconds = FMath::Max(ShieldUntilSeconds, World->GetTimeSeconds() + Seconds);
+}
+
+bool UFPGHealthComponent::IsShielded() const
+{
+	const UWorld* World = GetWorld();
+	return World && ShieldUntilSeconds > World->GetTimeSeconds();
+}
+
+float UFPGHealthComponent::ApplyInternal(float Amount, AActor* Instigator, bool bTerrainCooldown)
+{
 	// 🔴 P3 — 서버만 자원을 바꿉니다. 클라이언트 호출은 무시합니다.
 	const AActor* Owner = GetOwner();
 	if (!Owner || !Owner->HasAuthority())
@@ -136,17 +164,33 @@ float UFPGHealthComponent::ApplyDamage(float Amount, AActor* Instigator)
 	// 🔴 무적 판정. 이게 없으면 지형에 닿아 있는 매 프레임 데미지가 들어가
 	//    60fps에서 0.03초 만에 죽습니다. 스폰 지점이 지면 높이일 때 실제로
 	//    그 사고가 났습니다 — 조작을 시작하기도 전에 격추됐습니다.
-	if (IsInvulnerable())
+	if (bTerrainCooldown)
 	{
-		return 0.f;
+		if (IsInvulnerable())
+		{
+			return 0.f;
+		}
+	}
+	else if (const UWorld* W = GetWorld())
+	{
+		// 전투 피해: 스폰 무적·차폐만 막고 피격 쿨다운은 보지 않습니다.
+		const float Now = W->GetTimeSeconds();
+		const bool bSpawnProtected = SpawnTimeSeconds >= 0.f && Now < SpawnTimeSeconds + Tuning.SpawnInvulnerabilitySec;
+		if (bSpawnProtected || IsShielded())
+		{
+			return 0.f;
+		}
 	}
 
 	const float Applied = FMath::Min(Amount, CurrentHP);
 	CurrentHP -= Applied;
 
-	if (const UWorld* World = GetWorld())
+	if (bTerrainCooldown)
 	{
-		LastDamageTimeSeconds = World->GetTimeSeconds();
+		if (const UWorld* World = GetWorld())
+		{
+			LastDamageTimeSeconds = World->GetTimeSeconds();
+		}
 	}
 
 	OnDamaged.Broadcast(Applied, Instigator);
@@ -202,6 +246,7 @@ void UFPGHealthComponent::ResetToFull()
 		SpawnTimeSeconds = World->GetTimeSeconds();
 	}
 	LastDamageTimeSeconds = -1.f;
+	ShieldUntilSeconds = -1.f;
 
 	BroadcastStateIfChanged();
 }
@@ -230,4 +275,14 @@ void UFPGHealthComponent::BroadcastStateIfChanged()
 		LastBroadcastState = NewState;
 		OnDamageStateChanged.Broadcast(NewState);
 	}
+}
+
+void UFPGHealthComponent::SetMaxHPKeepRatio(float NewMaxHP)
+{
+	const AActor* Owner = GetOwner();
+	if (!Owner || !Owner->HasAuthority() || NewMaxHP <= 0.f || IsDead()) { return; }
+	const float Ratio = GetHealthRatio();
+	MaxHP = NewMaxHP;
+	CurrentHP = FMath::Max(1.f, MaxHP * Ratio);
+	BroadcastStateIfChanged();
 }

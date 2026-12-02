@@ -1,0 +1,1039 @@
+#include "Gameplay/FPGMatchDirector.h"
+
+#include "Gameplay/FPGBotPilotComponent.h"
+#include "Gameplay/FPGCoinFeedback.h"
+#include "AudioMixerBlueprintLibrary.h"
+#include "Gameplay/FPGCombatActors.h"
+#include "Gameplay/FPGItemRules.h"
+#include "Gameplay/FPGLoadoutComponent.h"
+#include "Gameplay/FPGMatchStats.h"
+#include "Gameplay/FPGPickupField.h"
+#include "Combat/FPGHealthComponent.h"
+#include "Core/Services/FPGDataRegistry.h"
+#include "Flight/FPGAircraftPawn.h"
+#include "Flight/FlightMovementComponent.h"
+#include "Items/FPGItemVisuals.h"
+#include "World/FPGMapBlockout.h"
+
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/Paths.h"
+#include "TimerManager.h"
+#include "UnrealClient.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogFPGDirector, Log, All);
+
+namespace
+{
+	constexpr float M = 100.f;
+
+	const FLinearColor BotColors[] = {
+		FLinearColor(1.0f, 0.25f, 0.25f), FLinearColor(1.0f, 0.62f, 0.12f), FLinearColor(0.70f, 0.40f, 1.0f),
+		FLinearColor(0.25f, 0.85f, 0.55f), FLinearColor(1.0f, 0.4f, 0.8f) };
+
+	float HpOf(const AFPGAircraftPawn* P) { return (P && P->GetHealth()) ? P->GetHealth()->GetCurrentHP() : 0.f; }
+}
+
+AFPGMatchDirector::AFPGMatchDirector()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
+}
+
+AFPGMatchDirector* AFPGMatchDirector::Get(UWorld* World)
+{
+	if (!World) { return nullptr; }
+	for (TActorIterator<AFPGMatchDirector> It(World); It; ++It) { return *It; }
+	return nullptr;
+}
+
+// ─────────────────────────────────────────────────────────────
+// 시작 · 스폰
+// ─────────────────────────────────────────────────────────────
+
+void AFPGMatchDirector::StartMatch(AFPGAircraftPawn* InPlayer, int32 BotCount, float TimeLimitOverride, bool bTest, bool bRunLab)
+{
+	UWorld* World = GetWorld();
+	if (!World || !InPlayer || !HasAuthority()) { return; }
+
+	Player = InPlayer;
+	bTestMode = bTest;
+	BotsToSpawn = BotCount;
+	InPlayer->Tags.Insert(TEXT("PLAYER"), 0);
+
+	// 모드 규칙 — DT_Mode BattleFFA (docs/04 §4.4)
+	if (const UFPGDataRegistry* Reg = FPGItems::Registry(this))
+	{
+		if (const FFPGModeRow* Mode = Reg->FindMode(TEXT("BattleFFA")))
+		{
+			StartLives = Mode->Lives > 0 ? Mode->Lives : 3;
+			RespawnDelay = Mode->RespawnDelay;
+			TimeLimit = Mode->TimeLimitSec > 0.f ? Mode->TimeLimitSec : 360.f;
+		}
+	}
+	if (TimeLimitOverride > 0.f) { TimeLimit = TimeLimitOverride; }
+
+	// 맵 · 획득 요소
+	AFPGMapBlockout* Map = nullptr;
+	for (TActorIterator<AFPGMapBlockout> It(World); It; ++It) { Map = *It; break; }
+	MapId = Map ? Map->GetMapId().ToString() : TEXT("NOMAP");
+	if (Map)
+	{
+		FActorSpawnParameters P;
+		P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		if (AFPGPickupField* F = World->SpawnActor<AFPGPickupField>(FVector::ZeroVector, FRotator::ZeroRotator, P))
+		{
+			F->Populate(Map, /*bRaceMode=*/false, /*Seed=*/1201);
+			Field = F;
+		}
+		FVector C; double R;
+		if (Map->GetBoundary(C, R)) { LabOrigin = C + FVector(0, 0, 3500.0 * M); }
+		else { LabOrigin = Map->GetMapCenter() + FVector(0, 0, 3500.0 * M); }
+	}
+
+	Register(InPlayer);
+
+	if (bTest && bRunLab) { BeginLab(); }
+	else { BeginBattle(); }
+}
+
+AFPGAircraftPawn* AFPGMatchDirector::SpawnBot(int32 Index, const FVector& Location, const FRotator& Rotation)
+{
+	UWorld* World = GetWorld();
+	const FTransform Xf(Rotation, Location);
+	AFPGAircraftPawn* Bot = World->SpawnActorDeferred<AFPGAircraftPawn>(AFPGAircraftPawn::StaticClass(), Xf, nullptr, nullptr,
+		ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!Bot) { return nullptr; }
+	const FString Name = Index < 0 ? FString(TEXT("DUMMY")) : FString::Printf(TEXT("BOT-%d"), Index + 1);
+	Bot->ConfigureAsBot(Name, Index < 0 ? FLinearColor(0.85f, 0.85f, 0.9f) : BotColors[Index % UE_ARRAY_COUNT(BotColors)]);
+	UGameplayStatics::FinishSpawningActor(Bot, Xf);
+	return Bot;
+}
+
+void AFPGMatchDirector::Register(AFPGAircraftPawn* Pawn)
+{
+	if (!Pawn || !Pawn->GetHealth()) { return; }
+	FEntry& E = Entries.AddDefaulted_GetRef();
+	E.Pawn = Pawn;
+	E.Lives = StartLives;
+	TWeakObjectPtr<AFPGAircraftPawn> Weak = Pawn;
+	Pawn->GetHealth()->OnDeath.AddWeakLambda(this, [this, Weak](AActor* Killer)
+	{
+		if (AFPGAircraftPawn* P = Weak.Get()) { HandleDeath(P, Killer); }
+	});
+}
+
+FVector AFPGMatchDirector::RandomSafePoint(FRotator& OutRotation)
+{
+	FVector Center = FVector::ZeroVector;
+	double R = 3000.0 * M;
+	for (TActorIterator<AFPGMapBlockout> It(GetWorld()); It; ++It)
+	{
+		if (!It->GetBoundary(Center, R)) { Center = It->GetMapCenter(); R = FMath::Min(It->GetMapHalfExtent().X, It->GetMapHalfExtent().Y); }
+		break;
+	}
+	const float A = FMath::FRandRange(0.f, 2.f * PI);
+	const float D = FMath::FRandRange(0.3f, 0.6f) * R;
+	const FVector P(Center.X + FMath::Cos(A) * D, Center.Y + FMath::Sin(A) * D, 1200.0 * M);
+	OutRotation = FRotator(0.f, (FVector(Center.X, Center.Y, P.Z) - P).Rotation().Yaw, 0.f);
+	return P;
+}
+
+// ─────────────────────────────────────────────────────────────
+// 격추 · 부활 · 종료
+// ─────────────────────────────────────────────────────────────
+
+void AFPGMatchDirector::HandleDeath(AFPGAircraftPawn* Victim, AActor* Killer)
+{
+	if (!Victim || bLabRunning) { return; }
+	FEntry* VE = Entries.FindByPredicate([Victim](const FEntry& E) { return E.Pawn.Get() == Victim; });
+	if (!VE || VE->DiedAt >= 0.f) { return; }
+
+	UFPGMatchStats* Stats = UFPGMatchStats::Get(this);
+	UFPGLoadoutComponent* VL = Victim->GetLoadout();
+	AFPGAircraftPawn* KillerPawn = Cast<AFPGAircraftPawn>(VL && VL->LastHitBy.IsValid() ? VL->LastHitBy.Get() : Killer);
+	if (KillerPawn == Victim) { KillerPawn = nullptr; }
+	const FName Weapon = VL ? VL->LastHitItem : NAME_None;
+
+	VE->Deaths++;
+	VE->Lives--;
+	VE->DiedAt = GetWorld()->GetTimeSeconds();
+
+	if (KillerPawn)
+	{
+		if (FEntry* KE = Entries.FindByPredicate([KillerPawn](const FEntry& E) { return E.Pawn.Get() == KillerPawn; })) { KE->Kills++; }
+		if (UFPGLoadoutComponent* KL = KillerPawn->GetLoadout())
+		{
+			KL->AddCredits(FMath::RoundToInt(FPGItems::Economy(this, TEXT("CREDIT_PER_KILL"), 40.f)));
+
+			// 격추 보상 — 상대가 가진 아이템 중 가장 좋은 것 1개 (docs/06 §6.4)
+			if (VL && FPGItems::Combat(this, TEXT("KILL_DROP_ITEM"), 1.f) > 0.f)
+			{
+				const UFPGDataRegistry* Reg = FPGItems::Registry(this);
+				FName Best;
+				int32 BestGrade = -1;
+				for (int32 i = 1; i <= (VL ? VL->LastItemSlot() : 2); ++i)
+				{
+					const FName Id = VL->GetSlots()[i].ItemId;
+					const FFPGItemRow* Row = Reg && !Id.IsNone() ? Reg->FindItem(Id) : nullptr;
+					if (Row && static_cast<int32>(Row->Grade) > BestGrade) { BestGrade = static_cast<int32>(Row->Grade); Best = Id; }
+				}
+				if (!Best.IsNone() && KL->GiveItem(Best, true) != UFPGLoadoutComponent::EGive::Failed && Stats)
+				{
+					Stats->Record(EFPGMatchEvent::Box, KillerPawn, Victim, Best, 0.f,
+						FString::Printf(TEXT("%s 격추 보상 ▸ %s"), *UFPGMatchStats::NameOf(KillerPawn), *FPGItemVisuals::GetDisplayName(Best).ToString()));
+				}
+			}
+		}
+	}
+
+	if (Stats)
+	{
+		const FString WeaponName = Weapon.IsNone() ? FString(TEXT("충돌")) : FPGItemVisuals::GetDisplayName(Weapon).ToString();
+		Stats->Record(EFPGMatchEvent::Kill, KillerPawn, Victim, Weapon, 0.f,
+			KillerPawn ? FString::Printf(TEXT("%s ▸ %s  [%s]"), *UFPGMatchStats::NameOf(KillerPawn), *UFPGMatchStats::NameOf(Victim), *WeaponName)
+			           : FString::Printf(TEXT("%s 추락"), *UFPGMatchStats::NameOf(Victim)));
+	}
+
+	// 격추 연출(블록아웃) — 섬광 후 기체를 숨깁니다. docs/06 §6.5 의 스핀·이젝션은 M2.
+	AFPGFx::Flash(GetWorld(), Victim->GetActorLocation(), 4000.f, FPGItemVisuals::Hex(TEXT("FFB35C")) * 12.f, 0.8f);
+	AFPGFx::Burst(GetWorld(), Victim->GetActorLocation(), 9000.f, FLinearColor(0.3f, 0.3f, 0.32f, 0.6f), 2.5f);
+	Victim->SetActorHiddenInGame(true);
+	Victim->SetActorEnableCollision(false);
+
+	if (VE->Lives > 0)
+	{
+		FTimerHandle H;
+		TWeakObjectPtr<AFPGAircraftPawn> Weak = Victim;
+		GetWorldTimerManager().SetTimer(H, FTimerDelegate::CreateWeakLambda(this, [this, Weak]()
+		{
+			if (AFPGAircraftPawn* P = Weak.Get()) { Respawn(P); }
+		}), FMath::Max(RespawnDelay, 0.1f), false);
+	}
+	else
+	{
+		VE->bEliminated = true;
+		if (Stats)
+		{
+			Stats->Record(EFPGMatchEvent::Eliminated, Victim, nullptr, NAME_None, 0.f,
+				FString::Printf(TEXT("%s 탈락 (목숨 소진)"), *UFPGMatchStats::NameOf(Victim)));
+		}
+	}
+}
+
+void AFPGMatchDirector::Respawn(AFPGAircraftPawn* Pawn)
+{
+	FEntry* E = Entries.FindByPredicate([Pawn](const FEntry& X) { return X.Pawn.Get() == Pawn; });
+	if (!E || !bRunning) { return; }
+	FRotator Rot;
+	const FVector Loc = RandomSafePoint(Rot);
+	Pawn->RespawnAt(Loc, Rot);
+	E->DiedAt = -1.f;
+	if (UFPGMatchStats* S = UFPGMatchStats::Get(this))
+	{
+		S->Record(EFPGMatchEvent::Respawn, Pawn, nullptr, NAME_None, 0.f,
+			FString::Printf(TEXT("%s 부활 (남은 목숨 %d)"), *UFPGMatchStats::NameOf(Pawn), E->Lives));
+	}
+}
+
+float AFPGMatchDirector::GetTimeLeft() const
+{
+	return bRunning ? FMath::Max(0.f, TimeLimit - (GetWorld()->GetTimeSeconds() - StartTime)) : 0.f;
+}
+
+int32 AFPGMatchDirector::GetAliveCount() const
+{
+	int32 N = 0;
+	for (const FEntry& E : Entries) { if (!E.bEliminated && E.Pawn.IsValid() && E.Pawn.Get() != Dummy.Get()) { ++N; } }
+	return N;
+}
+
+int32 AFPGMatchDirector::GetLivesLeft(const AFPGAircraftPawn* Pawn) const
+{
+	const FEntry* E = Entries.FindByPredicate([Pawn](const FEntry& X) { return X.Pawn.Get() == Pawn; });
+	return E ? E->Lives : 0;
+}
+
+void AFPGMatchDirector::EndMatch(const FString& Reason)
+{
+	if (!bRunning) { return; }
+	bRunning = false;
+	Banner = FString::Printf(TEXT("경기 종료 — %s"), *Reason);
+
+	// 순위: 생존 > 남은 목숨 > 격추
+	TArray<FEntry> Sorted = Entries.FilterByPredicate([this](const FEntry& E) { return E.Pawn.Get() != Dummy.Get(); });
+	Sorted.Sort([](const FEntry& A, const FEntry& B)
+	{
+		if (A.bEliminated != B.bEliminated) { return !A.bEliminated; }
+		if (A.Lives != B.Lives) { return A.Lives > B.Lives; }
+		return A.Kills > B.Kills;
+	});
+
+	FString Extra;
+	if (LabLines.Num() > 0)
+	{
+		Extra += FString::Printf(TEXT("아이템 실험실 — 통과 %d · 실패 %d\n"), LabPass, LabFail);
+		for (const FString& L : LabLines) { Extra += TEXT("  ") + L + TEXT("\n"); }
+		Extra += TEXT("\n");
+	}
+	Extra += FString::Printf(TEXT("실전 순위 (%s, %.0f초)\n"), *Reason, GetWorld()->GetTimeSeconds() - StartTime);
+	int32 Rank = 1;
+	for (const FEntry& E : Sorted)
+	{
+		const AFPGAircraftPawn* P = E.Pawn.Get();
+		const UFPGLoadoutComponent* L = P ? P->GetLoadout() : nullptr;
+		FString Items;
+		if (L)
+		{
+			for (int32 i = 1; i <= (L ? L->LastItemSlot() : 2); ++i)
+			{
+				if (!L->GetSlots()[i].IsEmpty()) { Items += FPGItemVisuals::GetDisplayName(L->GetSlots()[i].ItemId).ToString() + TEXT(" "); }
+			}
+		}
+		Extra += FString::Printf(TEXT("  %d위 %-7s [%s] 격추 %d · 격추당함 %d · 남은 목숨 %d · 크레딧 %d · 보유 [%s]%s\n"),
+			Rank++, *UFPGMatchStats::NameOf(P), P ? *P->GetAircraftId().ToString().Replace(TEXT("AIRCRAFT_"), TEXT("")) : TEXT("-"), E.Kills, E.Deaths, FMath::Max(E.Lives, 0), L ? L->GetCredits() : 0, *Items.TrimEnd(),
+			E.bEliminated ? TEXT(" (탈락)") : TEXT(""));
+	}
+
+	if (UFPGMatchStats* S = UFPGMatchStats::Get(this))
+	{
+		S->Record(EFPGMatchEvent::Info, nullptr, nullptr, NAME_None, 0.f, Banner);
+		S->WriteReport(MapId, Extra);
+	}
+	UE_LOG(LogFPGDirector, Display, TEXT("%s\n%s"), *Banner, *Extra);
+
+	if (bTestMode)
+	{
+		ViewPlayer();
+		Step(1.0f, [this]() { Shot(TEXT("END"), true); });
+		Step(2.0f, []() { FPlatformMisc::RequestExit(false, TEXT("FPGMatchTest")); });
+	}
+}
+
+// ─────────────────────────────────────────────────────────────
+// 실전
+// ─────────────────────────────────────────────────────────────
+
+void AFPGMatchDirector::BeginBattle()
+{
+	UWorld* World = GetWorld();
+	AFPGAircraftPawn* P = Player.Get();
+	if (!World || !P) { return; }
+	bLabRunning = false;
+	if (AFPGAircraftPawn* D = Dummy.Get()) { D->Destroy(); }
+	Dummy.Reset();
+
+	P->SetFrozen(false);
+	P->ChangeAircraft(TEXT("AIRCRAFT_FALCON"));
+	P->FPGResetAircraft();
+	if (P->GetLoadout())
+	{
+		P->GetLoadout()->ResetForRespawn();
+		// 실험실에서 준 테스트 코인은 실전에 가져가지 않습니다 (1차 실행에서 1,350 이 넘어가 RAPTOR 를 삼).
+		P->GetLoadout()->TrySpend(P->GetLoadout()->GetCredits());
+	}
+	if (bTestMode) { P->SetAutopilot(true); }
+	ViewPlayer();
+
+	// 봇 — 시작 지점 주위 1.5 km 고리
+	const FVector Start = P->GetActorLocation();
+	for (int32 i = 0; i < BotsToSpawn; ++i)
+	{
+		const float A = 2.f * PI * (i + 1) / (BotsToSpawn + 1);
+		const FVector Loc = Start + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * 1500.f * M + FVector(0, 0, 200.f * M);
+		if (AFPGAircraftPawn* Bot = SpawnBot(i, Loc, P->GetActorRotation()))
+		{
+			Register(Bot);
+			// 시작 기체 — 기본 등급 2종 번갈아 (마켓·랜덤박스로 올라가게)
+			Bot->ChangeAircraft(i % 2 == 0 ? FName(TEXT("AIRCRAFT_DART")) : FName(TEXT("AIRCRAFT_FALCON")));
+			// 테스트: 처음 35 초는 파밍·쇼핑만 (아이템을 갖춘 뒤 교전이 일어나게)
+			if (bTestMode && Bot->GetBotPilot()) { Bot->GetBotPilot()->SetPeacefulFor(35.f); }
+		}
+	}
+	if (bTestMode && P->GetBotPilot()) { P->GetBotPilot()->SetPeacefulFor(35.f); }
+
+	// 코인 외형 촬영 — 근접(60 m) · 중거리(400 m, 코인 줄) · 획득 장면은 실전 중 조종석 컷에서
+	if (bTestMode)
+	{
+		FVector Coin;
+		if (Field.IsValid() && Field->GetNearestCoin(P->GetActorLocation(), Coin))
+		{
+			Step(1.5f, [this, Coin]() { ViewFrom(Coin + FVector(-3500.f, -4500.f, 1200.f), Coin); });
+			Step(1.0f, [this]() { Shot(TEXT("coin_near"), false); });
+			Step(0.4f, [this, Coin]() { ViewFrom(Coin + FVector(-25000.f, -30000.f, 9000.f), Coin); });
+			Step(1.0f, [this]() { Shot(TEXT("coin_mid"), false); });
+			Step(0.4f, [this]() { ViewPlayer(); });
+		}
+	}
+
+	// 효과음 자동 검증 — 실전 첫 30 초의 마스터 출력을 WAV 로 녹음 (Saved/Audio/FPGMatchAudio.wav)
+	if (bTestMode)
+	{
+		UAudioMixerBlueprintLibrary::StartRecordingOutput(this, 40.f);
+		Step(30.f, [this]()
+		{
+			UAudioMixerBlueprintLibrary::StopRecordingOutput(this, EAudioRecordingExportType::WavFile, TEXT("FPGMatchAudio"), FPaths::ProjectSavedDir() / TEXT("Audio"));
+			// 비교용 원본 차임도 저장
+			TArray<int16> Ref;
+			FPGCoinFeedback::GenerateChime(0, Ref);
+			FPGCoinFeedback::WriteWav(FPaths::ProjectSavedDir() / TEXT("Audio") / TEXT("FPG_CoinChime_0.wav"), Ref);
+			UE_LOG(LogFPGDirector, Display, TEXT("audio recording saved"));
+		});
+	}
+
+	StartTime = World->GetTimeSeconds();
+	NextPilotShot = StartTime + 6.f;
+	bRunning = true;
+	Banner = FString::Printf(TEXT("전투 개인전 — 봇 %d · 목숨 %d · %.0f초"), BotsToSpawn, StartLives, TimeLimit);
+	if (UFPGMatchStats* S = UFPGMatchStats::Get(this)) { S->Record(EFPGMatchEvent::Info, nullptr, nullptr, NAME_None, 0.f, Banner); }
+}
+
+void AFPGMatchDirector::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (!bRunning || !GetWorld()) { return; }
+	const float Now = GetWorld()->GetTimeSeconds();
+
+	// 종료 조건 — 시간 · 생존자 1 이하
+	int32 Alive = 0;
+	for (const FEntry& E : Entries) { if (!E.bEliminated && E.Pawn.IsValid()) { ++Alive; } }
+	if (Now - StartTime >= TimeLimit) { EndMatch(TEXT("시간 종료")); return; }
+	if (Entries.Num() > 1 && Alive <= 1) { EndMatch(TEXT("최후 1인")); return; }
+
+	if (!bTestMode) { return; }
+
+	// 장면 촬영 — 새 사건(첫 랜덤박스·첫 구매·아이템별 첫 사용·격추)마다 한 장
+	if (UFPGMatchStats* S = UFPGMatchStats::Get(this))
+	{
+		const TArray<FFPGMatchEventRecord>& Ev = S->GetEvents();
+		for (; SeenEvents < Ev.Num(); ++SeenEvents)
+		{
+			const FFPGMatchEventRecord& E = Ev[SeenEvents];
+			FString Key;
+			switch (E.Kind)
+			{
+			case EFPGMatchEvent::Coin:
+				// 내 코인 획득 — 첫 번째는 조종석(HUD +10·아이콘), 두 번째는 옆에서 본 빨려 드는 액션
+				if (E.Subject.Get() == Player.Get())
+				{
+					if (!ShotKeys.Contains(TEXT("coin_hud")))
+					{
+						ShotKeys.Add(TEXT("coin_hud"));
+						LastActionShot = Now;
+						FTimerHandle H;
+						GetWorldTimerManager().SetTimer(H, FTimerDelegate::CreateWeakLambda(this, [this]() { Shot(TEXT("coin_hud"), true); }), 0.1f, false);
+						continue;
+					}
+					Key = TEXT("coin_action");
+				}
+				break;
+			case EFPGMatchEvent::Box:      Key = TEXT("box"); break;
+			case EFPGMatchEvent::Purchase: Key = TEXT("buy"); break;
+			case EFPGMatchEvent::Repair:   Key = TEXT("repair"); break;
+			case EFPGMatchEvent::AircraftSwap: Key = FString::Printf(TEXT("aircraft%d"), ShotKeys.Num()); break;
+			case EFPGMatchEvent::Kill:     Key = FString::Printf(TEXT("kill%d"), ShotKeys.Num()); break;
+			case EFPGMatchEvent::ItemUse:  Key = TEXT("use_") + E.ItemId.ToString(); break;
+			default: break;
+			}
+			if (Key.IsEmpty() || ShotKeys.Contains(Key) || Now - LastActionShot < 2.5f || !E.Subject.IsValid()) { continue; }
+			ShotKeys.Add(Key);
+			const FString Name = Key.Replace(TEXT("ITEM_"), TEXT(""));
+			ActionShot(E.Subject.Get(), Name);
+			break;
+		}
+	}
+
+	// 조종석 화면 (HUD 포함) — 15 초마다
+	if (Now >= NextPilotShot && Now - LastActionShot > 1.5f)
+	{
+		NextPilotShot = Now + 15.f;
+		Shot(FString::Printf(TEXT("pilot_%03d"), FMath::RoundToInt(Now - StartTime)), true);
+	}
+}
+
+// ─────────────────────────────────────────────────────────────
+// 촬영 · 단계 실행
+// ─────────────────────────────────────────────────────────────
+
+void AFPGMatchDirector::Step(float Delay, TFunction<void()> Fn)
+{
+	Steps.Add({ Delay, MoveTemp(Fn) });
+	if (!GetWorldTimerManager().IsTimerActive(StepTimer))
+	{
+		GetWorldTimerManager().SetTimer(StepTimer, this, &AFPGMatchDirector::RunNextStep, FMath::Max(Steps[0].Delay, 0.01f), false);
+	}
+}
+
+void AFPGMatchDirector::RunNextStep()
+{
+	if (Steps.Num() == 0) { return; }
+	FStep S = MoveTemp(Steps[0]);
+	Steps.RemoveAt(0);
+	if (S.Fn) { S.Fn(); }
+	if (Steps.Num() > 0)
+	{
+		GetWorldTimerManager().SetTimer(StepTimer, this, &AFPGMatchDirector::RunNextStep, FMath::Max(Steps[0].Delay, 0.01f), false);
+	}
+}
+
+void AFPGMatchDirector::Shot(const FString& Name, bool bUI)
+{
+	const FString Path = FPaths::Combine(FPaths::ScreenShotDir(), FString::Printf(TEXT("FPG_MATCH_%02d_%s.png"), ShotIndex++, *Name));
+	FScreenshotRequest::RequestScreenshot(Path, bUI, /*bAddFilenameSuffix=*/false);
+	UE_LOG(LogFPGDirector, Display, TEXT("FPGMatchTest shot: %s"), *Path);
+}
+
+void AFPGMatchDirector::ViewFrom(const FVector& Location, const FVector& LookAt)
+{
+	APlayerController* PC = Player.IsValid() ? Cast<APlayerController>(Player->GetController()) : nullptr;
+	if (!PC) { return; }
+	if (!Camera.IsValid())
+	{
+		Camera = GetWorld()->SpawnActor<ACameraActor>(Location, FRotator::ZeroRotator);
+		if (Camera.IsValid())
+		{
+			UCameraComponent* CC = Camera->GetCameraComponent();
+			CC->SetFieldOfView(70.f);
+			CC->bConstrainAspectRatio = false;
+			// 카메라를 순간이동시키면 모션 블러로 장면이 뭉개집니다 (1차 실전 촬영).
+			CC->PostProcessSettings.bOverride_MotionBlurAmount = true;
+			CC->PostProcessSettings.MotionBlurAmount = 0.f;
+			CC->PostProcessBlendWeight = 1.f;
+		}
+	}
+	if (ACameraActor* Cam = Camera.Get())
+	{
+		Cam->SetActorLocationAndRotation(Location, (LookAt - Location).Rotation());
+		PC->SetViewTarget(Cam);
+	}
+}
+
+void AFPGMatchDirector::ViewPlayer()
+{
+	APlayerController* PC = Player.IsValid() ? Cast<APlayerController>(Player->GetController()) : nullptr;
+	if (PC) { PC->SetViewTarget(Player.Get()); }
+}
+
+void AFPGMatchDirector::ActionShot(AActor* Subject, const FString& Name)
+{
+	if (!Subject) { return; }
+	LastActionShot = GetWorld()->GetTimeSeconds();
+	// 주체 뒤 위에서 — 기체와 앞쪽 상황이 함께 보이게
+	const FVector Fwd = Subject->GetActorForwardVector();
+	const FVector Eye = Subject->GetActorLocation() - Fwd * 4000.f + FVector(0, 0, 1200.f) + Subject->GetActorRightVector() * 1000.f;
+	ViewFrom(Eye, Subject->GetActorLocation() + Fwd * 3000.f);
+	TWeakObjectPtr<AActor> Weak = Subject;
+	FTimerHandle H1, H2;
+	GetWorldTimerManager().SetTimer(H1, FTimerDelegate::CreateWeakLambda(this, [this, Weak, Name]()
+	{
+		// 따라가며 한 번 더 맞춘 뒤 촬영
+		if (AActor* S = Weak.Get())
+		{
+			const FVector F = S->GetActorForwardVector();
+			ViewFrom(S->GetActorLocation() - F * 4000.f + FVector(0, 0, 1200.f) + S->GetActorRightVector() * 1000.f, S->GetActorLocation() + F * 3000.f);
+		}
+		// 다른 기체를 따라가는 컷이라 내 HUD 는 빼고 찍습니다.
+		Shot(Name, false);
+	}), 0.12f, false);
+	GetWorldTimerManager().SetTimer(H2, FTimerDelegate::CreateWeakLambda(this, [this]() { ViewPlayer(); }), 0.6f, false);
+}
+
+// ─────────────────────────────────────────────────────────────
+// 아이템 실험실 — 16종 효과를 수치로 판정
+// ─────────────────────────────────────────────────────────────
+
+void AFPGMatchDirector::LabPose(AFPGAircraftPawn* Pawn, const FVector& Location, const FRotator& Rotation)
+{
+	if (!Pawn) { return; }
+	Pawn->SetFrozen(true);
+	Pawn->TeleportAircraft(Location, Rotation);
+}
+
+void AFPGMatchDirector::LabGive(AFPGAircraftPawn* Pawn, FName ItemId)
+{
+	if (UFPGLoadoutComponent* L = Pawn ? Pawn->GetLoadout() : nullptr)
+	{
+		L->GiveItem(ItemId, false);
+		for (int32 i = 1; i <= L->LastItemSlot(); ++i) { if (L->GetSlots()[i].ItemId == ItemId) { L->SelectSlot(i); } }
+	}
+}
+
+void AFPGMatchDirector::LabResult(const FString& Name, bool bPass, const FString& Detail)
+{
+	const FString Line = FString::Printf(TEXT("%s  %-16s %s"), bPass ? TEXT("PASS") : TEXT("FAIL"), *Name, *Detail);
+	LabLines.Add(Line);
+	(bPass ? LabPass : LabFail)++;
+	UE_LOG(LogFPGDirector, Display, TEXT("LAB %s"), *Line);
+	if (UFPGMatchStats* S = UFPGMatchStats::Get(this)) { S->Record(EFPGMatchEvent::Info, nullptr, nullptr, NAME_None, 0.f, TEXT("실험실 ") + Line); }
+}
+
+void AFPGMatchDirector::LabCase(const FString& Name, FName ItemId, TFunction<void()> Setup, float Wait, TFunction<FString()> Check, float ShotAt)
+{
+	Step(0.6f, [this, Name, Setup]()
+	{
+		AFPGAircraftPawn* P = Player.Get();
+		AFPGAircraftPawn* D = Dummy.Get();
+		if (!P || !D) { return; }
+		Banner = FString::Printf(TEXT("아이템 실험실 — %s"), *Name);
+		for (AFPGAircraftPawn* X : { P, D })
+		{
+			X->ChangeAircraft(TEXT("AIRCRAFT_FALCON"));
+			X->GetLoadout()->ResetForRespawn();
+			X->GetLoadout()->ClearAircraftOffer();
+			X->GetHealth()->Heal(1000.f);
+		}
+		// 기본 배치: 플레이어 → +X, 표적은 600 m 앞에서 플레이어를 봄
+		LabPose(P, LabOrigin, FRotator::ZeroRotator);
+		LabPose(D, LabOrigin + FVector(600.f * M, 0, 0), FRotator(0, 180.f, 0));
+		LabValue = 0.f;
+		LabVector = FVector::ZeroVector;
+		Setup();
+		// 옆에서 둘 다 보이게
+		const FVector Mid = (P->GetActorLocation() + D->GetActorLocation()) * 0.5f;
+		const float Span = FMath::Max(FVector::Dist(P->GetActorLocation(), D->GetActorLocation()), 30000.f);
+		ViewFrom(Mid + FVector(-0.1f * Span, -0.55f * Span, 0.14f * Span), Mid);
+	});
+	Step(ShotAt, [this, Name]() { Shot(FString::Printf(TEXT("LAB_%s"), *Name), true); });
+	Step(FMath::Max(Wait - ShotAt, 0.05f), [this, Name, Check]()
+	{
+		const FString Detail = Check();
+		LabResult(Name, Detail.StartsWith(TEXT("OK")), Detail);
+	});
+}
+
+void AFPGMatchDirector::BeginLab()
+{
+	UWorld* World = GetWorld();
+	AFPGAircraftPawn* P = Player.Get();
+	if (!World || !P) { return; }
+	bLabRunning = true;
+	Banner = TEXT("아이템 실험실 준비 중");
+
+	Dummy = SpawnBot(-1, LabOrigin + FVector(600.f * M, 0, 0), FRotator(0, 180.f, 0));
+	if (AFPGAircraftPawn* D = Dummy.Get())
+	{
+		D->GetBotPilot()->SetEnabled(false);   // 표적은 움직이지 않습니다
+		Register(D);
+	}
+	LabPose(P, LabOrigin, FRotator::ZeroRotator);
+
+	auto PP = [this]() { return Player.Get(); };
+	auto DD = [this]() { return Dummy.Get(); };
+	auto Dmg = [this, DD]() { return FMath::RoundToInt(100.f - HpOf(DD())); };
+	auto PDmg = [this, PP]() { return FMath::RoundToInt(100.f - HpOf(PP())); };
+
+	// 스폰 무적(3 s)이 끝날 때까지 기다립니다.
+	Step(4.0f, [this]() { Banner = TEXT("아이템 실험실 시작"); });
+
+	// 1. 기총 — 1.2 초 연사
+	LabCase(TEXT("01_VULCAN"), TEXT("ITEM_VULCAN"), [this, PP]()
+	{
+		TWeakObjectPtr<AFPGAircraftPawn> W = PP();
+		GetWorldTimerManager().SetTimer(GunTimer, FTimerDelegate::CreateWeakLambda(this, [W]()
+		{
+			if (W.IsValid()) { W->GetLoadout()->UseSlot(UFPGLoadoutComponent::GunSlot); }
+		}), 0.05f, true);
+		FTimerHandle Stop;
+		GetWorldTimerManager().SetTimer(Stop, FTimerDelegate::CreateWeakLambda(this, [this]() { GetWorldTimerManager().ClearTimer(GunTimer); }), 1.2f, false);
+	}, 2.0f, [Dmg]() { const int32 D = Dmg(); return FString::Printf(TEXT("%s 1.2초 연사 피해 %d (발당 8)"), D > 0 ? TEXT("OK") : TEXT("NG"), D); }, 0.6f);
+
+	// 2. 유도 미사일 — 락온 후 발사, 피해 30
+	LabCase(TEXT("02_MISSILE"), TEXT("ITEM_GUIDED_MISSILE"), [this, PP]()
+	{
+		LabGive(PP(), TEXT("ITEM_GUIDED_MISSILE"));
+		FTimerHandle H;
+		TWeakObjectPtr<AFPGAircraftPawn> W = PP();
+		GetWorldTimerManager().SetTimer(H, FTimerDelegate::CreateWeakLambda(this, [W]() { if (W.IsValid()) { W->GetLoadout()->UseSlot(W->GetLoadout()->GetSelected()); } }), 0.3f, false);
+	}, 3.0f, [Dmg]() { const int32 D = Dmg(); return FString::Printf(TEXT("%s 피해 %d (기대 30)"), D == 30 ? TEXT("OK") : TEXT("NG"), D); }, 1.1f);
+
+	// 3. 로켓 포드 — 450 m, 8연발
+	LabCase(TEXT("03_ROCKET_POD"), TEXT("ITEM_ROCKET_POD"), [this, PP, DD]()
+	{
+		LabPose(DD(), LabOrigin + FVector(450.f * M, 0, 0), FRotator(0, 180.f, 0));
+		LabGive(PP(), TEXT("ITEM_ROCKET_POD"));
+		PP()->GetLoadout()->UseSlot(PP()->GetLoadout()->GetSelected());
+	}, 2.5f, [Dmg]() { const int32 D = Dmg(); return FString::Printf(TEXT("%s 피해 %d = %d발 명중 (발당 9, 8연발)"), D >= 9 ? TEXT("OK") : TEXT("NG"), D, D / 9); }, 0.5f);
+
+	// 4. 레이저 랜스 — 1.5 초 충전 중 표적에 조준 경고, 피해 55
+	LabCase(TEXT("04_LASER_LANCE"), TEXT("ITEM_LASER_LANCE"), [this, PP, DD]()
+	{
+		LabPose(DD(), LabOrigin + FVector(800.f * M, 0, 0), FRotator(0, 180.f, 0));
+		LabGive(PP(), TEXT("ITEM_LASER_LANCE"));
+		PP()->GetLoadout()->UseSlot(PP()->GetLoadout()->GetSelected());
+		FTimerHandle H;
+		TWeakObjectPtr<AFPGAircraftPawn> W = DD();
+		GetWorldTimerManager().SetTimer(H, FTimerDelegate::CreateWeakLambda(this, [this, W]()
+		{
+			if (W.IsValid() && EnumHasAnyFlags(W->GetLoadout()->GetWarnings(), EFPGWarn::Aim)) { LabValue = 1.f; }
+		}), 0.8f, false);
+	}, 2.4f, [this, Dmg]()
+	{
+		const int32 D = Dmg();
+		return FString::Printf(TEXT("%s 피해 %d (기대 55) · 충전 중 조준 경고 %s"), (D == 55 && LabValue > 0.f) ? TEXT("OK") : TEXT("NG"), D, LabValue > 0.f ? TEXT("있음") : TEXT("없음"));
+	}, 1.56f);
+
+	// 5. 레일건 — 0.4 초 경고 후 즉발, 피해 85, 자기 속도 ×0.7
+	LabCase(TEXT("05_RAILGUN"), TEXT("ITEM_RAILGUN"), [this, PP, DD]()
+	{
+		LabPose(DD(), LabOrigin + FVector(1500.f * M, 0, 0), FRotator(0, 180.f, 0));
+		LabGive(PP(), TEXT("ITEM_RAILGUN"));
+		LabValue = PP()->GetFlightMovement()->GetSpeed();
+		PP()->GetLoadout()->UseSlot(PP()->GetLoadout()->GetSelected());
+	}, 1.2f, [this, PP, Dmg]()
+	{
+		const int32 D = Dmg();
+		const float Ratio = LabValue > 0.f ? PP()->GetFlightMovement()->GetSpeed() / LabValue : 0.f;
+		return FString::Printf(TEXT("%s 피해 %d (기대 85) · 발사 후 속도 ×%.2f (기대 0.70)"), (D == 85 && FMath::IsNearlyEqual(Ratio, 0.7f, 0.02f)) ? TEXT("OK") : TEXT("NG"), D, Ratio);
+	}, 0.45f);
+
+	// 6. 기뢰 — 뒤로 투하, 표적을 기뢰 위치로 옮겨 접촉 → 45
+	LabCase(TEXT("06_SKY_MINE"), TEXT("ITEM_SKY_MINE"), [this, PP, DD]()
+	{
+		LabGive(PP(), TEXT("ITEM_SKY_MINE"));
+		PP()->GetLoadout()->UseSlot(PP()->GetLoadout()->GetSelected());
+		const FVector MineAt = PP()->GetActorLocation() - PP()->GetActorForwardVector() * 4000.f;
+		FTimerHandle H;
+		TWeakObjectPtr<AFPGAircraftPawn> W = DD();
+		GetWorldTimerManager().SetTimer(H, FTimerDelegate::CreateWeakLambda(this, [this, W, MineAt]()
+		{
+			if (W.IsValid()) { LabPose(W.Get(), MineAt + FVector(0, 1500.f, 0), FRotator(0, 180.f, 0)); }
+		}), 1.2f, false);
+	}, 2.0f, [Dmg]() { const int32 D = Dmg(); return FString::Printf(TEXT("%s 접촉 피해 %d (기대 45)"), D == 45 ? TEXT("OK") : TEXT("NG"), D); }, 1.25f);
+
+	// 7. EMP — 300 m 안 표적 봉인, 봉인 중 아이템 사용 실패
+	LabCase(TEXT("07_EMP_BURST"), TEXT("ITEM_EMP_BURST"), [this, PP, DD]()
+	{
+		LabPose(DD(), LabOrigin + FVector(300.f * M, 0, 0), FRotator(0, 180.f, 0));
+		LabGive(DD(), TEXT("ITEM_FLARE"));
+		LabGive(PP(), TEXT("ITEM_EMP_BURST"));
+		PP()->GetLoadout()->UseSlot(PP()->GetLoadout()->GetSelected());
+	}, 1.2f, [DD]()
+	{
+		UFPGLoadoutComponent* L = DD()->GetLoadout();
+		const bool bSealed = L->IsSealed();
+		const bool bBlocked = !L->UseSlot(L->GetSelected());
+		return FString::Printf(TEXT("%s 표적 봉인 %s · 봉인 중 플레어 사용 %s"), (bSealed && bBlocked) ? TEXT("OK") : TEXT("NG"),
+			bSealed ? TEXT("됨") : TEXT("안 됨"), bBlocked ? TEXT("막힘") : TEXT("됨"));
+	}, 0.5f);
+
+	// 8. 군집 드론 — 지속 피해, 표적이 플레어를 쓰면 흩어짐 (D-18① 잠정)
+	LabCase(TEXT("08_DRONE_SWARM"), TEXT("ITEM_DRONE_SWARM"), [this, PP]()
+	{
+		LabGive(PP(), TEXT("ITEM_DRONE_SWARM"));
+		PP()->GetLoadout()->UseSlot(PP()->GetLoadout()->GetSelected());
+	}, 5.0f, [this, DD, Dmg]()
+	{
+		const int32 D = Dmg();
+		LabGive(DD(), TEXT("ITEM_FLARE"));
+		DD()->GetLoadout()->UseSlot(DD()->GetLoadout()->GetSelected());
+		int32 Left = 0;
+		for (TActorIterator<AFPGDroneSwarm> It(GetWorld()); It; ++It) { ++Left; }
+		return FString::Printf(TEXT("%s 4.4초 피해 %d (12초 총 60) · 플레어 후 남은 드론 %d"), (D > 0 && Left == 0) ? TEXT("OK") : TEXT("NG"), D, Left);
+	}, 2.5f);
+
+	// 9. 플레어 — 플레어 중인 기체는 락온할 수 없음 → 표적이 쏜 미사일은 유도 없이 빗나감 (피해 0)
+	LabCase(TEXT("09_FLARE"), TEXT("ITEM_FLARE"), [this, PP, DD]()
+	{
+		// 표적은 1 km 앞에서 10° 비껴 봄 — 락온 원뿔(30°) 안이라 플레어가 없으면 유도되어 30 피해
+		LabPose(DD(), LabOrigin + FVector(1000.f * M, 0, 0), FRotator(0, 170.f, 0));
+		LabGive(PP(), TEXT("ITEM_FLARE"));
+		PP()->GetLoadout()->UseSlot(PP()->GetLoadout()->GetSelected());
+		LabGive(DD(), TEXT("ITEM_GUIDED_MISSILE"));
+		FTimerHandle H;
+		TWeakObjectPtr<AFPGAircraftPawn> W = DD();
+		GetWorldTimerManager().SetTimer(H, FTimerDelegate::CreateWeakLambda(this, [this, W]()
+		{
+			if (!W.IsValid()) { return; }
+			LabValue = W->GetLoadout()->GetLockTarget() ? 1.f : 0.f;   // 1 이면 락온됨 (실패)
+			W->GetLoadout()->UseSlot(W->GetLoadout()->GetSelected());
+		}), 0.3f, false);
+	}, 4.0f, [this, PDmg]()
+	{
+		const int32 D = PDmg();
+		return FString::Printf(TEXT("%s 플레어 중 상대 락온 %s · 받은 피해 %d (기대 0, 유도되면 30)"), (D == 0 && LabValue == 0.f) ? TEXT("OK") : TEXT("NG"),
+			LabValue == 0.f ? TEXT("불가") : TEXT("됨"), D);
+	}, 0.9f);
+
+	// 10. 긴급 수리 팩 — HP 50 에서 3 초에 +35
+	LabCase(TEXT("10_REPAIR_PACK"), TEXT("ITEM_REPAIR_PACK"), [this, PP, DD]()
+	{
+		UFPGLoadoutComponent::DealDamage(PP(), 50.f, DD(), TEXT("ITEM_VULCAN"));
+		LabGive(PP(), TEXT("ITEM_REPAIR_PACK"));
+		PP()->GetLoadout()->UseSlot(PP()->GetLoadout()->GetSelected());
+	}, 3.4f, [PP]() { const float H = HpOf(PP()); return FString::Printf(TEXT("%s HP 50 → %.0f (기대 85)"), FMath::IsNearlyEqual(H, 85.f, 1.f) ? TEXT("OK") : TEXT("NG"), H); }, 1.5f);
+
+	// 11. 차폐 필드 — 레일건을 맞아도 0, 차폐 중 공격 불가
+	LabCase(TEXT("11_SHIELD_FIELD"), TEXT("ITEM_SHIELD_FIELD"), [this, PP, DD]()
+	{
+		LabGive(PP(), TEXT("ITEM_SHIELD_FIELD"));
+		PP()->GetLoadout()->UseSlot(PP()->GetLoadout()->GetSelected());
+		LabGive(DD(), TEXT("ITEM_RAILGUN"));
+		DD()->GetLoadout()->UseSlot(DD()->GetLoadout()->GetSelected());
+		LabValue = PP()->GetLoadout()->UseSlot(UFPGLoadoutComponent::GunSlot) ? 1.f : 0.f;
+	}, 1.5f, [this, PDmg]()
+	{
+		const int32 D = PDmg();
+		return FString::Printf(TEXT("%s 레일건 피격 피해 %d (기대 0, 맞으면 85) · 차폐 중 기총 %s"), (D == 0 && LabValue == 0.f) ? TEXT("OK") : TEXT("NG"),
+			D, LabValue == 0.f ? TEXT("막힘") : TEXT("발사됨"));
+	}, 0.5f);
+
+	// 12. 니트로 — 최고 속도 ×1.25
+	LabCase(TEXT("12_NITRO"), TEXT("ITEM_NITRO"), [this, PP]()
+	{
+		LabValue = PP()->GetFlightMovement()->GetEffectiveMaxSpeed();
+		LabGive(PP(), TEXT("ITEM_NITRO"));
+		PP()->GetLoadout()->UseSlot(PP()->GetLoadout()->GetSelected());
+	}, 0.6f, [this, PP]()
+	{
+		const float Ratio = LabValue > 0.f ? PP()->GetFlightMovement()->GetEffectiveMaxSpeed() / LabValue : 0.f;
+		return FString::Printf(TEXT("%s 최고 속도 ×%.2f (기대 1.25) · 남은 버프 %.1f초"), FMath::IsNearlyEqual(Ratio, 1.25f, 0.02f) ? TEXT("OK") : TEXT("NG"),
+			Ratio, PP()->GetLoadout()->GetBuffRemaining());
+	}, 0.3f);
+
+	// 13. 연막 — 연막 속 표적은 락온 불가
+	LabCase(TEXT("13_SMOKE_TRAIL"), TEXT("ITEM_SMOKE_TRAIL"), [this, PP, DD]()
+	{
+		LabGive(PP(), TEXT("ITEM_SMOKE_TRAIL"));
+		PP()->GetLoadout()->UseSlot(PP()->GetLoadout()->GetSelected());
+		LabGive(DD(), TEXT("ITEM_GUIDED_MISSILE"));
+		const FVector Puff = PP()->GetActorLocation() - PP()->GetActorForwardVector() * 3000.f;
+		FTimerHandle H;
+		TWeakObjectPtr<AFPGAircraftPawn> W = DD();
+		TWeakObjectPtr<AFPGAircraftPawn> WP = PP();
+		GetWorldTimerManager().SetTimer(H, FTimerDelegate::CreateWeakLambda(this, [this, W, WP, Puff]()
+		{
+			// 표적을 연막 속에 두고 플레이어를 바라보게
+			if (W.IsValid() && WP.IsValid()) { LabPose(W.Get(), Puff, (WP->GetActorLocation() - Puff).Rotation()); }
+		}), 1.0f, false);
+	}, 1.8f, [DD]()
+	{
+		UFPGLoadoutComponent* L = DD()->GetLoadout();
+		const bool bBlind = L->IsBlinded();
+		const bool bNoLock = L->GetLockTarget() == nullptr;
+		return FString::Printf(TEXT("%s 연막 속 표적 실명 %s · 락온 %s"), (bBlind && bNoLock) ? TEXT("OK") : TEXT("NG"), bBlind ? TEXT("됨") : TEXT("안 됨"), bNoLock ? TEXT("불가") : TEXT("됨"));
+	}, 1.2f);
+
+	// 14. 텔레포트 마커 — 4 초 전 위치로 복귀
+	LabCase(TEXT("14_TELEPORT_MARK"), TEXT("ITEM_TELEPORT_MARK"), [this, PP]()
+	{
+		LabGive(PP(), TEXT("ITEM_TELEPORT_MARK"));
+		LabVector = PP()->GetActorLocation();
+		TWeakObjectPtr<AFPGAircraftPawn> W = PP();
+		const FVector Away = LabVector + FVector(0, 1000.f * M, 0);
+		FTimerHandle H1, H2;
+		GetWorldTimerManager().SetTimer(H1, FTimerDelegate::CreateWeakLambda(this, [this, W, Away]() { if (W.IsValid()) { LabPose(W.Get(), Away, FRotator::ZeroRotator); } }), 4.3f, false);
+		GetWorldTimerManager().SetTimer(H2, FTimerDelegate::CreateWeakLambda(this, [W]() { if (W.IsValid()) { W->GetLoadout()->UseSlot(W->GetLoadout()->GetSelected()); } }), 4.7f, false);
+	}, 5.3f, [this, PP]()
+	{
+		const float D = FVector::Dist(PP()->GetActorLocation(), LabVector) / M;
+		return FString::Printf(TEXT("%s 1 km 이동 후 사용 → 원위치와 거리 %.0f m (기대 0)"), D < 50.f ? TEXT("OK") : TEXT("NG"), D);
+	}, 4.8f);
+
+	// 15. 윈드 드래프트 — 가속 ×1.4
+	LabCase(TEXT("15_WIND_DRAFT"), TEXT("ITEM_WIND_DRAFT"), [this, PP]()
+	{
+		LabGive(PP(), TEXT("ITEM_WIND_DRAFT"));
+		PP()->GetLoadout()->UseSlot(PP()->GetLoadout()->GetSelected());
+	}, 0.6f, [PP]()
+	{
+		const float A = PP()->GetFlightMovement()->GetModifiers().AccelMult;
+		return FString::Printf(TEXT("%s 가속 배율 ×%.2f (기대 1.40)"), FMath::IsNearlyEqual(A, 1.4f, 0.02f) ? TEXT("OK") : TEXT("NG"), A);
+	}, 0.3f);
+
+	// 16. 순위 도둑 — 레이스 순위 시스템이 없어 효과 없음 (D-10). 사용만 확인.
+	LabCase(TEXT("16_RANK_STEAL"), TEXT("ITEM_RANK_STEAL"), [this, PP]()
+	{
+		LabGive(PP(), TEXT("ITEM_RANK_STEAL"));
+		LabValue = PP()->GetLoadout()->UseSlot(PP()->GetLoadout()->GetSelected()) ? 1.f : 0.f;
+	}, 1.6f, [this]()
+	{
+		return FString::Printf(TEXT("%s 사용 %s — 순위 교환은 레이스 순위 시스템이 생기면 구현 (D-10 존치 미결정)"),
+			LabValue > 0.f ? TEXT("OK") : TEXT("NG"), LabValue > 0.f ? TEXT("됨") : TEXT("안 됨"));
+	}, 1.2f);
+
+	// ── 기체 (07 §7.8) ──────────────────────────────────────
+
+	// 17. 비행기 마켓 — 정박 후 프리미엄 구매, HP 비율 유지·코인 차감
+	LabCase(TEXT("17_AIRCRAFT_MARKET"), NAME_None, [this, PP, DD]()
+	{
+		FVector Poi; double Radius = 0.0;
+		AFPGPickupField* F = Field.Get();
+		if (!F || !F->FindNearestPoi(TEXT("AircraftStore"), LabOrigin, Poi, Radius)) { LabValue = -1.f; return; }
+		UFPGLoadoutComponent::DealDamage(PP(), 30.f, DD(), TEXT("ITEM_VULCAN"));   // HP 70 %
+		PP()->GetLoadout()->AddCredits(2000);
+		LabVector = FVector(PP()->GetLoadout()->GetCredits(), 0, 0);
+		LabPose(PP(), Poi, FRotator::ZeroRotator);
+		PP()->ScaleSpeed(0.3f);   // 정박 속도 제한 아래로
+		LabPose(DD(), Poi + FVector(30000.f, 0, 0), FRotator(0, 180.f, 0));
+		FTimerHandle H;
+		TWeakObjectPtr<AFPGAircraftPawn> W = PP();
+		GetWorldTimerManager().SetTimer(H, FTimerDelegate::CreateWeakLambda(this, [this, W]()
+		{
+			if (W.IsValid() && Field.IsValid()) { LabValue = Field->RequestPurchase(W.Get(), 2) ? 1.f : 0.f; }
+		}), 3.6f, false);
+	}, 4.2f, [this, PP]()
+	{
+		const UFPGDataRegistry* Reg = FPGItems::Registry(this);
+		const FFPGAircraftRow* R = Reg ? Reg->FindAircraft(PP()->GetAircraftId()) : nullptr;
+		const float Ratio = PP()->GetHealth()->GetHealthRatio();
+		const int32 Spent = FMath::RoundToInt(LabVector.X) - PP()->GetLoadout()->GetCredits();
+		const bool bOk = LabValue > 0.f && R && R->Tier == TEXT("Premium") && FMath::IsNearlyEqual(Ratio, 0.7f, 0.02f) && Spent == R->MarketPrice;
+		return FString::Printf(TEXT("%s 정박 후 3번 구매 → %s (%s) · HP %.0f/%.0f = %.0f%% (기대 70%%) · 코인 −%d"), bOk ? TEXT("OK") : TEXT("NG"),
+			*PP()->GetAircraftId().ToString(), R ? *R->Tier.ToString() : TEXT("-"), PP()->GetHealth()->GetCurrentHP(), PP()->GetHealth()->GetMaxHP(), Ratio * 100.f, Spent);
+	}, 3.9f);
+
+	// 18. 기체 랜덤박스 — 통과하면 제안, F 로 탑승
+	LabCase(TEXT("18_AIRCRAFT_BOX"), NAME_None, [this, PP]()
+	{
+		FVector Box;
+		if (!Field.IsValid() || !Field->GetAircraftBox(Box)) { LabValue = -1.f; return; }
+		LabPose(PP(), Box, FRotator::ZeroRotator);
+		FTimerHandle H;
+		TWeakObjectPtr<AFPGAircraftPawn> W = PP();
+		GetWorldTimerManager().SetTimer(H, FTimerDelegate::CreateWeakLambda(this, [this, W]()
+		{
+			if (!W.IsValid()) { return; }
+			LabVector = FVector(W->GetLoadout()->GetAircraftOffer().IsNone() ? 0.f : 1.f, 0, 0);
+			LabValue = W->AcceptAircraftOffer() ? 1.f : 0.f;
+		}), 0.6f, false);
+	}, 1.4f, [this, PP]()
+	{
+		const bool bOk = LabVector.X > 0.f && LabValue > 0.f && PP()->GetAircraftId() != TEXT("AIRCRAFT_FALCON");
+		return FString::Printf(TEXT("%s 통과 → 제안 %s · F 수락 → %s"), bOk ? TEXT("OK") : TEXT("NG"), LabVector.X > 0.f ? TEXT("뜸") : TEXT("없음"), *PP()->GetAircraftId().ToString());
+	}, 0.9f);
+
+	// 19. 스텔스 — 1 km 에서는 락온 불가, 600 m 에서는 가능 (락온 거리 절반)
+	LabCase(TEXT("19_STEALTH"), NAME_None, [this, PP, DD]()
+	{
+		DD()->ChangeAircraft(TEXT("AIRCRAFT_PHANTOM"));
+		LabPose(DD(), LabOrigin + FVector(1000.f * M, 0, 0), FRotator(0, 180.f, 0));
+		LabGive(PP(), TEXT("ITEM_GUIDED_MISSILE"));
+		FTimerHandle H1, H2;
+		TWeakObjectPtr<AFPGAircraftPawn> WP = PP(), WD = DD();
+		GetWorldTimerManager().SetTimer(H1, FTimerDelegate::CreateWeakLambda(this, [this, WP, WD]()
+		{
+			if (!WP.IsValid() || !WD.IsValid()) { return; }
+			LabValue = WP->GetLoadout()->GetLockTarget() ? 1.f : 0.f;   // 1 km — 기대 0
+			LabPose(WD.Get(), LabOrigin + FVector(600.f * M, 0, 0), FRotator(0, 180.f, 0));
+		}), 0.5f, false);
+		GetWorldTimerManager().SetTimer(H2, FTimerDelegate::CreateWeakLambda(this, [this, WP]()
+		{
+			if (WP.IsValid()) { LabVector = FVector(WP->GetLoadout()->GetLockTarget() ? 1.f : 0.f, 0, 0); }   // 600 m — 기대 1
+		}), 1.0f, false);
+	}, 1.3f, [this]()
+	{
+		const bool bOk = LabValue == 0.f && LabVector.X > 0.f;
+		return FString::Printf(TEXT("%s PHANTOM 1 km 락온 %s · 600 m 락온 %s (스텔스 락온 거리 750 m)"), bOk ? TEXT("OK") : TEXT("NG"),
+			LabValue == 0.f ? TEXT("불가") : TEXT("됨"), LabVector.X > 0.f ? TEXT("됨") : TEXT("불가"));
+	}, 1.1f);
+
+	// 20. 슬롯 +1 — ARSENAL 은 아이템 3개, FALCON 으로 바꾸면 3번 슬롯 환급
+	LabCase(TEXT("20_SLOT_PLUS"), NAME_None, [this, PP]()
+	{
+		PP()->ChangeAircraft(TEXT("AIRCRAFT_ARSENAL"));
+		UFPGLoadoutComponent* L = PP()->GetLoadout();
+		L->GiveItem(TEXT("ITEM_GUIDED_MISSILE"), false);
+		L->GiveItem(TEXT("ITEM_FLARE"), false);
+		L->GiveItem(TEXT("ITEM_SMOKE_TRAIL"), false);
+		LabValue = 0.f;
+		for (int32 i = 1; i <= L->LastItemSlot(); ++i) { LabValue += L->GetSlots()[i].IsEmpty() ? 0.f : 1.f; }
+		LabVector = FVector(L->GetCredits(), 0, 0);
+	}, 0.8f, [this, PP]()
+	{
+		UFPGLoadoutComponent* L = PP()->GetLoadout();
+		PP()->ChangeAircraft(TEXT("AIRCRAFT_FALCON"));
+		const int32 Refund = L->GetCredits() - FMath::RoundToInt(LabVector.X);
+		const bool bOk = LabValue == 3.f && L->GetItemSlotCount() == 2 && Refund == 40;
+		return FString::Printf(TEXT("%s ARSENAL 아이템 %.0f개 보유 (기대 3) · FALCON 교체 후 슬롯 %d · 3번 슬롯 환급 %d (연막 40)"),
+			bOk ? TEXT("OK") : TEXT("NG"), LabValue, L->GetItemSlotCount(), Refund);
+	}, 0.4f);
+
+	// 21. 유도 로켓 — 6° 비껴 있는 표적: FALCON 로켓은 빗나가고 RAPTOR 로켓은 휘어 맞음
+	LabCase(TEXT("21_GUIDED_ROCKETS"), NAME_None, [this, PP, DD]()
+	{
+		LabPose(DD(), LabOrigin + FVector(44750.f, 4700.f, 0), FRotator(0, 180.f, 0));
+		LabGive(PP(), TEXT("ITEM_ROCKET_POD"));
+		PP()->GetLoadout()->UseSlot(PP()->GetLoadout()->GetSelected());
+		FTimerHandle H1, H2;
+		TWeakObjectPtr<AFPGAircraftPawn> WP = PP(), WD = DD();
+		GetWorldTimerManager().SetTimer(H1, FTimerDelegate::CreateWeakLambda(this, [this, WP, WD]()
+		{
+			if (!WP.IsValid() || !WD.IsValid()) { return; }
+			LabValue = 100.f - HpOf(WD.Get());   // FALCON 결과
+			WD->GetHealth()->Heal(1000.f);
+			WP->ChangeAircraft(TEXT("AIRCRAFT_RAPTOR"));
+			WP->GetLoadout()->ResetForRespawn();
+			LabGive(WP.Get(), TEXT("ITEM_ROCKET_POD"));
+			WP->GetLoadout()->UseSlot(WP->GetLoadout()->GetSelected());
+		}), 1.4f, false);
+	}, 3.0f, [this, DD]()
+	{
+		const float Raptor = 100.f - HpOf(DD());
+		const bool bOk = LabValue < 9.f && Raptor >= 18.f;
+		return FString::Printf(TEXT("%s 6° 비낀 표적 — FALCON 피해 %.0f · RAPTOR(유도 로켓) 피해 %.0f"), bOk ? TEXT("OK") : TEXT("NG"), LabValue, Raptor);
+	}, 2.0f);
+
+	// 22. 미사일 강화 — ARSENAL: 미사일 탄 4 · 18° 비낀 표적도 락온 (원뿔 40°)
+	LabCase(TEXT("22_MISSILE_PLUS"), NAME_None, [this, PP, DD]()
+	{
+		LabPose(DD(), LabOrigin + FVector(57063.f, 18541.f, 0), FRotator(0, 180.f, 0));
+		LabGive(PP(), TEXT("ITEM_GUIDED_MISSILE"));
+		FTimerHandle H;
+		TWeakObjectPtr<AFPGAircraftPawn> WP = PP();
+		GetWorldTimerManager().SetTimer(H, FTimerDelegate::CreateWeakLambda(this, [this, WP]()
+		{
+			if (!WP.IsValid()) { return; }
+			LabValue = WP->GetLoadout()->GetLockTarget() ? 1.f : 0.f;   // FALCON — 기대 0
+			WP->ChangeAircraft(TEXT("AIRCRAFT_ARSENAL"));
+			WP->GetLoadout()->ResetForRespawn();
+			LabGive(WP.Get(), TEXT("ITEM_GUIDED_MISSILE"));
+		}), 0.4f, false);
+	}, 1.0f, [this, PP]()
+	{
+		UFPGLoadoutComponent* L = PP()->GetLoadout();
+		const int32 Ammo = L->GetSlots()[L->GetSelected()].Ammo;
+		const bool bLock = L->GetLockTarget() != nullptr;
+		const bool bOk = LabValue == 0.f && bLock && Ammo == 4;
+		return FString::Printf(TEXT("%s 18° 표적 — FALCON 락온 %s · ARSENAL 락온 %s · 미사일 탄 %d (기대 4)"), bOk ? TEXT("OK") : TEXT("NG"),
+			LabValue > 0.f ? TEXT("됨") : TEXT("불가"), bLock ? TEXT("됨") : TEXT("불가"), Ammo);
+	}, 0.7f);
+
+	// 23. 플레어 강화 — RAPTOR: 플레어 탄 4 · 지속 6초
+	LabCase(TEXT("23_FLARE_PLUS"), NAME_None, [this, PP]()
+	{
+		PP()->ChangeAircraft(TEXT("AIRCRAFT_RAPTOR"));
+		LabGive(PP(), TEXT("ITEM_FLARE"));
+		LabValue = PP()->GetLoadout()->GetSlots()[PP()->GetLoadout()->GetSelected()].Ammo;
+		PP()->GetLoadout()->UseSlot(PP()->GetLoadout()->GetSelected());
+	}, 5.2f, [this, PP]()
+	{
+		const bool bFlaring = PP()->GetLoadout()->IsFlaring();
+		const bool bOk = LabValue == 4.f && bFlaring;
+		return FString::Printf(TEXT("%s 플레어 탄 %.0f (기대 4) · 5.2초 뒤에도 플레어 %s (기본 4초 → 6초)"), bOk ? TEXT("OK") : TEXT("NG"), LabValue, bFlaring ? TEXT("유지") : TEXT("꺼짐"));
+	}, 0.4f);
+
+	// 24. 기총 강화 — VEX: 발당 8 → 10.4
+	LabCase(TEXT("24_GUN_PLUS"), NAME_None, [this, PP]()
+	{
+		PP()->ChangeAircraft(TEXT("AIRCRAFT_VEX"));
+		TWeakObjectPtr<AFPGAircraftPawn> W = PP();
+		GetWorldTimerManager().SetTimer(GunTimer, FTimerDelegate::CreateWeakLambda(this, [W]()
+		{
+			if (W.IsValid()) { W->GetLoadout()->UseSlot(UFPGLoadoutComponent::GunSlot); }
+		}), 0.05f, true);
+		FTimerHandle Stop;
+		GetWorldTimerManager().SetTimer(Stop, FTimerDelegate::CreateWeakLambda(this, [this]() { GetWorldTimerManager().ClearTimer(GunTimer); }), 1.2f, false);
+	}, 2.0f, [DD]()
+	{
+		const float D = 100.f - HpOf(DD());
+		const float Hits = D / 10.4f;
+		const bool bOk = D > 0.f && FMath::Abs(Hits - FMath::RoundToFloat(Hits)) < 0.05f;
+		return FString::Printf(TEXT("%s 피해 %.1f = %.0f발 × 10.4 (8 × 1.3)"), bOk ? TEXT("OK") : TEXT("NG"), D, Hits);
+	}, 0.6f);
+
+	Step(0.5f, [this]() { BeginBattle(); });
+}

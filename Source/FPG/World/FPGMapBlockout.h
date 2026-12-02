@@ -1,0 +1,153 @@
+// FPG — 맵 블록아웃 생성기 (docs/05 §5.6, D-17).
+//
+// Config/DataTables/DT_MapLayout.csv 를 읽어 엔진 기본 도형으로 맵을 세웁니다.
+// 좌표는 Claude Design 캔버스의 맵 시안 픽셀 그대로라서, 시안을 고치면 CSV 만
+// 고치면 됩니다 — 코드는 손대지 않습니다.
+//
+// 이것은 레벨 디자인 확정 전의 **블록아웃**입니다. 강·섬·랜드마크·경로·게이트·POI 의
+// 위치와 스케일을 날아보며 검증하는 용도이고, 아트는 M2 이후 Content/ 로 대체됩니다.
+//
+// 사용법
+//   - 에디터: 빈 레벨에 배치 → MapId 선택. 속성을 바꾸면 즉시 다시 세웁니다.
+//   - 플레이 중: 콘솔 `FPGLoadMap MAP_SEOUL` — 생성 + 시작 게이트로 이동.
+//   - 명령줄: `-FPGMap=MAP_SEOUL` (자동 스크린샷 테스트용 `-FPGAutoShot` 과 함께)
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "World/FPGMapLayout.h"
+#include "FPGMapBlockout.generated.h"
+
+class UInstancedStaticMeshComponent;
+class UMaterialInterface;
+class UMaterialInstanceDynamic;
+class UStaticMesh;
+class UTextRenderComponent;
+
+UCLASS(meta = (DisplayName = "FPG Map Blockout"))
+class FPG_API AFPGMapBlockout : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	AFPGMapBlockout();
+
+	virtual void OnConstruction(const FTransform& Transform) override;
+
+	/** 현재 MapId 로 전부 다시 세웁니다. 성공 시 true. */
+	bool Build();
+
+	void SetMapId(FName InMapId) { MapId = InMapId; }
+	FName GetMapId() const { return MapId; }
+
+	/** Start 게이트 — 위치(cm)와 진행 방향. Build() 후에 유효. */
+	bool GetStartTransform(FVector& OutLocation, FRotator& OutRotation) const;
+
+	/** 맵 바닥의 중심(월드)과 반폭(cm). 전경 촬영용. */
+	FVector GetMapCenter() const { return MapCenter; }
+	FVector2D GetMapHalfExtent() const { return MapHalfExtent; }
+
+	/** 생성된 인스턴스 수 (테스트·로그용). */
+	int32 GetInstanceCount() const;
+
+	/** POI 정보 (월드 좌표). 상점·정비소 정박 판정용 (docs/05 §5.2). */
+	struct FPoiInfo
+	{
+		FName Type;        // WeaponShop / RepairBay / AircraftStore
+		FString Label;
+		FVector Center;    // 정박 구의 중심 (플랫폼 위)
+		double Radius = 0; // 정박 구 반경 (cm)
+	};
+
+	/** 경로(Route) 행들의 월드 폴리라인 — 고도는 행의 Altitude. Build() 후에 유효. */
+	void GetRoutePaths(TArray<TArray<FVector>>& Out) const;
+	void GetPois(TArray<FPoiInfo>& Out) const;
+	/** 전투 공역 경계 (Zone/Boundary). 없으면 false. */
+	bool GetBoundary(FVector& OutCenter, double& OutRadius) const;
+
+protected:
+	/** D-17 예약 ID — MAP_NEW_YORK / MAP_LONDON / MAP_SHANGHAI / MAP_KENYA / MAP_SEOUL */
+	UPROPERTY(EditAnywhere, Category = "FPG|Map")
+	FName MapId = TEXT("MAP_SEOUL");
+
+	/**
+	 * 건물·랜드마크 충돌. **기본 꺼짐.** 바닥은 항상 충돌합니다.
+	 * 블록아웃 단계라 docs/02 §2.4 인지 거리 규칙에 맞춘 배치가 아닙니다.
+	 * 장애물 코스로 검증할 때만 켜십시오.
+	 */
+	UPROPERTY(EditAnywhere, Category = "FPG|Map")
+	bool bObstacleCollision = false;
+
+	/** 랜드마크·게이트·POI 이름표 표시. */
+	UPROPERTY(EditAnywhere, Category = "FPG|Map")
+	bool bShowLabels = true;
+
+	/** 경로 안내 구슬 표시 (설계 경로 A·B 확인용). */
+	UPROPERTY(EditAnywhere, Category = "FPG|Map")
+	bool bShowRoutes = true;
+
+	/** 노출 보정(EV). 음수일수록 어둡게. 블록아웃 색을 시안과 비교하기 위한 값입니다. */
+	UPROPERTY(EditAnywhere, Category = "FPG|Map")
+	float ExposureBias = -1.5f;
+
+	UPROPERTY(VisibleAnywhere, Category = "FPG|Map")
+	TObjectPtr<class UPostProcessComponent> PostProcess;
+
+private:
+	// 형태별 생성
+	void BuildGround();
+	void BuildArea(const FFPGMapLayoutRow& Row, int32 LayerIndex);
+	void BuildCluster(const FFPGMapLayoutRow& Row, FRandomStream& Stream);
+	void BuildLandmark(const FFPGMapLayoutRow& Row);
+	void BuildWall(const FFPGMapLayoutRow& Row);
+	void BuildGate(const FFPGMapLayoutRow& Row);
+	void BuildRoute(const FFPGMapLayoutRow& Row);
+	void BuildPoi(const FFPGMapLayoutRow& Row);
+	void BuildZone(const FFPGMapLayoutRow& Row);
+
+	/** 메시를 바닥 중심 기준으로 놓습니다. Center = XY(cm), BaseZ = 바닥(cm), Size = 실제 치수(cm). */
+	void AddShape(UStaticMesh* Mesh, const FLinearColor& Color, const FVector2D& Center, double BaseZ,
+		const FVector& Size, double YawDeg = 0.0, bool bSolid = false, double PitchDeg = 0.0, double RollDeg = 0.0);
+
+	/** 중심 기준 배치 (링 조각 등). */
+	void AddShapeCentered(UStaticMesh* Mesh, const FLinearColor& Color, const FVector& Center,
+		const FVector& Size, const FRotator& Rotation, bool bSolid = false);
+
+	void AddRing(const FLinearColor& Color, const FVector& Center, double Diameter, double Thickness, double NormalYawDeg);
+	void AddLabel(const FString& Text, const FVector& Location, const FLinearColor& Color);
+
+	UInstancedStaticMeshComponent* GetBatch(UStaticMesh* Mesh, const FLinearColor& Color, bool bSolid);
+	UMaterialInstanceDynamic* GetMaterial(const FLinearColor& Color);
+	void ClearGenerated();
+
+	FVector2D PxToWorld(const FVector2D& Px) const { return Data.Frame.ToWorld(Px); }
+	double MetersToPx(double Meters) const { return Meters / Data.Frame.MetersPerPx; }
+	bool IsBlockedForScatter(const FVector2D& Px, double FootprintPx) const;
+
+	UPROPERTY(VisibleAnywhere, Category = "FPG|Map")
+	TObjectPtr<USceneComponent> SceneRoot;
+
+	UPROPERTY() TObjectPtr<UStaticMesh> CubeMesh;
+	UPROPERTY() TObjectPtr<UStaticMesh> CylinderMesh;
+	UPROPERTY() TObjectPtr<UStaticMesh> ConeMesh;
+	UPROPERTY() TObjectPtr<UStaticMesh> SphereMesh;
+	UPROPERTY() TObjectPtr<UMaterialInterface> BaseMaterial;
+
+	UPROPERTY(Transient) TArray<TObjectPtr<UActorComponent>> Generated;
+	UPROPERTY(Transient) TMap<FString, TObjectPtr<UInstancedStaticMeshComponent>> Batches;
+	UPROPERTY(Transient) TMap<FString, TObjectPtr<UMaterialInstanceDynamic>> Materials;
+
+	FPGMapLayout::FMapData Data;
+	bool bHasStart = false;
+	FVector StartLocation = FVector::ZeroVector;
+	FRotator StartRotation = FRotator::ZeroRotator;
+	FVector MapCenter = FVector::ZeroVector;
+	FVector2D MapHalfExtent = FVector2D::ZeroVector;
+
+	// 산포 회피용 캐시 (px)
+	TArray<TPair<TArray<FVector2D>, double>> RiverLines;   // 중심선, 반폭(px)
+	TArray<TPair<TArray<FVector2D>, double>> RouteLines;   // 경로, 비울 반폭(px)
+	TArray<TPair<FVector2D, double>> KeepOut;              // 점, 반경(px)
+	TArray<TArray<FVector2D>> ClearPolys;                  // 건물 금지 다각형(px)
+};

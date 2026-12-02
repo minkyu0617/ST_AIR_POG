@@ -17,8 +17,12 @@ public class FPG : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[] { });
 
-		// UI 작업(HUD·미니맵·로비)을 시작할 때 주석을 해제하십시오. → docs/09
-		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore", "UMG", "CommonUI" });
+		// UI — 인게임 HUD (docs/09 §9.4). UMG 위젯을 C++ 로 구성합니다.
+		// CommonUI(입력 장치별 아이콘 전환)는 플러그인 활성화가 필요해 M2 에 추가합니다.
+		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore", "UMG" });
+
+		// 코인 효과음 자동 검증 — 실전 테스트가 마스터 출력을 WAV 로 녹음합니다 (docs/06 §6.9).
+		PrivateDependencyModuleNames.AddRange(new string[] { "AudioMixer" });
 
 		// 멀티플레이는 M3입니다. M1은 싱글 전용이므로 아직 켜지 않습니다. → docs/16 §16.17
 		// 켤 때는 FPG.uproject의 Plugins에 OnlineSubsystemSteam도 함께 추가해야 합니다.

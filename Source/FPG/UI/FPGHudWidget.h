@@ -1,0 +1,163 @@
+// FPG — 인게임 HUD (docs/09 §9.4).
+//
+// 디자인: Claude Design 캔버스 "FPG HUD 디자인" → 인게임 HUD (2026-11-24).
+//
+// .uasset(위젯 블루프린트) 없이 C++ 만으로 위젯 트리를 만듭니다.
+//   - 텍스트·패널·게이지  → UMG 위젯 (RebuildWidget 에서 트리 구성)
+//   - 조준점·수평선·롤 아크·미니맵·고도 테이프 → NativePaint 에서 벡터로 그림
+// 이유: 바이너리 에셋은 diff·리뷰가 안 되고, M1 단계에서 레이아웃이 자주 바뀝니다.
+//       아트 폰트·아이콘이 들어오는 M2 에 블루프린트 서브클래스로 옮겨도 이 클래스가 부모로 남습니다.
+//
+// 🔴 docs/09 §9.4 — 화면 중앙 60%는 비웁니다. 중앙에는 조준점·수평선만 그립니다.
+// 🔴 P3 — 이 위젯은 값을 "보여주기만" 합니다. HP 등 자원은 컴포넌트에서 읽기만 하고 절대 쓰지 않습니다.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Blueprint/UserWidget.h"
+#include "FPGHudWidget.generated.h"
+
+class UBorder;
+class UImage;
+class UProgressBar;
+class UTexture;
+class USizeBox;
+class UTextBlock;
+class UFlightMovementComponent;
+class UFPGHealthComponent;
+
+/** 아이템 슬롯 표시용 뷰 모델. WeaponSlotComponent(M1 미구현)가 채웁니다. */
+struct FFPGHudSlotView
+{
+	FText Name;
+	/** -1 = 무한(∞). */
+	int32 Count = 0;
+	/** 0 = 사용 가능, 1 = 막 사용함. */
+	float CooldownRatio = 0.f;
+	float CooldownSeconds = 0.f;
+	bool bEmpty = true;
+	/** 아이템 썸네일 (AFPGItemPhotoBooth 렌더 타깃). 없으면 이름만 표시. */
+	TWeakObjectPtr<UTexture> Icon;
+	/** 슬롯 하단 등급 띠 색 (docs/06 §6.8). 투명이면 띠 없음. */
+	FLinearColor GradeColor = FLinearColor::Transparent;
+};
+
+UCLASS()
+class FPG_API UFPGHudWidget : public UUserWidget
+{
+	GENERATED_BODY()
+
+public:
+	static constexpr int32 NumSlots = 4;
+
+	/** 무기 슬롯 시스템이 생기면 매 프레임(또는 변경 시) 호출합니다. */
+	void SetItemSlots(const TArray<FFPGHudSlotView>& InSlots, int32 InSelectedIndex);
+
+	/** 락온 표시. 타기팅 시스템(M2)이 호출합니다. */
+	void SetLockOn(bool bInLocked, float InDistanceMeters = 0.f);
+
+	/** 최고 기록(km). 0 이하면 "—" 로 표시합니다. 저장 시스템이 생기면 연결합니다. */
+	void SetBestRecordKm(float InBestKm);
+
+	/** 비행 거리 표시를 0으로. 리스폰 시 호출합니다. */
+	void ResetDistance();
+
+	/** 개발용 예시 슬롯(FPGDemoItems)을 쓰는 중이면 로드아웃으로 덮어쓰지 않습니다. */
+	void SetDemoSlots(bool bInDemo) { bDemoSlots = bInDemo; }
+
+	/** 개발용: 중앙 60% 금지 영역 가이드. */
+	void SetShowSafeZone(bool bShow) { bShowSafeZone = bShow; }
+	bool IsShowingSafeZone() const { return bShowSafeZone; }
+
+	/** docs/05 §5.3 — 미니맵 방향. 기본은 기수 정렬(false). 설정 메뉴가 생기면 연결합니다. */
+	void SetMinimapNorthUp(bool bNorthUp) { bMinimapNorthUp = bNorthUp; }
+	bool IsMinimapNorthUp() const { return bMinimapNorthUp; }
+
+protected:
+	virtual TSharedRef<SWidget> RebuildWidget() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+	virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry,
+		const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements,
+		int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+
+private:
+	void BuildTree();
+	void RefreshSlots();
+	/** 아이템전 표시 갱신 — 슬롯·코인·알림·킬 피드·경고·상점 (docs/06 §6.9). 값은 읽기만 합니다 (P3). */
+	void UpdateItemHud();
+
+	UFlightMovementComponent* GetMovement() const;
+	UFPGHealthComponent* GetHealthComp() const;
+
+	// ── 벡터 그리기 (NativePaint) ──
+	void PaintAttitude(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+	void PaintReticle(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+	void PaintMinimap(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+	void PaintAltitudeTape(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+	void PaintCriticalFrame(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+	void PaintSafeZone(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+
+	// ── 위젯 참조 ──
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> AltitudeText;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> ClimbText;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> DistanceText;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> BestText;
+	UPROPERTY(Transient) TObjectPtr<UProgressBar> RecordBar;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> SpeedText;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> HpStateText;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> HpValueText;
+	UPROPERTY(Transient) TObjectPtr<UProgressBar> HpBar;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> HpPenaltyText;
+	UPROPERTY(Transient) TObjectPtr<UProgressBar> BoostBar;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> BoostValueText;
+
+	UPROPERTY(Transient) TArray<TObjectPtr<USizeBox>> SlotBoxes;
+	UPROPERTY(Transient) TArray<TObjectPtr<UBorder>> SlotBorders;
+	UPROPERTY(Transient) TArray<TObjectPtr<UTextBlock>> SlotNameTexts;
+	UPROPERTY(Transient) TArray<TObjectPtr<UTextBlock>> SlotCountTexts;
+	UPROPERTY(Transient) TArray<TObjectPtr<UTextBlock>> SlotCooldownTexts;
+	UPROPERTY(Transient) TArray<TObjectPtr<USizeBox>> SlotCooldownShades;
+	UPROPERTY(Transient) TArray<TObjectPtr<UImage>> SlotIcons;
+	UPROPERTY(Transient) TArray<TObjectPtr<UImage>> SlotGradeBars;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> SlotSelectedText;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> CreditsText;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> CoinGainText;
+	UPROPERTY(Transient) TObjectPtr<UImage> CoinIcon;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> MatchText;
+	UPROPERTY(Transient) TObjectPtr<UBorder> CreditsPlate;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> ToastText;
+	UPROPERTY(Transient) TObjectPtr<UBorder> ToastPlate;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> KillFeedText;
+	UPROPERTY(Transient) TObjectPtr<UBorder> KillPlate;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> WarnText;
+	UPROPERTY(Transient) TObjectPtr<UBorder> WarnPlate;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> ShopTitle;
+	UPROPERTY(Transient) TArray<TObjectPtr<UTextBlock>> ShopLines;
+	UPROPERTY(Transient) TObjectPtr<UBorder> ShopPlate;
+
+	// ── 표시 상태 ──
+	TArray<FFPGHudSlotView> Slots;
+	int32 SelectedSlot = 0;
+	bool bLockOn = false;
+	float LockDistanceM = 0.f;
+	float BestKm = 0.f;
+	bool bShowSafeZone = false;
+	bool bMinimapNorthUp = false;
+	bool bDemoSlots = false;
+	int32 LastCredits = -1;
+	int32 GainAmount = 0;
+	float GainUntil = -1.f;
+
+	/** 비행 거리 누적(cm). M1 은 표시 전용 — 기록 판정은 SingleEnduranceGameMode(서버)가 합니다. */
+	double DistanceCm = 0.0;
+	FVector LastPawnLocation = FVector::ZeroVector;
+	TWeakObjectPtr<APawn> TrackedPawn;
+
+	// 페인트용 캐시 (NativeTick 에서 갱신)
+	float CachedRollDeg = 0.f;
+	float CachedPitchDeg = 0.f;
+	float CachedYawDeg = 0.f;
+	float CachedAltitudeM = 0.f;
+	bool bCachedCritical = false;
+	float PaintTime = 0.f;
+};

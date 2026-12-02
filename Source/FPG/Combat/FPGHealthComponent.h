@@ -91,10 +91,29 @@ public:
 	/** @return 실제로 깎인 양. 이미 죽었거나 권한이 없으면 0. */
 	float ApplyDamage(float Amount, AActor* Instigator = nullptr);
 
+	/**
+	 * 전투 피해 (무기·아이템). docs/06 §6.5.
+	 *
+	 * `ApplyDamage` 와 달리 **피격 쿨다운(DamageCooldownSec)을 쓰지 않습니다.**
+	 * 그 쿨다운은 지형 충돌의 매 프레임 중복 피해를 막는 장치인데, 전투에 그대로 쓰면
+	 * 기총 12발/초·로켓 8연발이 초당 1발만 들어갑니다(2026-12-01 아이템 구현 중 발견).
+	 * 스폰 무적·차폐 필드는 그대로 막습니다.
+	 */
+	float ApplyCombatDamage(float Amount, AActor* Instigator);
+
+	/** 차폐 필드 등 — Seconds 동안 모든 피해 무효 (docs/06 D3). 서버 전용. */
+	void GrantShield(float Seconds);
+
+	/** 차폐 필드가 켜져 있는가 (스폰 무적과 구분 — 차폐 중에는 공격 불가). */
+	bool IsShielded() const;
+
 	/** 음수는 무시합니다. 정비소 POI의 전량 회복은 `ResetToFull()`. */
 	float Heal(float Amount);
 
 	void ResetToFull();
+
+	/** 기체 교체 — 최대 HP 를 바꾸되 현재 HP 비율은 유지 (07 §7.8). 무적 시계는 건드리지 않습니다. 서버 전용. */
+	void SetMaxHPKeepRatio(float NewMaxHP);
 
 	/** DT_Aircraft의 BaseHP를 반영합니다. 기체 교체 시에도 호출됩니다. */
 	void InitializeFromData(float InMaxHP, const FFPGHealthTuning& InTuning);
@@ -167,4 +186,7 @@ private:
 	 */
 	float SpawnTimeSeconds = -1.f;
 	float LastDamageTimeSeconds = -1.f;
+	float ShieldUntilSeconds = -1.f;
+
+	float ApplyInternal(float Amount, AActor* Instigator, bool bTerrainCooldown);
 };

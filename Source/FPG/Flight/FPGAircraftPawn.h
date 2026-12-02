@@ -17,6 +17,9 @@
 
 class UFlightMovementComponent;
 class UFPGHealthComponent;
+class UFPGLoadoutComponent;
+class UFPGBotPilotComponent;
+class UTextRenderComponent;
 class USpringArmComponent;
 class UCameraComponent;
 class UStaticMeshComponent;
@@ -45,8 +48,60 @@ public:
 	 * 아직 없습니다. 그전까지 격추되면 복구할 방법이 전혀 없어 테스트가 막히므로
 	 * 개발용으로 열어 둡니다. GameMode가 생기면 제거하십시오.
 	 */
+	UFUNCTION(BlueprintPure, Category = "FPG|Item")
+	UFPGLoadoutComponent* GetLoadout() const { return Loadout; }
+
+	UFPGBotPilotComponent* GetBotPilot() const { return BotPilot; }
+
+	/** 봇(상대 플레이어 대역)으로 설정 — 스폰 직후, BeginPlay 전에 부릅니다. */
+	void ConfigureAsBot(const FString& InName, const FLinearColor& InColor);
+
+	/**
+	 * 기체 교체 (07 §7.8) — 비행 성능(DT_Aircraft) · 최대 HP(비율 유지) · 아이템 슬롯 수 · 특수 성능 · 외형.
+	 * 들고 있던 아이템은 유지, 슬롯이 줄면 사라지는 아이템은 크레딧 환급. 서버 전용 (P3).
+	 */
+	bool ChangeAircraft(FName NewAircraftId);
+	FName GetAircraftId() const { return AircraftId; }
+	/** 기체 랜덤박스 제안 수락 (F). */
+	bool AcceptAircraftOffer();
+
+	/** 콘솔 `FPGChangeAircraft AIRCRAFT_PHANTOM` — 개발용. */
+	UFUNCTION(Exec)
+	void FPGChangeAircraft(const FString& Id);
+	bool IsBot() const { return bIsBot; }
+	/** 봇이거나 자동 조종(테스트) 중 — 무기점에서 자동 구매. */
+	bool IsAutoPiloted() const;
+	/** 테스트용 자동 조종 켜기 (플레이어 기체). */
+	void SetAutopilot(bool bOn);
+
+	/** 시뮬레이션 정지 (아이템 실험실 테스트). 입력·아이템은 계속 처리. */
+	void SetFrozen(bool bInFrozen) { bFrozen = bInFrozen; }
+
+	// 아이템 효과가 비행 상태를 건드릴 때 — 서버 (P3)
+	void ApplySpin(float YawDeg);
+	void ScaleSpeed(float Mult);
+	void ResetBoostCooldown();
+	void TeleportAircraft(const FVector& Location, const FRotator& Rotation);
+	/** 부활 — 위치·HP·아이템 초기화 (크레딧 유지). */
+	void RespawnAt(const FVector& Location, const FRotator& Rotation);
+
 	UFUNCTION(Exec)
 	void FPGResetAircraft();
+
+	/**
+	 * 콘솔 명령 `FPGLoadMap MAP_SEOUL` — DT_MapLayout 으로 맵 블록아웃을 세우고
+	 * 시작 게이트로 이동합니다 (docs/05 §5.6). 기존 도심 배경(FPGCityBlockGenerator)은 숨깁니다.
+	 * 명령줄 `-FPGMap=MAP_SEOUL` 로도 시작 시 자동 실행됩니다.
+	 */
+	UFUNCTION(Exec)
+	void FPGLoadMap(const FString& InMapId);
+
+	/**
+	 * 콘솔 `FPGStartMatch 3` — 전투 개인전 시작: 코인·랜덤박스·무기점 배치 + 봇 N기 (docs/06 §6.9).
+	 * 맵이 없으면 MAP_SHANGHAI 를 세웁니다. 명령줄 `-FPGMatchTest` 는 자동 테스트판.
+	 */
+	UFUNCTION(Exec)
+	void FPGStartMatch(int32 Bots);
 
 protected:
 	virtual void BeginPlay() override;
@@ -73,6 +128,26 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, Category = "FPG")
 	TObjectPtr<UFPGHealthComponent> Health;
+
+	UPROPERTY(VisibleAnywhere, Category = "FPG")
+	TObjectPtr<UFPGLoadoutComponent> Loadout;
+
+	UPROPERTY(VisibleAnywhere, Category = "FPG")
+	TObjectPtr<UFPGBotPilotComponent> BotPilot;
+
+	/** 차폐 필드 표시 (반투명 구). */
+	UPROPERTY(VisibleAnywhere, Category = "FPG")
+	TObjectPtr<UStaticMeshComponent> ShieldBubble;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextRenderComponent> NameTag;
+
+	/** 기체 블록아웃 외형 (길이 10 m). 충돌은 Hull 그대로 — 보이는 크기만 키웁니다. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> BodyParts;
+
+	/** 기체별 블록아웃 외형 — 디자인 캔버스 "전투기" 렌더와 같은 파라미터 (07 §7.8). */
+	void BuildBody(FName ForAircraft);
 
 	/** docs/03 §3.5 — 리바인딩 가능해야 하므로 데이터로 둡니다. */
 	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input")
@@ -101,4 +176,29 @@ private:
 	 * Move의 타임스탬프가 단조롭지 않게 될 수 있습니다.
 	 */
 	float SimTime = 0.f;
+
+	/**
+	 * 개발용 자동 촬영 — 명령줄 `-FPGAutoShot`.
+	 * 조종석 → 사선 전경 → 수직 전경 순으로 스크린샷을 찍고 게임을 종료합니다.
+	 * 사람이 화면을 보지 않고도 맵 블록아웃을 검증하기 위한 것입니다. Shipping 에서는 무시.
+	 */
+	void StartAutoShotSequence();
+	void TakeShot(const FString& Suffix, bool bShowUI);
+
+	/**
+	 * 아이템 화면 테스트 — 명령줄 `-FPGItemTest` (docs/06 §6.8).
+	 * HUD 슬롯 썸네일 → 썸네일 전체 격자 → 월드 진열장(전경·근접) → 보급 상자 순으로 찍고 종료합니다.
+	 * 결과: Saved/Screenshots/WindowsEditor/FPG_ITEMS_<n>_<view>.png
+	 */
+	void StartItemTestSequence();
+
+	FString LoadedMapId;
+
+	bool bIsBot = false;
+	bool bFrozen = false;
+	bool bPrevFire = false;
+
+	/** 아이템·입력 처리 (시뮬레이션 직전). */
+	void TickItems(uint8& InOutFlags, float DeltaSeconds);
+	void UpdateStatusVisuals();
 };

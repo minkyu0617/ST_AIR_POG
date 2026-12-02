@@ -36,6 +36,22 @@ public:
 
 	float GetHealthValue(FName Key, float Fallback) const;
 
+	/** DT_Economy — 크레딧·코인·랜덤박스 수치 (docs/07, docs/06 §6.4). */
+	float GetEconomyValue(FName Key, float Fallback) const;
+
+	/** DT_CombatTuning — 아이템 효과·봇 조종 세부 수치 (docs/06 §6.9). DT_Item 에 열이 없는 값. */
+	float GetCombatValue(FName Key, float Fallback) const;
+
+	const FFPGItemDropRateRow* FindDropRate(FName Context) const;
+	/** Type(WeaponShop 등)으로 찾습니다. */
+	const FFPGPoiRow* FindPoiByType(FName Type) const;
+	const FFPGModeRow* FindMode(FName Id) const;
+
+	/** DT_Item 의 모든 행 ID. */
+	TArray<FName> GetItemIds() const;
+	/** DT_Aircraft 의 모든 행 ID. */
+	TArray<FName> GetAircraftIds() const;
+
 	/** DT_Health를 읽어 손상 상태 효과 수치를 만듭니다. 값이 없으면 인자의 기존 값 유지. */
 	void BuildHealthTuning(struct FFPGHealthTuning& Out) const;
 
@@ -82,4 +98,9 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UDataTable> ModuleTable;
 	UPROPERTY(Transient) TObjectPtr<UDataTable> FlightTable;
 	UPROPERTY(Transient) TObjectPtr<UDataTable> HealthTable;
+	UPROPERTY(Transient) TObjectPtr<UDataTable> EconomyTable;
+	UPROPERTY(Transient) TObjectPtr<UDataTable> CombatTable;
+	UPROPERTY(Transient) TObjectPtr<UDataTable> DropRateTable;
+	UPROPERTY(Transient) TObjectPtr<UDataTable> PoiTable;
+	UPROPERTY(Transient) TObjectPtr<UDataTable> ModeTable;
 };

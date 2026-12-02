@@ -1,0 +1,658 @@
+#include "World/FPGMapBlockout.h"
+
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/PostProcessComponent.h"
+#include "Components/TextRenderComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "UObject/ConstructorHelpers.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogFPGMap, Log, All);
+
+using namespace FPGMapLayout;
+
+namespace
+{
+	constexpr double M = 100.0;   // 1 m = 100 cm (D-16)
+
+	FVector2D Dir2D(const FVector2D& From, const FVector2D& To)
+	{
+		const FVector2D D = To - From;
+		return D.IsNearlyZero() ? FVector2D(1.0, 0.0) : D.GetSafeNormal();
+	}
+
+	double YawOf(const FVector2D& Dir)
+	{
+		return FMath::RadiansToDegrees(FMath::Atan2(Dir.Y, Dir.X));
+	}
+}
+
+AFPGMapBlockout::AFPGMapBlockout()
+{
+	PrimaryActorTick.bCanEverTick = false;   // 정적 배치
+
+	SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
+	SetRootComponent(SceneRoot);
+	SceneRoot->SetMobility(EComponentMobility::Static);
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cube(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cone(TEXT("/Engine/BasicShapes/Cone.Cone"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> Mat(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+
+	// 밝은 바닥이 화면 대부분을 차지하면 자동 노출이 끌어올려 시안 색이 하얗게 바랩니다.
+	// 블록아웃 색이 시안과 비교 가능하도록 노출을 고정 보정합니다.
+	PostProcess = CreateDefaultSubobject<UPostProcessComponent>(TEXT("PostProcess"));
+	PostProcess->SetupAttachment(SceneRoot);
+	PostProcess->bUnbound = true;
+	PostProcess->Settings.bOverride_AutoExposureBias = true;
+	PostProcess->Settings.AutoExposureBias = ExposureBias;
+
+	CubeMesh = Cube.Object;
+	CylinderMesh = Cylinder.Object;
+	ConeMesh = Cone.Object;
+	SphereMesh = Sphere.Object;
+	BaseMaterial = Mat.Object;
+}
+
+void AFPGMapBlockout::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+	if (PostProcess) { PostProcess->Settings.AutoExposureBias = ExposureBias; }
+	Build();
+}
+
+int32 AFPGMapBlockout::GetInstanceCount() const
+{
+	int32 Total = 0;
+	for (const auto& Pair : Batches)
+	{
+		if (Pair.Value) { Total += Pair.Value->GetInstanceCount(); }
+	}
+	return Total;
+}
+
+void AFPGMapBlockout::ClearGenerated()
+{
+	for (UActorComponent* Comp : Generated)
+	{
+		if (Comp) { Comp->DestroyComponent(); }
+	}
+	Generated.Reset();
+	Batches.Reset();
+	RiverLines.Reset();
+	RouteLines.Reset();
+	KeepOut.Reset();
+	ClearPolys.Reset();
+	bHasStart = false;
+}
+
+bool AFPGMapBlockout::Build()
+{
+	ClearGenerated();
+
+	if (!CubeMesh || !CylinderMesh || !ConeMesh || !SphereMesh || !BaseMaterial)
+	{
+		return false;   // 쿠킹 전 등 에셋 참조가 아직 없을 수 있습니다.
+	}
+
+	TMap<FName, FMapData> Maps;
+	TArray<FString> Errors;
+	LoadAll(GetDefaultCsvPath(), Maps, Errors);
+	for (const FString& E : Errors) { UE_LOG(LogFPGMap, Warning, TEXT("%s"), *E); }
+
+	const FMapData* Found = Maps.Find(MapId);
+	if (!Found)
+	{
+		UE_LOG(LogFPGMap, Error, TEXT("DT_MapLayout 에 '%s' 가 없습니다."), *MapId.ToString());
+		return false;
+	}
+	Data = *Found;
+
+	TArray<FString> Problems;
+	if (!Validate(Data, Problems))
+	{
+		for (const FString& P : Problems) { UE_LOG(LogFPGMap, Error, TEXT("%s"), *P); }
+		// 계속 세웁니다 — 일부가 틀려도 나머지는 날아보며 확인할 수 있어야 합니다.
+	}
+
+	// 산포 회피 정보를 먼저 모읍니다 (건물이 강·경로·랜드마크 위에 서지 않게).
+	for (const FFPGMapLayoutRow& Row : Data.Rows)
+	{
+		TArray<FVector2D> Pts;
+		if (!ParsePoints(Row.Points, Pts)) { continue; }
+
+		if (Row.Kind == KindArea && Row.Shape == TEXT("River"))
+		{
+			RiverLines.Add({ Pts, MetersToPx(Row.Width * 0.5 + 40.0) });
+		}
+		else if (Row.Kind == KindArea && Row.Count > 0)
+		{
+			// Area 의 Count > 0 = "건물 금지 구역" (공원·호수·섬 등)
+			if (Row.Shape == TEXT("Ellipse") && Pts.Num() >= 2)
+			{
+				TArray<FVector2D> Poly;
+				for (int32 i = 0; i < 24; ++i)
+				{
+					const double A = 2.0 * PI * i / 24;
+					Poly.Add(Pts[0] + FVector2D(FMath::Cos(A) * Pts[1].X, FMath::Sin(A) * Pts[1].Y));
+				}
+				ClearPolys.Add(Poly);
+			}
+			else if (Pts.Num() >= 3)
+			{
+				ClearPolys.Add(Pts);
+			}
+		}
+		else if (Row.Kind == KindRoute && Row.Width > 0.f)
+		{
+			RouteLines.Add({ Pts, MetersToPx(Row.Width * 0.5) });
+		}
+		else if (Row.Kind == KindLandmark || Row.Kind == KindGate || Row.Kind == KindMountain)
+		{
+			const double R = FMath::Max<double>(Row.Width * 0.5 + 80.0, Row.Kind == KindGate ? 300.0 : 120.0);
+			for (const FVector2D& P : Pts) { KeepOut.Add({ P, MetersToPx(R) }); }
+		}
+	}
+
+	BuildGround();
+
+	FRandomStream Stream(Data.Seed);
+	int32 AreaLayer = 0;
+	for (const FFPGMapLayoutRow& Row : Data.Rows)
+	{
+		if      (Row.Kind == KindArea)     { BuildArea(Row, AreaLayer++); }
+		else if (Row.Kind == KindCluster)  { BuildCluster(Row, Stream); }
+		else if (Row.Kind == KindLandmark || Row.Kind == KindMountain) { BuildLandmark(Row); }
+		else if (Row.Kind == KindWall)     { BuildWall(Row); }
+		else if (Row.Kind == KindGate)     { BuildGate(Row); }
+		else if (Row.Kind == KindRoute)    { if (bShowRoutes) { BuildRoute(Row); } }
+		else if (Row.Kind == KindPoi)      { BuildPoi(Row); }
+		else if (Row.Kind == KindZone)     { BuildZone(Row); }
+	}
+
+	UE_LOG(LogFPGMap, Log, TEXT("%s 블록아웃 완료 — 인스턴스 %d개, 배치 %d종"),
+		*MapId.ToString(), GetInstanceCount(), Batches.Num());
+	return true;
+}
+
+// ─────────────────────────────────────────────────────────────
+// 배치 도우미
+// ─────────────────────────────────────────────────────────────
+
+UMaterialInstanceDynamic* AFPGMapBlockout::GetMaterial(const FLinearColor& Color)
+{
+	const FString Key = Color.ToFColor(true).ToHex();
+	if (TObjectPtr<UMaterialInstanceDynamic>* Existing = Materials.Find(Key))
+	{
+		if (*Existing) { return *Existing; }
+	}
+	UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(BaseMaterial, this);
+	MID->SetVectorParameterValue(TEXT("Color"), Color);
+	Materials.Add(Key, MID);
+	return MID;
+}
+
+UInstancedStaticMeshComponent* AFPGMapBlockout::GetBatch(UStaticMesh* Mesh, const FLinearColor& Color, bool bSolid)
+{
+	const FString Key = FString::Printf(TEXT("%s_%s_%d"), *Mesh->GetName(), *Color.ToFColor(true).ToHex(), bSolid ? 1 : 0);
+	if (TObjectPtr<UInstancedStaticMeshComponent>* Existing = Batches.Find(Key))
+	{
+		return *Existing;
+	}
+
+	UInstancedStaticMeshComponent* ISM = NewObject<UInstancedStaticMeshComponent>(this, NAME_None, RF_Transient);
+	ISM->CreationMethod = EComponentCreationMethod::UserConstructionScript;
+	ISM->SetupAttachment(SceneRoot);
+	ISM->SetMobility(EComponentMobility::Static);
+	ISM->SetStaticMesh(Mesh);
+	ISM->SetMaterial(0, GetMaterial(Color));
+	ISM->SetCollisionProfileName((bSolid || bObstacleCollision) ? TEXT("BlockAll") : TEXT("NoCollision"));
+	ISM->SetCastShadow(true);
+	ISM->RegisterComponent();
+	AddInstanceComponent(ISM);
+
+	Generated.Add(ISM);
+	Batches.Add(Key, ISM);
+	return ISM;
+}
+
+void AFPGMapBlockout::AddShapeCentered(UStaticMesh* Mesh, const FLinearColor& Color, const FVector& Center,
+	const FVector& Size, const FRotator& Rotation, bool bSolid)
+{
+	// 엔진 기본 도형의 실제 크기·피벗을 가정하지 않고 바운드에서 읽습니다.
+	const FBoxSphereBounds Bounds = Mesh->GetBounds();
+	const FVector Unit = Bounds.BoxExtent * 2.0;
+	const FVector Scale(Size.X / Unit.X, Size.Y / Unit.Y, Size.Z / Unit.Z);
+	const FVector MeshPivot = Rotation.RotateVector(Bounds.Origin * Scale);
+
+	GetBatch(Mesh, Color, bSolid)->AddInstance(
+		FTransform(Rotation, Center - MeshPivot, Scale), /*bWorldSpace=*/false);
+}
+
+void AFPGMapBlockout::AddShape(UStaticMesh* Mesh, const FLinearColor& Color, const FVector2D& Center, double BaseZ,
+	const FVector& Size, double YawDeg, bool bSolid, double PitchDeg, double RollDeg)
+{
+	AddShapeCentered(Mesh, Color, FVector(Center.X, Center.Y, BaseZ + Size.Z * 0.5), Size,
+		FRotator(PitchDeg, YawDeg, RollDeg), bSolid);
+}
+
+void AFPGMapBlockout::AddRing(const FLinearColor& Color, const FVector& Center, double Diameter, double Thickness, double NormalYawDeg)
+{
+	// 세로로 선 고리 — 법선이 NormalYawDeg 방향. 기본 도형에 토러스가 없어 조각으로 만듭니다.
+	constexpr int32 Segments = 28;
+	const double R = Diameter * 0.5;
+	const double SegLen = 2.0 * PI * R / Segments * 1.08;
+	const FVector Side = FRotator(0.0, NormalYawDeg + 90.0, 0.0).Vector();   // 고리 평면의 가로축
+	for (int32 i = 0; i < Segments; ++i)
+	{
+		const double A = 2.0 * PI * i / Segments;
+		const FVector Offset = Side * (FMath::Cos(A) * R) + FVector::UpVector * (FMath::Sin(A) * R);
+		// 조각의 길이 방향 = 원의 접선
+		const FVector Tangent = (Side * -FMath::Sin(A) + FVector::UpVector * FMath::Cos(A)).GetSafeNormal();
+		const FRotator Rot = FRotationMatrix::MakeFromXZ(Tangent, FRotator(0.0, NormalYawDeg, 0.0).Vector()).Rotator();
+		AddShapeCentered(CubeMesh, Color, Center + Offset, FVector(SegLen, Thickness, Thickness), Rot);
+	}
+}
+
+void AFPGMapBlockout::AddLabel(const FString& Text, const FVector& Location, const FLinearColor& Color)
+{
+	if (!bShowLabels || Text.IsEmpty()) { return; }
+
+	UTextRenderComponent* T = NewObject<UTextRenderComponent>(this, NAME_None, RF_Transient);
+	T->CreationMethod = EComponentCreationMethod::UserConstructionScript;
+	T->SetupAttachment(SceneRoot);
+	T->SetText(FText::FromString(Text));
+	T->SetTextRenderColor(Color.ToFColor(true));
+	T->SetHorizontalAlignment(EHTA_Center);
+	T->SetVerticalAlignment(EVRTA_TextBottom);
+	T->SetWorldSize(60.0 * M);
+	// 대부분의 코스가 남→북(+X)으로 진행하므로, 남쪽에서 읽히게 돌려 둡니다.
+	T->SetRelativeLocationAndRotation(Location, FRotator(0.0, 180.0, 0.0));
+	T->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	T->RegisterComponent();
+	AddInstanceComponent(T);
+	Generated.Add(T);
+}
+
+bool AFPGMapBlockout::IsBlockedForScatter(const FVector2D& Px, double FootprintPx) const
+{
+	for (const auto& R : RiverLines)
+	{
+		if (DistanceToPolyline(Px, R.Key) < R.Value + FootprintPx) { return true; }
+	}
+	for (const auto& R : RouteLines)
+	{
+		if (DistanceToPolyline(Px, R.Key) < R.Value + FootprintPx) { return true; }
+	}
+	for (const auto& K : KeepOut)
+	{
+		if (FVector2D::Distance(Px, K.Key) < K.Value + FootprintPx) { return true; }
+	}
+	for (const TArray<FVector2D>& Poly : ClearPolys)
+	{
+		if (PointInPolygon(Px, Poly)) { return true; }
+	}
+	return false;
+}
+
+// ─────────────────────────────────────────────────────────────
+// 형태별 생성
+// ─────────────────────────────────────────────────────────────
+
+void AFPGMapBlockout::BuildGround()
+{
+	const FVector2D A = PxToWorld(FVector2D(0.0, 0.0));
+	const FVector2D B = PxToWorld(Data.CanvasPx);
+	const FVector2D Center = (A + B) * 0.5;
+	const FVector2D Size(FMath::Abs(A.X - B.X), FMath::Abs(A.Y - B.Y));
+
+	MapCenter = FVector(Center.X, Center.Y, 0.0);
+	MapHalfExtent = Size * 0.5;
+
+	// 윗면이 Z=0 이 되도록 50 m 두께. 바닥은 항상 충돌합니다 (지형 충돌 데미지 대상).
+	AddShape(CubeMesh, Data.GroundColor, Center, -50.0 * M, FVector(Size.X, Size.Y, 50.0 * M), 0.0, /*bSolid=*/true);
+}
+
+void AFPGMapBlockout::BuildArea(const FFPGMapLayoutRow& Row, int32 LayerIndex)
+{
+	TArray<FVector2D> Pts;
+	if (!ParsePoints(Row.Points, Pts)) { return; }
+
+	const FLinearColor Color = ParseColor(Row.Color);
+	const double Tile = FMath::Max(1.0, MetersToPx(Data.TileMeters));
+	// 면끼리 Z-파이팅하지 않게 나중 행일수록 살짝 위에 둡니다.
+	const double TopZ = (0.5 + LayerIndex * 0.4) * M;
+	const double Thickness = 1.0 * M;
+
+	TFunction<bool(const FVector2D&)> Inside;
+	if (Row.Shape == TEXT("Polygon"))
+	{
+		Inside = [Pts](const FVector2D& P) { return PointInPolygon(P, Pts); };
+	}
+	else if (Row.Shape == TEXT("Ellipse") && Pts.Num() >= 2)
+	{
+		const FVector2D C = Pts[0], Rad = Pts[1];
+		Inside = [C, Rad](const FVector2D& P)
+		{
+			const double X = (P.X - C.X) / FMath::Max(Rad.X, 0.01), Y = (P.Y - C.Y) / FMath::Max(Rad.Y, 0.01);
+			return X * X + Y * Y <= 1.0;
+		};
+	}
+	else if (Row.Shape == TEXT("River"))
+	{
+		const double Half = MetersToPx(Row.Width * 0.5);
+		Inside = [Pts, Half](const FVector2D& P) { return DistanceToPolyline(P, Pts) <= Half; };
+	}
+	else
+	{
+		return;
+	}
+
+	// 가로줄 단위로 연속 구간을 하나의 상자로 합칩니다 — 인스턴스 수를 크게 줄입니다.
+	for (double Y = Tile * 0.5; Y < Data.CanvasPx.Y; Y += Tile)
+	{
+		double RunStart = -1.0;
+		for (double X = Tile * 0.5; X < Data.CanvasPx.X + Tile; X += Tile)
+		{
+			const bool bIn = X < Data.CanvasPx.X && Inside(FVector2D(X, Y));
+			if (bIn && RunStart < 0.0) { RunStart = X - Tile * 0.5; }
+			if (!bIn && RunStart >= 0.0)
+			{
+				const double RunEnd = X - Tile * 0.5;
+				const FVector2D W0 = PxToWorld(FVector2D(RunStart, Y - Tile * 0.5));
+				const FVector2D W1 = PxToWorld(FVector2D(RunEnd, Y + Tile * 0.5));
+				AddShape(CubeMesh, Color, (W0 + W1) * 0.5, TopZ - Thickness,
+					FVector(FMath::Abs(W1.X - W0.X), FMath::Abs(W1.Y - W0.Y), Thickness));
+				RunStart = -1.0;
+			}
+		}
+	}
+}
+
+void AFPGMapBlockout::BuildCluster(const FFPGMapLayoutRow& Row, FRandomStream& Stream)
+{
+	TArray<FVector2D> Pts;
+	if (!ParsePoints(Row.Points, Pts) || Row.Count <= 0) { return; }
+
+	const FLinearColor Color = ParseColor(Row.Color);
+	const bool bPolygon = Pts.Num() >= 3;
+	const double RadiusPx = MetersToPx(Row.Width);
+	const double MinH = FMath::Max(5.0, (double)Row.Altitude);
+	const double MaxH = FMath::Max(MinH, (double)Row.Height);
+
+	UStaticMesh* Mesh = CubeMesh;
+	if (Row.Shape == TEXT("Sphere"))   { Mesh = SphereMesh; }
+	if (Row.Shape == TEXT("Cylinder")) { Mesh = CylinderMesh; }
+
+	FBox2D PolyBox(ForceInit);
+	for (const FVector2D& P : Pts) { PolyBox += P; }
+
+	int32 Placed = 0;
+	for (int32 Attempt = 0; Attempt < Row.Count * 6 && Placed < Row.Count; ++Attempt)
+	{
+		FVector2D Px;
+		if (bPolygon)
+		{
+			Px = FVector2D(Stream.FRandRange(PolyBox.Min.X, PolyBox.Max.X), Stream.FRandRange(PolyBox.Min.Y, PolyBox.Max.Y));
+			if (!PointInPolygon(Px, Pts)) { continue; }
+		}
+		else
+		{
+			// 원 안 균일 분포
+			const double R = RadiusPx * FMath::Sqrt(Stream.FRand());
+			const double A = Stream.FRandRange(0.f, 2.f * PI);
+			Px = Pts[0] + FVector2D(FMath::Cos(A), FMath::Sin(A)) * R;
+		}
+
+		// 높을수록 드물게 — 스카이라인이 몇 개의 랜드마크로 읽히도록.
+		const double T = FMath::Pow(Stream.FRand(), 2.2);
+		const double H = FMath::Lerp(MinH, MaxH, T);
+		const double Foot = Mesh == SphereMesh ? H : FMath::Clamp(H * Stream.FRandRange(0.18f, 0.35f), 15.0, 70.0);
+
+		if (Px.X < 0.0 || Px.Y < 0.0 || Px.X > Data.CanvasPx.X || Px.Y > Data.CanvasPx.Y) { continue; }
+		if (IsBlockedForScatter(Px, MetersToPx(Foot * 0.5))) { continue; }
+
+		AddShape(Mesh, Color, PxToWorld(Px), 0.0, FVector(Foot * M, Foot * M, H * M), Stream.FRandRange(0.f, 90.f));
+		++Placed;
+	}
+
+	if (!Row.Label.IsEmpty() && !bPolygon)
+	{
+		AddLabel(Row.Label, FVector(PxToWorld(Pts[0]), (MaxH + 40.0) * M), FLinearColor::White);
+	}
+}
+
+void AFPGMapBlockout::BuildLandmark(const FFPGMapLayoutRow& Row)
+{
+	TArray<FVector2D> Pts;
+	if (!ParsePoints(Row.Points, Pts)) { return; }
+
+	const FLinearColor Color = ParseColor(Row.Color, FLinearColor::White);
+	const FVector2D P0 = PxToWorld(Pts[0]);
+	const double Base = Row.Altitude * M;
+	const double W = FMath::Max(1.0, (double)Row.Width) * M;
+	const double H = Row.Height * M;
+
+	if (Row.Shape == TEXT("Bridge") && Pts.Num() >= 2)
+	{
+		const FVector2D P1 = PxToWorld(Pts[1]);
+		const FVector2D Dir = Dir2D(P0, P1);
+		const double Len = FVector2D::Distance(P0, P1);
+		const double Yaw = YawOf(Dir);
+		AddShape(CubeMesh, Color, (P0 + P1) * 0.5, Base, FVector(Len, W, 6.0 * M), Yaw);
+		// 교각 — 갑판 아래 통과를 눈으로 가늠할 수 있게.
+		for (const double F : { 0.25, 0.5, 0.75 })
+		{
+			AddShape(CubeMesh, Color * 0.8f, P0 + Dir * Len * F, 0.0, FVector(10.0 * M, W * 0.6, Base), Yaw);
+		}
+		// 주탑 (Height > 0 일 때 — 타워 브리지·사장교)
+		if (H > 0.0)
+		{
+			for (const double F : { 0.3, 0.7 })
+			{
+				AddShape(CubeMesh, Color, P0 + Dir * Len * F, 0.0, FVector(W, W, H), Yaw);
+			}
+		}
+		AddLabel(Row.Label, FVector((P0 + P1) * 0.5, Base + FMath::Max(H, 40.0 * M) + 20.0 * M), FLinearColor::White);
+		return;
+	}
+
+	if (Row.Shape == TEXT("Ring"))
+	{
+		const double NormalYaw = Pts.Num() >= 2 ? YawOf(Dir2D(P0, PxToWorld(Pts[1]))) : 0.0;
+		AddRing(Color, FVector(P0, Base + W * 0.5), W, FMath::Max(4.0 * M, W * 0.04), NormalYaw);
+		AddShape(CubeMesh, Color * 0.7f, P0, 0.0, FVector(12.0 * M, 12.0 * M, Base), NormalYaw);   // 지지대
+		AddLabel(Row.Label, FVector(P0, Base + W + 20.0 * M), FLinearColor::White);
+		return;
+	}
+
+	UStaticMesh* Mesh = CubeMesh;
+	if (Row.Shape == TEXT("Cylinder")) { Mesh = CylinderMesh; }
+	if (Row.Shape == TEXT("Cone"))     { Mesh = ConeMesh; }
+	if (Row.Shape == TEXT("Sphere"))   { Mesh = SphereMesh; }
+
+	const double Depth = (Row.Shape == TEXT("Box") && Row.Count > 0) ? Row.Count * M : W;   // Box 는 Count=깊이(m) 허용
+	AddShape(Mesh, Color, P0, Base, FVector(W, Depth, H), 0.0);
+	AddLabel(Row.Label, FVector(P0, Base + H + 30.0 * M), FLinearColor::White);
+}
+
+void AFPGMapBlockout::BuildWall(const FFPGMapLayoutRow& Row)
+{
+	TArray<FVector2D> Pts;
+	if (!ParsePoints(Row.Points, Pts)) { return; }
+	const FLinearColor Color = ParseColor(Row.Color);
+	for (int32 i = 0; i + 1 < Pts.Num(); ++i)
+	{
+		const FVector2D A = PxToWorld(Pts[i]), B = PxToWorld(Pts[i + 1]);
+		AddShape(CubeMesh, Color, (A + B) * 0.5, 0.0,
+			FVector(FVector2D::Distance(A, B) + Row.Width * M, Row.Width * M, Row.Height * M), YawOf(Dir2D(A, B)));
+	}
+	AddLabel(Row.Label, FVector(PxToWorld(Pts[Pts.Num() / 2]), (Row.Height + 40.0) * M), FLinearColor::White);
+}
+
+void AFPGMapBlockout::BuildGate(const FFPGMapLayoutRow& Row)
+{
+	TArray<FVector2D> Pts;
+	if (!ParsePoints(Row.Points, Pts)) { return; }
+
+	const FVector2D P0 = PxToWorld(Pts[0]);
+	const FVector2D Dir = Pts.Num() >= 2 ? Dir2D(P0, PxToWorld(Pts[1])) : FVector2D(1.0, 0.0);
+	const double Yaw = YawOf(Dir);
+	const double W = Row.Width * M;
+	const double H = W * 0.6;
+	const double Bar = FMath::Max(6.0 * M, W * 0.04);
+	const double CenterZ = Row.Altitude * M;
+	const FLinearColor Color = ParseColor(Row.Color, FLinearColor::White);
+
+	// 진행 방향에 수직인 사각 프레임
+	const FVector2D Side(-Dir.Y, Dir.X);
+	const FVector C(P0, CenterZ);
+	const FRotator Rot(0.0, Yaw, 0.0);
+	const FVector SideV(Side, 0.0);
+	AddShapeCentered(CubeMesh, Color, C + SideV * (W * 0.5), FVector(Bar, Bar, H), Rot);
+	AddShapeCentered(CubeMesh, Color, C - SideV * (W * 0.5), FVector(Bar, Bar, H), Rot);
+	AddShapeCentered(CubeMesh, Color, C + FVector(0, 0, H * 0.5), FVector(Bar, W + Bar, Bar), Rot);
+	AddShapeCentered(CubeMesh, Color, C - FVector(0, 0, H * 0.5), FVector(Bar, W + Bar, Bar), Rot);
+
+	AddLabel(Row.Label, C + FVector(0, 0, H * 0.5 + 20.0 * M), Color);
+
+	if (Row.Shape == TEXT("Start"))
+	{
+		bHasStart = true;
+		// 게이트 뒤쪽 600 m 에서 출발해 게이트를 통과하며 시작합니다.
+		StartLocation = C - FVector(Dir, 0.0) * 600.0 * M;
+		StartRotation = Rot;
+	}
+}
+
+void AFPGMapBlockout::BuildRoute(const FFPGMapLayoutRow& Row)
+{
+	TArray<FVector2D> Pts;
+	if (!ParsePoints(Row.Points, Pts)) { return; }
+
+	const FLinearColor Color = ParseColor(Row.Color, FLinearColor::White);
+	const double Spacing = FMath::Max(100.0, (double)(Row.Count > 0 ? Row.Count : 500)) * M;
+	const double Z = Row.Altitude * M;
+
+	double Carry = 0.0;
+	for (int32 i = 0; i + 1 < Pts.Num(); ++i)
+	{
+		const FVector2D A = PxToWorld(Pts[i]), B = PxToWorld(Pts[i + 1]);
+		const double Len = FVector2D::Distance(A, B);
+		const FVector2D Dir = Dir2D(A, B);
+		for (double D = Carry; D < Len; D += Spacing)
+		{
+			AddShapeCentered(SphereMesh, Color, FVector(A + Dir * D, Z), FVector(14.0 * M), FRotator::ZeroRotator);
+			Carry = D + Spacing - Len;
+		}
+	}
+	AddLabel(Row.Label, FVector(PxToWorld(Pts[0]), Z + 40.0 * M), Color);
+}
+
+void AFPGMapBlockout::BuildPoi(const FFPGMapLayoutRow& Row)
+{
+	TArray<FVector2D> Pts;
+	if (!ParsePoints(Row.Points, Pts)) { return; }
+
+	// docs/05 §5.2 — 구름 위 부유 플랫폼(직경 300~500 m) + 통과형 격납 링.
+	const FVector2D P = PxToWorld(Pts[0]);
+	const double D = (Row.Width > 0.f ? Row.Width : 400.0) * M;
+	const double Z = Row.Altitude * M;
+	const FLinearColor Color = ParseColor(Row.Color, FLinearColor::Green);
+
+	AddShape(CylinderMesh, FLinearColor(0.85f, 0.88f, 0.92f), P, Z - 20.0 * M, FVector(D, D, 20.0 * M));
+	AddRing(Color, FVector(P, Z + D * 0.3), D * 0.5, 10.0 * M, 0.0);
+	AddLabel(FString::Printf(TEXT("%s  %.0fm"), *Row.Label, Row.Altitude), FVector(P, Z + D * 0.6), Color);
+}
+
+void AFPGMapBlockout::BuildZone(const FFPGMapLayoutRow& Row)
+{
+	TArray<FVector2D> Pts;
+	if (!ParsePoints(Row.Points, Pts)) { return; }
+
+	const FVector2D C = PxToWorld(Pts[0]);
+	const double R = Row.Width * 0.5 * M;
+	const FLinearColor Color = ParseColor(Row.Color, FLinearColor::White);
+
+	if (Row.Shape == TEXT("Boundary"))
+	{
+		// 전투 공역 경계 — 400 m 마다 기둥.
+		const int32 Posts = FMath::Clamp(FMath::RoundToInt(2.0 * PI * R / (400.0 * M)), 12, 200);
+		for (int32 i = 0; i < Posts; ++i)
+		{
+			const double A = 2.0 * PI * i / Posts;
+			AddShape(CylinderMesh, Color, C + FVector2D(FMath::Cos(A), FMath::Sin(A)) * R, 0.0,
+				FVector(20.0 * M, 20.0 * M, (Row.Height > 0.f ? Row.Height : 600.0) * M));
+		}
+		return;
+	}
+
+	// 안개·먼지·상승기류·분수 등 — 둘레에 낮은 표지 기둥과 이름표만 둡니다 (블록아웃).
+	const double H = (Row.Height > 0.f ? Row.Height : 60.0) * M;
+	for (int32 i = 0; i < 12; ++i)
+	{
+		const double A = 2.0 * PI * i / 12;
+		AddShape(CylinderMesh, Color, C + FVector2D(FMath::Cos(A), FMath::Sin(A)) * R, Row.Altitude * M,
+			FVector(8.0 * M, 8.0 * M, H));
+	}
+	AddLabel(Row.Label, FVector(C, Row.Altitude * M + H + 30.0 * M), Color);
+}
+
+bool AFPGMapBlockout::GetStartTransform(FVector& OutLocation, FRotator& OutRotation) const
+{
+	if (!bHasStart) { return false; }
+	OutLocation = GetActorTransform().TransformPosition(StartLocation);
+	OutRotation = StartRotation + FRotator(0.0, GetActorRotation().Yaw, 0.0);
+	return true;
+}
+
+// ─────────────────────────────────────────────────────────────
+// 게임플레이 조회 — 코인·랜덤박스·상점 배치 (docs/06 §6.9)
+// ─────────────────────────────────────────────────────────────
+
+void AFPGMapBlockout::GetRoutePaths(TArray<TArray<FVector>>& Out) const
+{
+	const FVector Origin = GetActorLocation();
+	for (const FFPGMapLayoutRow& Row : Data.Rows)
+	{
+		if (Row.Kind != KindRoute) { continue; }
+		TArray<FVector2D> Pts;
+		if (!ParsePoints(Row.Points, Pts) || Pts.Num() < 2) { continue; }
+		TArray<FVector>& Path = Out.AddDefaulted_GetRef();
+		for (const FVector2D& P : Pts) { Path.Add(Origin + FVector(PxToWorld(P), Row.Altitude * M)); }
+	}
+}
+
+void AFPGMapBlockout::GetPois(TArray<FPoiInfo>& Out) const
+{
+	const FVector Origin = GetActorLocation();
+	for (const FFPGMapLayoutRow& Row : Data.Rows)
+	{
+		if (Row.Kind != KindPoi) { continue; }
+		TArray<FVector2D> Pts;
+		if (!ParsePoints(Row.Points, Pts)) { continue; }
+		// BuildPoi 와 같은 치수: 플랫폼 지름 D, 링은 플랫폼 위 0.3·D.
+		const double D = (Row.Width > 0.f ? Row.Width : 400.0) * M;
+		FPoiInfo& Info = Out.AddDefaulted_GetRef();
+		Info.Type = Row.Shape;
+		Info.Label = Row.Label;
+		Info.Center = Origin + FVector(PxToWorld(Pts[0]), Row.Altitude * M + D * 0.2);
+		Info.Radius = D * 0.6;
+	}
+}
+
+bool AFPGMapBlockout::GetBoundary(FVector& OutCenter, double& OutRadius) const
+{
+	for (const FFPGMapLayoutRow& Row : Data.Rows)
+	{
+		if (Row.Kind != KindZone || Row.Shape != TEXT("Boundary")) { continue; }
+		TArray<FVector2D> Pts;
+		if (!ParsePoints(Row.Points, Pts)) { continue; }
+		OutCenter = GetActorLocation() + FVector(PxToWorld(Pts[0]), 0.0);
+		OutRadius = Row.Width * 0.5 * M;
+		return true;
+	}
+	return false;
+}

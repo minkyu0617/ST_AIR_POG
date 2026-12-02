@@ -9,6 +9,25 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Camera/CameraActor.h"
+#include "EngineUtils.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Paths.h"
+#include "TimerManager.h"
+#include "UnrealClient.h"
+#include "World/FPGCityBlockGenerator.h"
+#include "World/FPGMapBlockout.h"
+#include "Engine/DirectionalLight.h"
+#include "Components/TextRenderComponent.h"
+#include "Gameplay/FPGBotPilotComponent.h"
+#include "Gameplay/FPGLoadoutComponent.h"
+#include "Gameplay/FPGPickupField.h"
+#include "Gameplay/FPGMatchDirector.h"
+#include "Gameplay/FPGMatchStats.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Items/FPGItemModel.h"
+#include "Items/FPGItemVisuals.h"
+#include "UI/FPGHUD.h"
 
 AFPGAircraftPawn::AFPGAircraftPawn()
 {
@@ -46,6 +65,23 @@ AFPGAircraftPawn::AFPGAircraftPawn()
 
 	Movement = CreateDefaultSubobject<UFlightMovementComponent>(TEXT("FlightMovement"));
 	Health = CreateDefaultSubobject<UFPGHealthComponent>(TEXT("Health"));
+	Loadout = CreateDefaultSubobject<UFPGLoadoutComponent>(TEXT("Loadout"));
+	BotPilot = CreateDefaultSubobject<UFPGBotPilotComponent>(TEXT("BotPilot"));
+
+	// 기체끼리는 서로 막지 않습니다 — 스윕이 막히면 지형 충돌로 판정돼 60 피해가 들어갑니다.
+	Hull->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+
+	// 차폐 필드 (docs/06 D3) — 지름 30 m 반투명 구. 켜졌을 때만 보입니다.
+	ShieldBubble = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ShieldBubble"));
+	ShieldBubble->SetupAttachment(Hull);
+	ShieldBubble->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	ShieldBubble->SetUsingAbsoluteScale(true);
+	ShieldBubble->SetWorldScale3D(FVector(30.0));
+	ShieldBubble->SetHiddenInGame(true);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereMesh(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> GlassMat(TEXT("/Engine/EngineDebugMaterials/M_SimpleTranslucent.M_SimpleTranslucent"));
+	if (SphereMesh.Succeeded()) { ShieldBubble->SetStaticMesh(SphereMesh.Object); }
+	if (GlassMat.Succeeded()) { ShieldBubble->SetMaterial(0, GlassMat.Object); }
 
 	// docs/16 AR2 — 싱글도 리슨 서버로 돌리므로 폰을 처음부터 복제 대상으로 둡니다.
 	// 나중에 켜려 하면 "왜 클라이언트에 안 보이지"를 한참 헤매게 됩니다.
@@ -57,6 +93,16 @@ AFPGAircraftPawn::AFPGAircraftPawn()
 void AFPGAircraftPawn::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// 차폐 구 재질 — 반투명 청록
+	if (ShieldBubble)
+	{
+		if (UMaterialInstanceDynamic* Mid = ShieldBubble->CreateDynamicMaterialInstance(0))
+		{
+			Mid->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.36f, 0.85f, 1.f, 0.28f));
+		}
+	}
+	if (BotPilot) { BotPilot->SetEnabled(bIsBot); }
 
 	// PlayerStart의 pitch/roll을 무시하고 항상 수평 비행 자세로 시작합니다.
 	// 그대로 두면 스폰 지점의 회전을 물려받는데, PlayerStart가 아래를 보는
@@ -74,7 +120,7 @@ void AFPGAircraftPawn::BeginPlay()
 	// 무적 유예가 있어 즉사하지는 않지만, 유예가 끝나면 곧 죽습니다.
 	// 레벨 설정 실수를 조용히 넘기지 않고 화면에 알립니다.
 #if !UE_BUILD_SHIPPING
-	if (SpawnLocation.Z < 5000.f && GEngine)   // 50m 미만
+	if (!bIsBot && SpawnLocation.Z < 5000.f && GEngine)   // 50m 미만
 	{
 		GEngine->AddOnScreenDebugMessage(
 			/*Key=*/ 7778, /*TimeToDisplay=*/ 15.f, FColor::Yellow,
@@ -109,8 +155,16 @@ void AFPGAircraftPawn::BeginPlay()
 
 			const FFPGAircraftRow* Row = Registry->FindAircraft(AircraftId);
 			Health->InitializeFromData(Row ? Row->BaseHP : 0.f, Tuning);
+
+			// 기체 특수 성능·슬롯 수 (07 §7.8)
+			if (Row && Loadout)
+			{
+				Loadout->SetPerks(Row->Perks);
+				Loadout->SetItemSlotCount(2 + Row->ExtraItemSlots);
+			}
 		}
 	}
+	BuildBody(AircraftId);
 
 	Health->OnDamageStateChanged.AddUObject(this, &AFPGAircraftPawn::HandleDamageStateChanged);
 	Health->OnDeath.AddUObject(this, &AFPGAircraftPawn::HandleDeath);
@@ -118,6 +172,275 @@ void AFPGAircraftPawn::BeginPlay()
 	// ⚠️ SetParams() 다음에 호출해야 합니다. ResetToCruise()가 Params.CruiseSpeed를
 	//    읽어 초기 스로틀을 역산하기 때문입니다.
 	Movement->ResetToCruise(GetActorLocation(), LevelRotator.Quaternion());
+
+	// 명령줄로 맵 블록아웃 자동 로드 — `-FPGMap=MAP_SEOUL` (docs/05 §5.6)
+	FString CmdMap;
+	if (!bIsBot && IsLocallyControlled() && FParse::Value(FCommandLine::Get(), TEXT("FPGMap="), CmdMap))
+	{
+		FPGLoadMap(CmdMap);
+#if !UE_BUILD_SHIPPING
+		if (FParse::Param(FCommandLine::Get(), TEXT("FPGAutoShot")) && !FParse::Param(FCommandLine::Get(), TEXT("FPGItemTest")))
+		{
+			StartAutoShotSequence();
+		}
+#endif
+	}
+#if !UE_BUILD_SHIPPING
+	// 전투 자동 테스트 — 아이템 실험실 → 봇과 실전 → 보고서 후 종료
+	if (!bIsBot && IsLocallyControlled() && FParse::Param(FCommandLine::Get(), TEXT("FPGMatchTest")))
+	{
+		if (LoadedMapId.IsEmpty()) { FPGLoadMap(TEXT("MAP_SHANGHAI")); }
+		int32 Bots = 3;
+		float Time = 150.f;
+		FParse::Value(FCommandLine::Get(), TEXT("FPGBots="), Bots);
+		FParse::Value(FCommandLine::Get(), TEXT("FPGMatchTime="), Time);
+		const bool bLab = !FParse::Param(FCommandLine::Get(), TEXT("FPGNoLab"));
+		FTimerHandle H;
+		GetWorldTimerManager().SetTimer(H, FTimerDelegate::CreateWeakLambda(this, [this, Bots, Time, bLab]()
+		{
+			FActorSpawnParameters P;
+			P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			if (AFPGMatchDirector* D = GetWorld()->SpawnActor<AFPGMatchDirector>(FVector::ZeroVector, FRotator::ZeroRotator, P))
+			{
+				D->StartMatch(this, Bots, Time, /*bTest=*/true, bLab);
+			}
+		}), 2.0f, false);
+	}
+	if (!bIsBot && IsLocallyControlled() && FParse::Param(FCommandLine::Get(), TEXT("FPGItemTest")))
+	{
+		StartItemTestSequence();
+	}
+#endif
+}
+
+void AFPGAircraftPawn::StartItemTestSequence()
+{
+	UWorld* World = GetWorld();
+	if (!World) { return; }
+
+	// ── 월드 진열장: 시작 지점 뒤 200 m 상공에 6열 × 3행 ──
+	// 모델 기수는 월드 +X, 카메라는 +Y 쪽에서 봅니다 (사진 부스와 같은 3/4 시점).
+	const TArray<FName>& Ids = FPGItemVisuals::AllVisualIds();
+	constexpr int32 Cols = 6;
+	constexpr double Spacing = 460.0;
+	FVector Base = SpawnLocation - SpawnRotation.Vector() * 20000.0;
+
+	// 맵 블록아웃의 가장 높은 곳(산·초고층) 위 300 m 에 띄웁니다. 건물·산은 충돌이 꺼져 있어
+	// 라인 트레이스로는 못 찾습니다 — 2차 화면 테스트에서 진열장이 서울 산 속에 묻혔습니다.
+	for (TActorIterator<AFPGMapBlockout> It(World); It; ++It)
+	{
+		const FBox MapBox = It->GetComponentsBoundingBox(/*bNonColliding=*/true);
+		if (MapBox.IsValid) { Base.Z = FMath::Max(Base.Z, MapBox.Max.Z + 30000.0); }
+		break;
+	}
+
+	// 진열장 전체를 돌려 카메라가 항상 태양 쪽에서 보게 합니다.
+	// 1차 화면 테스트에서 태양을 등지고 찍혀 모델이 검은 실루엣으로 나왔습니다.
+	FVector Diag(0.42, 0.84, 0.30);
+	FRotator GalleryRot = FRotator::ZeroRotator;
+	for (TActorIterator<ADirectionalLight> It(World); It; ++It)
+	{
+		const FVector ToSun = -It->GetActorForwardVector();
+		if (!ToSun.GetSafeNormal2D().IsNearlyZero())
+		{
+			GalleryRot.Yaw = ToSun.GetSafeNormal2D().Rotation().Yaw - Diag.GetSafeNormal2D().Rotation().Yaw;
+		}
+		break;
+	}
+	Diag = GalleryRot.RotateVector(Diag);
+	auto GalleryPoint = [Base, GalleryRot](double X, double Y, double Z) { return Base + GalleryRot.RotateVector(FVector(X, Y, Z)); };
+	const FVector GalleryCenter = GalleryPoint((Cols - 1) * Spacing * 0.5, -Spacing, 0.0);
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	for (int32 i = 0; i < Ids.Num(); ++i)
+	{
+		const FVector Loc = GalleryPoint((i % Cols) * Spacing, -(i / Cols) * Spacing, 0.0);
+		if (AFPGItemModel* Model = World->SpawnActor<AFPGItemModel>(Loc, GalleryRot, Params))
+		{
+			Model->Setup(Ids[i], 1.f, /*bLights=*/true);
+			Model->SetLabel(Ids[i].ToString().Replace(TEXT("ITEM_"), TEXT("")));
+		}
+	}
+
+	auto ViewFrom = [this](const FVector& Target, const FVector& Dir, double Distance, float Fov)
+	{
+		APlayerController* PC = Cast<APlayerController>(GetController());
+		if (!PC) { return; }
+		const FVector Loc = Target + Dir.GetSafeNormal() * Distance;
+		if (ACameraActor* Cam = GetWorld()->SpawnActor<ACameraActor>(Loc, (Target - Loc).Rotation()))
+		{
+			Cam->GetCameraComponent()->SetFieldOfView(Fov);
+			Cam->GetCameraComponent()->bConstrainAspectRatio = false;
+			PC->SetViewTarget(Cam);
+		}
+	};
+	auto Shot = [](const FString& Suffix, bool bShowUI)
+	{
+		const FString Path = FPaths::Combine(FPaths::ScreenShotDir(), FString::Printf(TEXT("FPG_ITEMS_%s.png"), *Suffix));
+		FScreenshotRequest::RequestScreenshot(Path, bShowUI, /*bAddFilenameSuffix=*/false);
+		UE_LOG(LogTemp, Display, TEXT("FPGItemTest: %s"), *Path);
+	};
+	auto Hud = [this]() -> AFPGHUD*
+	{
+		const APlayerController* PC = Cast<APlayerController>(GetController());
+		return PC ? Cast<AFPGHUD>(PC->GetHUD()) : nullptr;
+	};
+
+	FTimerManager& Timers = World->GetTimerManager();
+	auto At = [this, &Timers](float Seconds, TFunction<void()> Fn)
+	{
+		FTimerHandle Handle;
+		Timers.SetTimer(Handle, FTimerDelegate::CreateWeakLambda(this, MoveTemp(Fn)), Seconds, false);
+	};
+
+	At(2.f, [Hud]() { if (AFPGHUD* H = Hud()) { H->FPGDemoItems(); } });
+	At(7.f,  [Shot]() { Shot(TEXT("1_hud"), true); });
+	At(7.5f, [Hud]() { if (AFPGHUD* H = Hud()) { H->FPGShowThumbs(); } });
+	At(9.f,  [Shot]() { Shot(TEXT("2_thumbs"), true); });
+	At(9.5f, [Hud, ViewFrom, GalleryCenter, Diag]()
+	{
+		if (AFPGHUD* H = Hud()) { H->FPGShowThumbs(); H->FPGToggleHud(); }
+		ViewFrom(GalleryCenter, Diag, 2900.0, 60.f);
+	});
+	At(11.5f, [Shot]() { Shot(TEXT("3_gallery"), false); });
+
+	// 근접 — 행마다 3개씩 (왼쪽·오른쪽). 시안 카드와 나란히 비교하기 위한 컷입니다.
+	float T = 12.f;
+	int32 ShotIndex = 4;
+	for (int32 Row = 0; Row * Cols < Ids.Num(); ++Row)
+	{
+		for (int32 Half = 0; Half < 2; ++Half)
+		{
+			const int32 First = Row * Cols + Half * 3;
+			if (First >= Ids.Num()) { break; }
+			const FVector Target = GalleryPoint((Half * 3 + 1) * Spacing, -Row * Spacing, 0.0);
+			const FString Suffix = FString::Printf(TEXT("%d_close_r%d%c"), ShotIndex++, Row + 1, Half == 0 ? TCHAR('a') : TCHAR('b'));
+			At(T, [ViewFrom, Target, Diag]() { ViewFrom(Target, Diag, 1150.0, 60.f); });
+			At(T + 2.f, [Shot, Suffix]() { Shot(Suffix, false); });
+			T += 2.5f;
+		}
+	}
+	At(T + 1.f, []() { FPlatformMisc::RequestExit(false, TEXT("FPGItemTest")); });
+}
+
+void AFPGAircraftPawn::FPGLoadMap(const FString& InMapId)
+{
+	UWorld* World = GetWorld();
+	if (!World) { return; }
+
+	// 기존 블록아웃을 재사용하고, 없으면 원점에 새로 만듭니다.
+	AFPGMapBlockout* Blockout = nullptr;
+	for (TActorIterator<AFPGMapBlockout> It(World); It; ++It) { Blockout = *It; break; }
+	if (!Blockout)
+	{
+		Blockout = World->SpawnActor<AFPGMapBlockout>(FVector::ZeroVector, FRotator::ZeroRotator);
+	}
+	if (!Blockout) { return; }
+
+	Blockout->SetMapId(FName(*InMapId));
+	if (!Blockout->Build())
+	{
+		UE_LOG(LogTemp, Error, TEXT("FPG: 맵 '%s' 를 세우지 못했습니다. DT_MapLayout 과 로그를 확인하십시오."), *InMapId);
+		return;
+	}
+	LoadedMapId = InMapId;
+
+	// 시험용 도심 배경은 새 맵과 겹치므로 숨깁니다.
+	for (TActorIterator<AFPGCityBlockGenerator> It(World); It; ++It)
+	{
+		It->SetActorHiddenInGame(true);
+		It->SetActorEnableCollision(false);
+	}
+
+	FVector Loc;
+	FRotator Rot;
+	if (Blockout->GetStartTransform(Loc, Rot))
+	{
+		SpawnLocation = Loc;
+		SpawnRotation = FRotator(0.f, Rot.Yaw, 0.f);
+		FPGResetAircraft();
+#if !UE_BUILD_SHIPPING
+		// 원래 PlayerStart 기준의 "너무 낮음" 경고는 이제 해당되지 않습니다.
+		if (GEngine) { GEngine->RemoveOnScreenDebugMessage(7778); }
+#endif
+	}
+
+	UE_LOG(LogTemp, Log, TEXT("FPG: 맵 '%s' 블록아웃 로드 — 인스턴스 %d개"), *InMapId, Blockout->GetInstanceCount());
+}
+
+void AFPGAircraftPawn::TakeShot(const FString& Suffix, bool bShowUI)
+{
+	const FString Name = FString::Printf(TEXT("FPG_%s_%s.png"), *LoadedMapId, *Suffix);
+	const FString Path = FPaths::Combine(FPaths::ScreenShotDir(), Name);
+	FScreenshotRequest::RequestScreenshot(Path, bShowUI, /*bAddFilenameSuffix=*/false);
+	UE_LOG(LogTemp, Display, TEXT("FPGAutoShot: %s"), *Path);
+}
+
+void AFPGAircraftPawn::StartAutoShotSequence()
+{
+	UWorld* World = GetWorld();
+	if (!World) { return; }
+
+	AFPGMapBlockout* Blockout = nullptr;
+	for (TActorIterator<AFPGMapBlockout> It(World); It; ++It) { Blockout = *It; break; }
+	TWeakObjectPtr<AFPGMapBlockout> WeakBlockout = Blockout;
+
+	auto SetCamera = [this, WeakBlockout](bool bTopDown)
+	{
+		APlayerController* PC = Cast<APlayerController>(GetController());
+		AFPGMapBlockout* B = WeakBlockout.Get();
+		if (!PC || !B) { return; }
+
+		const FVector Center = B->GetMapCenter();
+		const FVector2D Half = B->GetMapHalfExtent();
+		FVector Loc;
+		FRotator Rot;
+		if (bTopDown)
+		{
+			// 수직 전경 — 화면 위 = 북(+X). 가로 FOV 90 이면 가로로는 Half.Y, 세로로는
+			// 화면 비율만큼 좁아지므로 Half.X / (세로/가로) 를 함께 만족하는 높이로 올립니다.
+			double Aspect = 16.0 / 9.0;
+			if (GEngine && GEngine->GameViewport)
+			{
+				FVector2D ViewSize;
+				GEngine->GameViewport->GetViewportSize(ViewSize);
+				if (ViewSize.Y > 0.0) { Aspect = ViewSize.X / ViewSize.Y; }
+			}
+			Loc = Center + FVector(0.0, 0.0, FMath::Max(Half.Y, Half.X * Aspect) * 1.05);
+			Rot = FRotator(-89.9, 0.0, 0.0);
+		}
+		else
+		{
+			// 사선 전경 — 시작 지점 뒤 상공에서 맵 중심을 내려다봄.
+			const FVector Start = SpawnLocation;
+			const FVector ToCenter = (Center - Start).GetSafeNormal2D();
+			Loc = Start - ToCenter * 2500.0 * 100.0 + FVector(0, 0, 1800.0 * 100.0);
+			Rot = (Center - Loc).Rotation();
+		}
+
+		ACameraActor* Cam = GetWorld()->SpawnActor<ACameraActor>(Loc, Rot);
+		if (Cam)
+		{
+			Cam->GetCameraComponent()->SetFieldOfView(90.f);
+			PC->SetViewTarget(Cam);
+		}
+	};
+
+	FTimerManager& Timers = World->GetTimerManager();
+	auto At = [this, &Timers](float Seconds, TFunction<void()> Fn)
+	{
+		FTimerHandle Handle;
+		Timers.SetTimer(Handle, FTimerDelegate::CreateWeakLambda(this, MoveTemp(Fn)), Seconds, false);
+	};
+
+	// 셰이더·스트리밍이 자리 잡을 시간을 줍니다.
+	At(5.f,  [this]()            { TakeShot(TEXT("1_pilot"), true); });
+	At(6.f,  [SetCamera]()       { SetCamera(false); });
+	At(8.f,  [this]()            { TakeShot(TEXT("2_oblique"), false); });
+	At(9.f,  [SetCamera]()       { SetCamera(true); });
+	At(11.f, [this]()            { TakeShot(TEXT("3_top"), false); });
+	At(13.f, []()                { FPlatformMisc::RequestExit(false, TEXT("FPGAutoShot")); });
 }
 
 void AFPGAircraftPawn::Tick(float DeltaSeconds)
@@ -136,14 +459,32 @@ void AFPGAircraftPawn::Tick(float DeltaSeconds)
 	Move.ClientTimestamp = SimTime;
 	Move.DeltaTime = DeltaSeconds;
 
-	if (const APlayerController* PC = Cast<APlayerController>(GetController()))
+	if (BotPilot && BotPilot->IsEnabled())
+	{
+		// 봇·자동 조종 — 사람과 같은 입력 플래그를 만들어 넣습니다.
+		Move.InputFlags = BotPilot->ComputeFlags(DeltaSeconds);
+	}
+	else if (const APlayerController* PC = Cast<APlayerController>(GetController()))
 	{
 		Move.InputFlags = UFPGInputHandler::BuildInputFlags(*PC, KeyBindings);
 	}
 
+	// 격추된 기체는 아무것도 하지 않습니다 (부활은 매치 진행자가).
+	if (Health && Health->IsDead())
+	{
+		return;
+	}
+
+	TickItems(Move.InputFlags, DeltaSeconds);
+	UpdateStatusVisuals();
+
 	// ── 2. 시뮬레이션 ────────────────────────────────────────
 	// M3에서는 이 사이에 "PendingMoves에 보관 + 서버로 전송"이 들어갑니다.
 	// SimulateMove() 자체는 그대로 둡니다. (docs/16 §16.5)
+	if (bFrozen)
+	{
+		return;
+	}
 	Movement->SimulateMove(Move, DeltaSeconds);
 
 	// ── 3. 결과를 액터에 반영 ────────────────────────────────
@@ -231,4 +572,338 @@ void AFPGAircraftPawn::HandleDeath(AActor* Killer)
 	// TODO(M1): docs/02 §2.5 — 스핀 → 폭발 → 파일럿 이젝션 연출.
 	//           부활·기록 종료 판정은 GameMode의 몫입니다 (docs/16 §16.4).
 	//           SingleEnduranceGameMode를 만들 때 OnDeath를 거기에 연결하십시오.
+}
+
+// ─────────────────────────────────────────────────────────────
+// 아이템 · 봇 (docs/06 §6.9)
+// ─────────────────────────────────────────────────────────────
+
+void AFPGAircraftPawn::ConfigureAsBot(const FString& InName, const FLinearColor& InColor)
+{
+	bIsBot = true;
+	AutoPossessPlayer = EAutoReceiveInput::Disabled;
+	AutoPossessAI = EAutoPossessAI::Disabled;
+	Tags.Insert(FName(*InName), 0);
+
+
+	// 이름표 — 멀리서도 누군지 알 수 있게 (ASCII: 기본 폰트에 한글 없음)
+	NameTag = NewObject<UTextRenderComponent>(this);
+	NameTag->SetupAttachment(GetRootComponent());
+	NameTag->SetUsingAbsoluteRotation(true);
+	NameTag->SetHorizontalAlignment(EHTA_Center);
+	NameTag->SetWorldSize(900.f);
+	NameTag->SetTextRenderColor(InColor.ToFColor(true));
+	NameTag->SetText(FText::FromString(InName));
+	NameTag->RegisterComponent();
+	AddInstanceComponent(NameTag);
+}
+
+bool AFPGAircraftPawn::IsAutoPiloted() const
+{
+	return bIsBot || (BotPilot && BotPilot->IsEnabled());
+}
+
+void AFPGAircraftPawn::SetAutopilot(bool bOn)
+{
+	if (BotPilot) { BotPilot->SetEnabled(bOn); }
+}
+
+void AFPGAircraftPawn::TickItems(uint8& InOutFlags, float DeltaSeconds)
+{
+	if (!Loadout) { return; }
+
+	// EMP 봉인 — 부스트 불가 (docs/06 A5)
+	if (Loadout->IsSealed())
+	{
+		InOutFlags &= ~static_cast<uint8>(EFPGInputFlags::Boost);
+	}
+
+	// 비행 배율 = 손상 배율 × 아이템 버프 (니트로·윈드)
+	if (Movement && Health)
+	{
+		FFPGFlightModifiers Mods = Health->GetFlightModifiers();
+		const FFPGFlightModifiers Buff = Loadout->GetBuffModifiers();
+		Mods.MaxSpeedMult *= Buff.MaxSpeedMult;
+		Mods.TurnRateMult *= Buff.TurnRateMult;
+		Mods.AccelMult *= Buff.AccelMult;
+		Movement->SetModifiers(Mods);
+	}
+
+	if (!HasAuthority()) { return; }
+
+	// 사람 입력: 발사(LMB) · 순환(Q) · 무기점 구매(1~4)
+	const bool bFire = (InOutFlags & static_cast<uint8>(EFPGInputFlags::Fire)) != 0;
+	if (!(BotPilot && BotPilot->IsEnabled()))
+	{
+		Loadout->HandleFireInput(bFire, bFire && !bPrevFire);
+		if (APlayerController* PC = Cast<APlayerController>(GetController()))
+		{
+			if (PC->WasInputKeyJustPressed(KeyBindings.CycleItem) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Top))
+			{
+				Loadout->CycleSelected();
+			}
+			// 기체 랜덤박스 제안 수락 (07 §7.8)
+			if (PC->WasInputKeyJustPressed(EKeys::F) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Left)) { AcceptAircraftOffer(); }
+			const FKey BuyKeys[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four };
+			for (int32 i = 0; i < 4; ++i)
+			{
+				if (PC->WasInputKeyJustPressed(BuyKeys[i]))
+				{
+					if (AFPGPickupField* Field = AFPGPickupField::Get(GetWorld())) { Field->RequestPurchase(this, i); }
+				}
+			}
+		}
+	}
+	bPrevFire = bFire;
+}
+
+void AFPGAircraftPawn::UpdateStatusVisuals()
+{
+	if (ShieldBubble && Health)
+	{
+		ShieldBubble->SetHiddenInGame(!Health->IsShielded());
+	}
+	if (NameTag)
+	{
+		NameTag->SetWorldLocationAndRotation(GetActorLocation() + FVector(0, 0, 1800.f), FRotator(0.f, 180.f, 0.f));
+	}
+}
+
+void AFPGAircraftPawn::ApplySpin(float YawDeg)
+{
+	if (!Movement || !HasAuthority()) { return; }
+	FFPGMoveState S = Movement->GetStateSnapshot();
+	FRotator R = S.Rotation.Rotator();
+	R.Yaw += YawDeg;
+	R.Roll = FMath::Clamp(R.Roll + YawDeg, -75.f, 75.f);
+	S.Rotation = R.Quaternion();
+	S.Velocity = S.Rotation.GetForwardVector() * S.Velocity.Size();
+	Movement->SetStateSnapshot(S);
+}
+
+void AFPGAircraftPawn::ScaleSpeed(float Mult)
+{
+	if (!Movement || !HasAuthority()) { return; }
+	FFPGMoveState S = Movement->GetStateSnapshot();
+	S.Velocity *= Mult;
+	Movement->SetStateSnapshot(S);
+}
+
+void AFPGAircraftPawn::ResetBoostCooldown()
+{
+	if (!Movement || !HasAuthority()) { return; }
+	FFPGMoveState S = Movement->GetStateSnapshot();
+	S.BoostCooldownRemaining = 0.f;
+	Movement->SetStateSnapshot(S);
+}
+
+void AFPGAircraftPawn::TeleportAircraft(const FVector& Location, const FRotator& Rotation)
+{
+	if (!Movement || !HasAuthority()) { return; }
+	FFPGMoveState S = Movement->GetStateSnapshot();
+	S.Location = Location;
+	S.Rotation = Rotation.Quaternion();
+	S.Velocity = S.Rotation.GetForwardVector() * S.Velocity.Size();
+	Movement->SetStateSnapshot(S);
+	SetActorLocationAndRotation(Location, Rotation, /*bSweep=*/false);
+}
+
+void AFPGAircraftPawn::RespawnAt(const FVector& Location, const FRotator& Rotation)
+{
+	SpawnLocation = Location;
+	SpawnRotation = FRotator(0.f, Rotation.Yaw, 0.f);
+	SetActorHiddenInGame(false);
+	SetActorEnableCollision(true);
+	FPGResetAircraft();
+	if (Loadout) { Loadout->ResetForRespawn(); }
+	if (BotPilot) { BotPilot->ResetForRespawn(); }
+}
+
+void AFPGAircraftPawn::FPGStartMatch(int32 Bots)
+{
+	UWorld* World = GetWorld();
+	if (!World || !HasAuthority() || AFPGMatchDirector::Get(World)) { return; }
+	bool bHasMap = false;
+	for (TActorIterator<AFPGMapBlockout> It(World); It; ++It) { bHasMap = true; break; }
+	if (!bHasMap) { FPGLoadMap(TEXT("MAP_SHANGHAI")); }
+
+	FActorSpawnParameters P;
+	P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	if (AFPGMatchDirector* D = World->SpawnActor<AFPGMatchDirector>(FVector::ZeroVector, FRotator::ZeroRotator, P))
+	{
+		D->StartMatch(this, Bots > 0 ? Bots : 3, 0.f, /*bTest=*/false, /*bRunLab=*/false);
+	}
+}
+
+namespace
+{
+	/** 기체 블록아웃 외형 파라미터 — 디자인 캔버스 렌더 생성기(aircraft_gen.py)와 같은 값. 아트 자리표시라 수치 표가 아닌 코드에 둡니다. */
+	struct FBodyShape
+	{
+		float L, R; float Rle, Rte, Tle, Tte, Span; int32 Tails; int32 Eng; bool bCanard; bool bStab;
+		const TCHAR* Base; const TCHAR* Wing; const TCHAR* Acc;
+	};
+	enum { TailSingle, TailTwin, TailVee, TailNone };
+
+	const FBodyShape* ShapeFor(FName Id)
+	{
+		static const TMap<FName, FBodyShape> Shapes = {
+			{ TEXT("AIRCRAFT_FALCON"),  { 15, 0.75f, 1.6f, -3.4f, -2.2f, -3.9f, 5.0f, TailSingle, 1, false, true,  TEXT("E9EEF3"), TEXT("C9D3DC"), TEXT("2F96DA") } },
+			{ TEXT("AIRCRAFT_DART"),    { 17, 0.62f, 0.2f, -4.6f, -3.6f, -4.9f, 3.6f, TailSingle, 1, true,  false, TEXT("F2F4F6"), TEXT("D9DEE3"), TEXT("E24A3B") } },
+			{ TEXT("AIRCRAFT_BASTION"), { 16, 1.05f, 1.4f, -3.0f,  0.2f, -2.6f, 6.2f, TailTwin,   2, false, true,  TEXT("7C8A6E"), TEXT("6A775D"), TEXT("D9A441") } },
+			{ TEXT("AIRCRAFT_WHISPER"), { 14, 0.70f,-0.6f, -3.6f,  1.0f, -1.6f, 5.2f, TailSingle, 1, true,  false, TEXT("3B2E5A"), TEXT("4A3A70"), TEXT("B57BFF") } },
+			{ TEXT("AIRCRAFT_HAULER"),  { 16, 1.15f, 1.8f, -1.8f,  1.4f, -1.0f, 7.2f, TailSingle, 2, false, true,  TEXT("E8A33A"), TEXT("D18E2A"), TEXT("2B323A") } },
+			{ TEXT("AIRCRAFT_COMET"),   { 14, 0.80f, 3.0f, -4.8f, -4.4f, -4.8f, 4.6f, TailSingle, 1, false, false, TEXT("E9F7FB"), TEXT("BFE8F2"), TEXT("2EC4D6") } },
+			{ TEXT("AIRCRAFT_VEX"),     { 15, 0.80f, 1.2f, -3.8f, -3.0f, -4.4f, 5.0f, TailTwin,   2, false, true,  TEXT("2A2D33"), TEXT("353940"), TEXT("E5303D") } },
+			{ TEXT("AIRCRAFT_ZENITH"),  { 16, 0.65f, 0.8f, -1.6f, -0.4f, -1.4f, 8.4f, TailVee,    1, false, false, TEXT("F7F8FA"), TEXT("E7EAEE"), TEXT("C99A3A") } },
+			{ TEXT("AIRCRAFT_PHANTOM"), { 15, 0.70f, 4.5f, -4.8f, -3.8f, -5.2f, 6.4f, TailNone,   2, false, false, TEXT("22262C"), TEXT("2B3038"), TEXT("F2A93B") } },
+			{ TEXT("AIRCRAFT_ARSENAL"), { 17, 1.00f, 1.6f, -3.6f, -1.8f, -3.8f, 6.0f, TailTwin,   2, false, true,  TEXT("4A535D"), TEXT("566069"), TEXT("F2A93B") } },
+			{ TEXT("AIRCRAFT_RAPTOR"),  { 16, 0.82f, 2.2f, -3.8f, -2.4f, -3.6f, 5.6f, TailVee,    2, false, true,  TEXT("1F3A5F"), TEXT("27486F"), TEXT("F2A93B") } },
+		};
+		return Shapes.Find(Id);
+	}
+}
+
+void AFPGAircraftPawn::BuildBody(FName ForAircraft)
+{
+	for (UStaticMeshComponent* C : BodyParts) { if (C) { C->DestroyComponent(); } }
+	BodyParts.Reset();
+	if (!Hull) { return; }
+	const FBodyShape* Sh = ShapeFor(ForAircraft);
+	if (!Sh) { Sh = ShapeFor(TEXT("AIRCRAFT_FALCON")); }
+
+	// 원뿔(1.2 m)만으로는 화면에서 거의 안 보였습니다 (2026-12-02 실전 촬영) — 기체별 제트 블록아웃.
+	// Hull 의 비균등 스케일을 물려받지 않도록 절대 스케일 피벗에 붙입니다. 충돌은 Hull 만.
+	Hull->SetVisibility(false, /*bPropagateToChildren=*/false);
+	USceneComponent* Pivot = NewObject<USceneComponent>(this);
+	Pivot->SetupAttachment(Hull);
+	Pivot->SetUsingAbsoluteScale(true);
+	Pivot->RegisterComponent();
+	AddInstanceComponent(Pivot);
+
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	UStaticMesh* Cyl = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	UStaticMesh* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
+	UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	UMaterialInterface* Lit = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	UMaterialInterface* Glow = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/EmissiveMeshMaterial.EmissiveMeshMaterial"));
+	constexpr float SC = 70.f;   // 1 m → 70 cm: 길이 10~12 m
+	auto Part = [&](UStaticMesh* Mesh, UMaterialInterface* Mat, const FVector& CenterM, const FVector& SizeM, const FRotator& Rot, const FLinearColor& Color)
+	{
+		if (!Mesh || !Mat) { return; }
+		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
+		C->SetupAttachment(Pivot);
+		C->SetStaticMesh(Mesh);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->SetRelativeLocationAndRotation(CenterM * SC, Rot);
+		C->SetRelativeScale3D(SizeM * SC / (Mesh->GetBounds().BoxExtent * 2.0));
+		UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(Mat, this);
+		Mid->SetVectorParameterValue(TEXT("Color"), Color);
+		C->SetMaterial(0, Mid);
+		C->RegisterComponent();
+		AddInstanceComponent(C);
+		BodyParts.Add(C);
+	};
+	const FLinearColor Base(FColor::FromHex(Sh->Base)), WingC(FColor::FromHex(Sh->Wing)), Acc(FColor::FromHex(Sh->Acc));
+	const FRotator AlongX(-90.f, 0.f, 0.f);   // 원통·원뿔의 +Z 를 기수(+X)로
+	const float L = Sh->L, R = Sh->R;
+
+	// 동체 · 기수 · 캐노피
+	Part(Cyl,  Lit, FVector(-L * 0.11f, 0, 0), FVector(2 * R, 2 * R, L * 0.78f), AlongX, Base);
+	Part(Cone, Lit, FVector(L * 0.39f, 0, 0),  FVector(2 * R, 2 * R, L * 0.22f), AlongX, Base);
+	Part(Sphere, Lit, FVector(L * 0.2f, 0, R * 0.75f), FVector(3.6f, 0.9f, 0.9f), FRotator::ZeroRotator, FLinearColor(0.1f, 0.35f, 0.55f));
+
+	// 날개 — 중간 시위선을 따라 놓은 판 + 뿌리 보강 판(델타 느낌) + 날개 끝 도장
+	auto Wing = [&](float Rle, float Rte, float Tle, float Tte, float Span, float Z, const FLinearColor& Col, bool bTip)
+	{
+		for (const float Side : { -1.f, 1.f })
+		{
+			const float RootMid = (Rle + Rte) * 0.5f, TipMid = (Tle + Tte) * 0.5f;
+			const float Dx = TipMid - RootMid;
+			const float Len = FMath::Sqrt(Dx * Dx + Span * Span);
+			const float Chord = ((Rle - Rte) + (Tle - Tte)) * 0.5f;
+			const float Yaw = FMath::RadiansToDegrees(FMath::Atan2(-Dx, Span)) * Side;
+			Part(Cube, Lit, FVector((RootMid + TipMid) * 0.5f, Side * Span * 0.5f, Z), FVector(Chord, Len, 0.22f), FRotator(0, Yaw, 0), Col);
+			Part(Cube, Lit, FVector(RootMid, Side * Span * 0.2f, Z), FVector(Rle - Rte, Span * 0.4f, 0.24f), FRotator::ZeroRotator, Col);
+			if (bTip)
+			{
+				Part(Cube, Lit, FVector(TipMid, Side * Span * 0.92f, Z + 0.02f), FVector(FMath::Max(Tle - Tte, 0.6f) + 0.2f, Span * 0.16f, 0.24f), FRotator(0, Yaw, 0), Acc);
+			}
+		}
+	};
+	Wing(Sh->Rle, Sh->Rte, Sh->Tle, Sh->Tte, Sh->Span, 0.f, WingC, true);
+	if (Sh->bStab) { Wing(-L / 2 + 2.6f, -L / 2 + 0.6f, -L / 2 + 1.0f, -L / 2 + 0.2f, 2.6f, 0.2f, WingC, false); }
+	if (Sh->bCanard) { Wing(L * 0.28f, L * 0.21f, L * 0.2f, L * 0.17f, 1.7f, 0.35f, WingC, false); }
+
+	// 꼬리
+	const FVector FinSize(2.0f, 0.18f, 2.6f);
+	const float FinX = -L / 2 + 1.4f;
+	switch (Sh->Tails)
+	{
+	case TailSingle: Part(Cube, Lit, FVector(FinX, 0, R + 1.2f), FinSize, FRotator::ZeroRotator, Acc); break;
+	case TailTwin:
+		Part(Cube, Lit, FVector(FinX, -0.75f, R + 1.1f), FinSize, FRotator(0, 0, -14.f), Acc);
+		Part(Cube, Lit, FVector(FinX, 0.75f, R + 1.1f), FinSize, FRotator(0, 0, 14.f), Acc);
+		break;
+	case TailVee:
+		Part(Cube, Lit, FVector(FinX, -0.9f, R + 0.8f), FinSize, FRotator(0, 0, -38.f), Acc);
+		Part(Cube, Lit, FVector(FinX, 0.9f, R + 0.8f), FinSize, FRotator(0, 0, 38.f), Acc);
+		break;
+	default: break;   // 무미익 (스텔스)
+	}
+
+	// 엔진 분사광
+	for (int32 k = 0; k < Sh->Eng; ++k)
+	{
+		const float Y = Sh->Eng == 1 ? 0.f : (k == 0 ? -0.45f : 0.45f);
+		Part(Cyl, Glow, FVector(-L * 0.5f - 0.15f, Y, 0), FVector(R * 1.1f, R * 1.1f, 0.4f), AlongX, FLinearColor(1.f, 0.55f, 0.2f) * 8.f);
+	}
+}
+
+// ─────────────────────────────────────────────────────────────
+// 기체 교체 (07 §7.8)
+// ─────────────────────────────────────────────────────────────
+
+bool AFPGAircraftPawn::ChangeAircraft(FName NewAircraftId)
+{
+	if (!HasAuthority() || !Movement || !Health || !Loadout) { return false; }
+	const UGameInstance* GI = GetGameInstance();
+	const UFPGDataRegistry* Registry = GI ? GI->GetSubsystem<UFPGDataRegistry>() : nullptr;
+	const FFPGAircraftRow* Row = Registry ? Registry->FindAircraft(NewAircraftId) : nullptr;
+	if (!Row) { return false; }
+
+	AircraftId = NewAircraftId;
+	FFPGFlightParams Params = Movement->GetParams();
+	if (Registry->BuildFlightParams(NewAircraftId, Params)) { Movement->SetParams(Params); }
+	Health->SetMaxHPKeepRatio(Row->BaseHP);
+	Loadout->SetPerks(Row->Perks);
+	Loadout->SetItemSlotCount(2 + Row->ExtraItemSlots);
+	BuildBody(NewAircraftId);
+
+	// 스텔스 — 이름표도 숨깁니다
+	if (NameTag) { NameTag->SetHiddenInGame(Loadout->HasPerk(TEXT("STEALTH"))); }
+	return true;
+}
+
+bool AFPGAircraftPawn::AcceptAircraftOffer()
+{
+	if (!Loadout) { return false; }
+	const FName Offer = Loadout->GetAircraftOffer();
+	if (Offer.IsNone() || Offer == AircraftId) { return false; }
+	const FName Old = AircraftId;
+	if (!ChangeAircraft(Offer)) { return false; }
+	Loadout->ClearAircraftOffer();
+	if (UFPGMatchStats* S = UFPGMatchStats::Get(this))
+	{
+		S->Record(EFPGMatchEvent::AircraftSwap, this, nullptr, Offer, 0.f,
+			FString::Printf(TEXT("%s 기체 랜덤박스로 교체 ▸ %s → %s"), *UFPGMatchStats::NameOf(this),
+				*Old.ToString().Replace(TEXT("AIRCRAFT_"), TEXT("")), *Offer.ToString().Replace(TEXT("AIRCRAFT_"), TEXT(""))));
+	}
+	return true;
+}
+
+void AFPGAircraftPawn::FPGChangeAircraft(const FString& Id)
+{
+	FString Full = Id.StartsWith(TEXT("AIRCRAFT_")) ? Id : TEXT("AIRCRAFT_") + Id;
+	ChangeAircraft(FName(*Full.ToUpper()));
 }

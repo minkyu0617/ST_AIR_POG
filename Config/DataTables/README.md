@@ -121,3 +121,34 @@ py Tools/validate_data.py
 - **줄바꿈(CRLF)은 검사하지 않습니다.** `.gitattributes`의 `* text=auto eol=lf`가 커밋 시 정규화하므로, 작업 트리 상태로 실패시키면 거짓 양성이 됩니다. 반면 **BOM은 git이 정규화해 주지 않아** 검사합니다 — Excel에서 "CSV UTF-8"로 저장하면 실제로 붙습니다.
 - **E4는 양방향으로 검사합니다.** 키가 빠지면 `FFPGFlightParams`의 하드코딩 기본값이 조용히 쓰여 *CSV를 고쳐도 비행이 안 변하는* 상황이 됩니다(P5 위반). 반대로 코드가 읽지 않는 키가 있으면 오타이거나 죽은 값이므로 그것도 실패시킵니다.
 - **C1은 docs/17의 `#` 주석 규약과 의도적으로 충돌합니다.** 언리얼 내장 임포터가 첫 행을 무조건 헤더로 읽어, 주석이 있으면 *에디터에서만 깨지고 CI는 통과하는* 최악의 조합이 됩니다. 커스텀 로더를 도입하기로 결정하면 이 검사를 제거하십시오.
+
+## DT_MapLayout — 맵 블록아웃 배치 (docs/05 §5.6, D-17)
+
+밸런스 표가 아니라 **레벨 배치 데이터**입니다. `AFPGMapBlockout`이 읽어 엔진 기본 도형으로 맵을 세웁니다.
+`Points`는 Claude Design 캔버스 맵 시안의 **픽셀 좌표 그대로**(`x:y;x:y`), 길이·높이 열은 **미터**입니다.
+시안 위 = 북 = 월드 +X, 시안 오른쪽 = 동 = 월드 +Y (HUD 미니맵과 같은 규약).
+
+| Kind | Shape | 쓰는 열 |
+|---|---|---|
+| `Meta` (맵당 1개) | — | `Points`=원점 px, `Width`=m/px 배율, `Height`=면 격자(m), `Count`=시드, `Color`=바닥색 |
+| `Area` | `Polygon` / `Ellipse`(`중심;반지름` px) / `River` | `Width`=강폭(m), `Color`. `Count>0`이면 **건물 금지 구역**(공원·호수) |
+| `Cluster` | `Box` / `Sphere` / `Cylinder` | 점 1개=원(`Width`=반경 m), 점 3개 이상=다각형. `Count`=개수, `Altitude`~`Height`=높이 범위(m) |
+| `Landmark` | `Box` / `Cylinder` / `Cone` / `Sphere` / `Bridge`(점 2개) / `Ring` | `Width`=폭·지름, `Height`, `Altitude`=바닥 고도. Box의 `Count`=깊이(m) |
+| `Mountain` | `Cone` | `Width`=밑면 지름, `Height`=표고 |
+| `Wall` | — | 폴리라인, `Width`=두께, `Height` |
+| `Gate` | `Start`(맵당 1개) / `Checkpoint` / `Finish` | `Points`=위치;향할 점, `Width`, `Altitude`=중심 고도 |
+| `Route` | — | 경로 안내 구슬. `Altitude`, `Count`=간격(m), `Width`>0이면 그 폭만큼 건물을 비움 |
+| `Poi` | `RepairBay` / `WeaponShop` / `AircraftStore` | `Altitude`는 **L2(5,000~9,000 m)** 안 — 테스트가 검사 |
+| `Zone` | `Boundary`(전투 공역) / `Fog` / `Dust` / `Thermal` 등 | `Width`=지름 |
+
+**맵 성립 규칙** (`FPG.World.MapLayout.Data` 테스트): Meta 1개 · Start 1개 · Finish(레이스) 또는 Boundary(전투) 필수 · POI는 L2.
+
+**눈으로 확인**: `.\Tools\capture_maps.ps1` — 맵마다 게임을 띄워 조종석·사선·수직 전경 스크린샷 3장을 `Saved/Screenshots/WindowsEditor/`에 남깁니다.
+플레이 중에는 콘솔 `FPGLoadMap MAP_SEOUL`.
+
+## DT_CombatTuning.csv — 아이템 효과·봇 세부 수치 (docs/06 §6.9)
+
+`Id,Value` 형식. **DT_Item 에 열이 없는 값만** 둡니다 (락온 원뿔, 로켓 연발 수, 니트로 배율, 근접 신관 반경, 봇 교전 거리 등).
+아이템별 피해·탄수·쿨다운·사거리는 계속 DT_Item 이 기준입니다. 같은 값을 두 표에 두지 마십시오.
+
+DT_Economy 에 추가된 행: `CREDIT_PER_COIN`, `COIN_*`, `BOX_*` — 코인·랜덤박스 (docs/06 §6.9).
