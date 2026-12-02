@@ -1,4 +1,5 @@
 #include "Gameplay/FPGCoinFeedback.h"
+#include "Core/Visual/FPGMaterials.h"
 
 #include "Gameplay/FPGCombatActors.h"
 #include "Items/FPGItemVisuals.h"
@@ -109,8 +110,8 @@ void AFPGCoinFlyFx::Start(const FVector& From, AActor* InTarget, bool bInSmall)
 	SetLifeSpan(Duration + 0.2f);
 
 	UStaticMesh* Cyl = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-	UMaterialInterface* Glow = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/EmissiveMeshMaterial.EmissiveMeshMaterial"));
-	UMaterialInterface* Lit = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
+	UMaterialInterface* Glow = FPGMaterials::Get(FPGMaterials::EKind::Glow);
+	UMaterialInterface* Lit = FPGMaterials::Get(FPGMaterials::EKind::Surface);
 	auto Make = [&](UMaterialInterface* Mat, const FLinearColor& Color, const FVector& SizeCm) -> UStaticMeshComponent*
 	{
 		if (!Cyl || !Mat) { return nullptr; }

@@ -1,6 +1,13 @@
 #include "World/FPGMapBlockout.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Core/Visual/FPGMaterials.h"
+#include "Engine/DirectionalLight.h"
+#include "Engine/SkyLight.h"
+#include "EngineUtils.h"
 #include "Components/PostProcessComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Engine/StaticMesh.h"
@@ -25,6 +32,39 @@ namespace
 	{
 		return FMath::RadiansToDegrees(FMath::Atan2(Dir.Y, Dir.X));
 	}
+
+	using EKind = FPGMaterials::EKind;
+	uint8 K(EKind Kind) { return static_cast<uint8>(Kind); }
+
+	/**
+	 * 맵별 분위기 — docs/05 §5.6 의 색 스크립트를 조명으로 옮긴 아트 값 (밸런스 수치가 아니라 코드에 둡니다).
+	 * 태양 각도(°)·색·밝기(lux), 안개 색·농도, 노출 보정(EV, ExposureBias 에 더함), 창문 불빛, 바다.
+	 */
+	struct FMood
+	{
+		float SunPitch, SunYaw; FLinearColor SunColor; float SunLux;
+		FLinearColor FogColor; float FogDensity; float FogFalloff;
+		float ExposureOffset; float Window; float LitRatio; float LandmarkGlow;
+		bool bOcean; FLinearColor Surround;   // 맵 바깥 — 바다 또는 이어지는 땅
+	};
+
+	const FMood& MoodFor(FName MapId)
+	{
+		static const TMap<FName, FMood> Moods = {
+			// 강철 청 + 석양 주황 — 낮게 깔린 해가 빌딩 협곡을 옆에서 비춥니다
+			{ TEXT("MAP_NEW_YORK"), { -9.f, 250.f, FLinearColor(1.f, 0.6f, 0.36f), 7.f, FLinearColor(0.62f, 0.46f, 0.4f), 0.01f, 0.12f, 0.4f, 2.f, 0.32f, 0.15f, true, FLinearColor(0.03f, 0.08f, 0.14f) } },
+			// 회녹 안개 + 벽돌 적색 — 흐린 하늘, 짙은 안개 (지붕 위 지름길이 흐려 보이게)
+			{ TEXT("MAP_LONDON"),   { -38.f, 140.f, FLinearColor(0.85f, 0.9f, 0.9f), 4.f, FLinearColor(0.5f, 0.56f, 0.53f), 0.03f, 0.14f, 0.6f, 1.6f, 0.3f, 0.05f, true, FLinearColor(0.05f, 0.09f, 0.1f) } },
+			// 야경 남보라 + 네온 마젠타 — 달빛 + 창문 불빛 + 발광 랜드마크
+			{ TEXT("MAP_SHANGHAI"), { -32.f, 200.f, FLinearColor(0.45f, 0.52f, 1.f), 0.8f, FLinearColor(0.05f, 0.03f, 0.11f), 0.007f, 0.1f, 1.2f, 3.f, 0.28f, 0.9f, true, FLinearColor(0.01f, 0.02f, 0.05f) } },
+			// 황금 사바나 + 석양 주홍 — 먼지 섞인 따뜻한 안개, 바다 없음
+			{ TEXT("MAP_KENYA"),    { -13.f, 280.f, FLinearColor(1.f, 0.68f, 0.4f), 9.f, FLinearColor(0.78f, 0.56f, 0.34f), 0.016f, 0.1f, 0.2f, 0.5f, 0.1f, 0.05f, false, FLinearColor(0.5f, 0.38f, 0.2f) } },
+			// 한강 청록 + 가을 단풍 — 맑은 가을 낮
+			{ TEXT("MAP_SEOUL"),    { -40.f, 160.f, FLinearColor(1.f, 0.95f, 0.88f), 10.f, FLinearColor(0.6f, 0.72f, 0.8f), 0.01f, 0.12f, 0.f, 1.2f, 0.2f, 0.05f, true, FLinearColor(0.03f, 0.1f, 0.12f) } },
+		};
+		if (const FMood* Found = Moods.Find(MapId)) { return *Found; }
+		return Moods.FindChecked(TEXT("MAP_SEOUL"));
+	}
 }
 
 AFPGMapBlockout::AFPGMapBlockout()
@@ -48,6 +88,20 @@ AFPGMapBlockout::AFPGMapBlockout()
 	PostProcess->bUnbound = true;
 	PostProcess->Settings.bOverride_AutoExposureBias = true;
 	PostProcess->Settings.AutoExposureBias = ExposureBias;
+	// 발광(창문·엔진·코인 테두리)이 번지고, 화면 가장자리가 살짝 어두워 시선이 가운데로 모이게.
+	PostProcess->Settings.bOverride_BloomIntensity = true;
+	PostProcess->Settings.BloomIntensity = 0.9f;
+	PostProcess->Settings.bOverride_BloomThreshold = true;
+	PostProcess->Settings.BloomThreshold = 1.2f;
+	PostProcess->Settings.bOverride_VignetteIntensity = true;
+	PostProcess->Settings.VignetteIntensity = 0.35f;
+	PostProcess->Settings.bOverride_ColorSaturation = true;
+	PostProcess->Settings.ColorSaturation = FVector4(1.12f, 1.12f, 1.12f, 1.f);
+	PostProcess->Settings.bOverride_ColorContrast = true;
+	PostProcess->Settings.ColorContrast = FVector4(1.06f, 1.06f, 1.06f, 1.f);
+
+	Fog = CreateDefaultSubobject<UExponentialHeightFogComponent>(TEXT("Fog"));
+	Fog->SetupAttachment(SceneRoot);
 
 	CubeMesh = Cube.Object;
 	CylinderMesh = Cylinder.Object;
@@ -59,8 +113,60 @@ AFPGMapBlockout::AFPGMapBlockout()
 void AFPGMapBlockout::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
-	if (PostProcess) { PostProcess->Settings.AutoExposureBias = ExposureBias; }
 	Build();
+}
+
+void AFPGMapBlockout::BeginPlay()
+{
+	Super::BeginPlay();
+	ApplyMood();
+}
+
+void AFPGMapBlockout::ApplyLocalMood()
+{
+	// 이 액터 안의 것 (안개·후처리·창문 불빛) — 에디터 배치 중에도 적용됩니다.
+	const FMood& Mood = MoodFor(MapId);
+	WindowStrength = Mood.Window;
+	WindowLitRatio = Mood.LitRatio;
+	if (PostProcess) { PostProcess->Settings.AutoExposureBias = ExposureBias + Mood.ExposureOffset; }
+	if (Fog)
+	{
+		Fog->SetFogDensity(Mood.FogDensity);
+		Fog->SetFogHeightFalloff(Mood.FogFalloff);
+		Fog->SetFogInscatteringColor(Mood.FogColor);
+		Fog->SetDirectionalInscatteringColor(Mood.SunColor * 0.6f);
+		Fog->SetStartDistance(1500.f * 100.f);   // 1.5 km 안은 맑게 — 장애물 인지 거리 (docs/02 §2.4)
+	}
+}
+
+void AFPGMapBlockout::ApplyMood()
+{
+	UWorld* World = GetWorld();
+	if (!World) { return; }
+	ApplyLocalMood();
+	const FMood& Mood = MoodFor(MapId);
+
+	// 태양(또는 달) — 레벨의 첫 방향광을 맵 분위기에 맞춥니다.
+	for (TActorIterator<ADirectionalLight> It(World); It; ++It)
+	{
+		if (UDirectionalLightComponent* L = Cast<UDirectionalLightComponent>(It->GetLightComponent()))
+		{
+			L->SetMobility(EComponentMobility::Movable);
+			It->SetActorRotation(FRotator(Mood.SunPitch, Mood.SunYaw, 0.f));
+			L->SetLightColor(Mood.SunColor);
+			L->SetIntensity(Mood.SunLux);
+		}
+		break;
+	}
+	// 레벨에 다른 높이 안개가 있으면 끄고 이 맵의 안개만 씁니다.
+	for (TObjectIterator<UExponentialHeightFogComponent> It; It; ++It)
+	{
+		if (It->GetWorld() == World && *It != Fog) { It->SetVisibility(false); }
+	}
+	for (TActorIterator<ASkyLight> It(World); It; ++It)
+	{
+		if (USkyLightComponent* S = It->GetLightComponent()) { S->RecaptureSky(); }
+	}
 }
 
 int32 AFPGMapBlockout::GetInstanceCount() const
@@ -91,6 +197,8 @@ void AFPGMapBlockout::ClearGenerated()
 bool AFPGMapBlockout::Build()
 {
 	ClearGenerated();
+	// 플레이 중 맵을 바꾸면(FPGLoadMap) 태양·안개도 그 맵 분위기로 — 재질보다 먼저 (창문 불빛 값).
+	if (HasActorBegunPlay()) { ApplyMood(); } else { ApplyLocalMood(); }
 
 	if (!CubeMesh || !CylinderMesh || !ConeMesh || !SphereMesh || !BaseMaterial)
 	{
@@ -183,20 +291,41 @@ bool AFPGMapBlockout::Build()
 
 UMaterialInstanceDynamic* AFPGMapBlockout::GetMaterial(const FLinearColor& Color)
 {
-	const FString Key = Color.ToFColor(true).ToHex();
+	const FString Key = FString::Printf(TEXT("%s_%d"), *Color.ToFColor(true).ToHex(), CurrentKind);
 	if (TObjectPtr<UMaterialInstanceDynamic>* Existing = Materials.Find(Key))
 	{
 		if (*Existing) { return *Existing; }
 	}
-	UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(BaseMaterial, this);
-	MID->SetVectorParameterValue(TEXT("Color"), Color);
+	const EKind Kind = static_cast<EKind>(CurrentKind);
+	UMaterialInstanceDynamic* MID = nullptr;
+	if (Kind == EKind::Surface)
+	{
+		// 랜드마크·게이트·POI — 살짝 금속성 + 야간 맵에서는 네온처럼 발광
+		FPGMaterials::FPaint Paint;
+		Paint.Metallic = 0.3f;
+		Paint.Roughness = 0.3f;
+		Paint.Emissive = Color * MoodFor(MapId).LandmarkGlow;
+		Paint.Rim = Color * 0.25f;
+		Paint.RimPower = 3.f;
+		MID = FPGMaterials::MakeSurface(this, Color, Paint);
+	}
+	else
+	{
+		MID = FPGMaterials::Make(this, Kind, Color);
+	}
+	if (!MID) { MID = UMaterialInstanceDynamic::Create(BaseMaterial, this); MID->SetVectorParameterValue(TEXT("Color"), Color); }
+	if (Kind == EKind::Building)
+	{
+		MID->SetScalarParameterValue(TEXT("WindowStrength"), WindowStrength);
+		MID->SetScalarParameterValue(TEXT("LitRatio"), WindowLitRatio);
+	}
 	Materials.Add(Key, MID);
 	return MID;
 }
 
 UInstancedStaticMeshComponent* AFPGMapBlockout::GetBatch(UStaticMesh* Mesh, const FLinearColor& Color, bool bSolid)
 {
-	const FString Key = FString::Printf(TEXT("%s_%s_%d"), *Mesh->GetName(), *Color.ToFColor(true).ToHex(), bSolid ? 1 : 0);
+	const FString Key = FString::Printf(TEXT("%s_%s_%d_%d"), *Mesh->GetName(), *Color.ToFColor(true).ToHex(), bSolid ? 1 : 0, CurrentKind);
 	if (TObjectPtr<UInstancedStaticMeshComponent>* Existing = Batches.Find(Key))
 	{
 		return *Existing;
@@ -312,7 +441,18 @@ void AFPGMapBlockout::BuildGround()
 	MapHalfExtent = Size * 0.5;
 
 	// 윗면이 Z=0 이 되도록 50 m 두께. 바닥은 항상 충돌합니다 (지형 충돌 데미지 대상).
-	AddShape(CubeMesh, Data.GroundColor, Center, -50.0 * M, FVector(Size.X, Size.Y, 50.0 * M), 0.0, /*bSolid=*/true);
+	{
+		TGuardValue<uint8> G(CurrentKind, K(EKind::Ground));
+		AddShape(CubeMesh, Data.GroundColor, Center, -50.0 * M, FVector(Size.X, Size.Y, 50.0 * M), 0.0, /*bSolid=*/true);
+	}
+
+	// 맵 바깥 — 바다(또는 이어지는 땅)를 300 km 까지 깝니다. 없으면 대기 행성의 검은 지면이
+	// 지평선에 납작한 남색 띠로 보였습니다 (2026-12-02 촬영). 윗면이 −2 m 라 맵 바닥 아래에 숨습니다.
+	{
+		const FMood& Mood = MoodFor(MapId);
+		TGuardValue<uint8> G(CurrentKind, K(Mood.bOcean ? EKind::Water : EKind::Ground));
+		AddShape(CubeMesh, Mood.Surround, Center, -52.0 * M, FVector(300000.0 * M, 300000.0 * M, 50.0 * M), 0.0, /*bSolid=*/true);
+	}
 }
 
 void AFPGMapBlockout::BuildArea(const FFPGMapLayoutRow& Row, int32 LayerIndex)
@@ -321,6 +461,7 @@ void AFPGMapBlockout::BuildArea(const FFPGMapLayoutRow& Row, int32 LayerIndex)
 	if (!ParsePoints(Row.Points, Pts)) { return; }
 
 	const FLinearColor Color = ParseColor(Row.Color);
+	TGuardValue<uint8> KindGuard(CurrentKind, K(Row.Shape == TEXT("River") ? EKind::Water : EKind::Ground));
 	const double Tile = FMath::Max(1.0, MetersToPx(Data.TileMeters));
 	// 면끼리 Z-파이팅하지 않게 나중 행일수록 살짝 위에 둡니다.
 	const double TopZ = (0.5 + LayerIndex * 0.4) * M;
@@ -385,6 +526,7 @@ void AFPGMapBlockout::BuildCluster(const FFPGMapLayoutRow& Row, FRandomStream& S
 	UStaticMesh* Mesh = CubeMesh;
 	if (Row.Shape == TEXT("Sphere"))   { Mesh = SphereMesh; }
 	if (Row.Shape == TEXT("Cylinder")) { Mesh = CylinderMesh; }
+	TGuardValue<uint8> KindGuard(CurrentKind, K(Mesh == SphereMesh ? EKind::Surface : EKind::Building));
 
 	FBox2D PolyBox(ForceInit);
 	for (const FVector2D& P : Pts) { PolyBox += P; }
@@ -472,6 +614,7 @@ void AFPGMapBlockout::BuildLandmark(const FFPGMapLayoutRow& Row)
 	if (Row.Shape == TEXT("Cylinder")) { Mesh = CylinderMesh; }
 	if (Row.Shape == TEXT("Cone"))     { Mesh = ConeMesh; }
 	if (Row.Shape == TEXT("Sphere"))   { Mesh = SphereMesh; }
+	TGuardValue<uint8> KindGuard(CurrentKind, K((Mesh == CubeMesh || Mesh == CylinderMesh) ? EKind::Building : EKind::Surface));
 
 	const double Depth = (Row.Shape == TEXT("Box") && Row.Count > 0) ? Row.Count * M : W;   // Box 는 Count=깊이(m) 허용
 	AddShape(Mesh, Color, P0, Base, FVector(W, Depth, H), 0.0);

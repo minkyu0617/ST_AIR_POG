@@ -6,6 +6,10 @@ public class FPG : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
+		// 여러 .cpp 가 익명 네임스페이스에 같은 이름(M 등)의 상수를 둡니다. 유니티 빌드는 파일이 추가될 때마다
+		// 묶음이 바뀌어 이 이름들이 충돌하므로 끕니다 (2026-12-02, 파일 수가 적어 빌드 시간 영향은 작음).
+		bUseUnity = false;
+
 		// 모듈 루트를 include 기준점으로 삼습니다.
 		// docs/16 §16.12는 폴더를 계층으로 쓰므로(Flight/ Combat/ UI/ ...)
 		// 폴더 간 include가 계속 생깁니다. 이렇게 해두면 상대 경로(../../) 없이
@@ -23,6 +27,9 @@ public class FPG : ModuleRules
 
 		// 코인 효과음 자동 검증 — 실전 테스트가 마스터 출력을 WAV 로 녹음합니다 (docs/06 §6.9).
 		PrivateDependencyModuleNames.AddRange(new string[] { "AudioMixer" });
+
+		// 절차적 메시(기체·코인) — UStaticMesh::BuildFromMeshDescriptions (Core/Visual/FPGMeshBuilder)
+		PrivateDependencyModuleNames.AddRange(new string[] { "MeshDescription", "StaticMeshDescription" });
 
 		// 멀티플레이는 M3입니다. M1은 싱글 전용이므로 아직 켜지 않습니다. → docs/16 §16.17
 		// 켤 때는 FPG.uproject의 Plugins에 OnlineSubsystemSteam도 함께 추가해야 합니다.

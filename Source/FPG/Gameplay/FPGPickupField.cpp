@@ -12,6 +12,8 @@
 #include "Items/FPGItemModel.h"
 #include "Items/FPGItemVisuals.h"
 #include "World/FPGMapBlockout.h"
+#include "Core/Visual/FPGMaterials.h"
+#include "Core/Visual/FPGMeshBuilder.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -162,11 +164,11 @@ void AFPGPickupField::AddCoin(const FVector& At)
 	C.Seed = Stream.FRandRange(0.f, 2.f * PI);
 	C.Yaw = Stream.FRandRange(0.f, 360.f);
 	const int32 Index = Coins.Num() - 1;
-	// 인스턴스 번호를 코인 번호와 맞춥니다 (문양은 앞뒤 2개라 2·i, 2·i+1).
+	// 인스턴스 번호를 코인 번호와 맞춥니다.
 	for (int32 P = 0; P < CoinParts.Num(); ++P)
 	{
 		if (!CoinParts[P]) { continue; }
-		const int32 Copies = P >= 2 ? 2 : 1;
+		const int32 Copies = 1;   // 코인 1개 = 인스턴스 1개 (곡면 메시 한 장)
 		for (int32 k = 0; k < Copies; ++k) { CoinParts[P]->AddInstance(FTransform::Identity, /*bWorldSpace=*/true); }
 	}
 	UpdateCoinInstances(Index, C.Yaw, 0.f, true);
@@ -617,9 +619,10 @@ void AFPGPickupField::AutoAircraft(AFPGAircraftPawn* Pawn, FDock& Dock)
 }
 
 // ─────────────────────────────────────────────────────────────
-// 코인 외형 — 디자인 캔버스 "코인" 보드 (2026-12-02)
-//   테두리 밝은 금 Ø12 m · 면 진한 금 Ø9.8 m · 양면 비행기 문양 · 2.5 km 안에서 회전(90°/s)·상하(±1.5 m)
-//   가까운 48개만 발광 테두리 + 후광 (인스턴스 메시는 발광 재질을 못 써서 풀로 붙입니다)
+// 코인 외형 — 디자인 캔버스 "코인" 보드 (2026-12-02, 2차 2026-12-02 곡면·금속화)
+//   지름 12 m · 두께 1.8 m. 솟은 테두리 + 오목한 면 + 양면 양각 비행기 문양 — 한 장의 절차적 메시.
+//   금속 금 재질(가장자리 빛)이라 하늘을 비추며 반짝입니다. 2.5 km 안에서 회전(90°/s)·상하(±1.5 m).
+//   가까운 48개만 발광 테두리 + 후광을 덧붙입니다.
 // ─────────────────────────────────────────────────────────────
 
 namespace
@@ -629,53 +632,106 @@ namespace
 	constexpr float SpinDegPerSec = 90.f;
 	constexpr float BobCm = 150.f;
 
-	struct FCoinPart { int32 Mesh; FVector Size; FVector Offset; FRotator Rot; const TCHAR* Color; };
-	// Mesh: 0 원통 · 1 큐브. 문양(2~)은 앞뒤(±Y) 두 장. 원통은 Roll 90 으로 축을 Y(코인 두께 방향)로.
-	// 문양은 위에서 본 비행기 — 날개를 뒤로 젖혀(±20°) "+" 가 아니라 비행기로 읽히게 (1차 실기 촬영).
-	const FCoinPart CoinPartDefs[] = {
-		{ 0, FVector(1200, 1200, 180), FVector::ZeroVector,     FRotator(0, 0, 90),   TEXT("FFD27A") },   // 테두리
-		{ 0, FVector(980, 980, 220),   FVector::ZeroVector,     FRotator(0, 0, 90),   TEXT("FFC23D") },   // 면
-		{ 1, FVector(110, 12, 620),    FVector(0, 116, 10),     FRotator::ZeroRotator, TEXT("8A520E") },  // 몸통
-		{ 1, FVector(330, 12, 105),    FVector(-150, 116, 40),  FRotator(20, 0, 0),   TEXT("8A520E") },   // 왼날개
-		{ 1, FVector(330, 12, 105),    FVector(150, 116, 40),   FRotator(-20, 0, 0),  TEXT("8A520E") },   // 오른날개
-		{ 1, FVector(250, 12, 75),     FVector(0, 116, -240),   FRotator::ZeroRotator, TEXT("8A520E") },  // 꼬리날개
-	};
+	enum ECoinSection : int32 { CoinField, CoinEmblem, CoinRim, CoinSecCount };
+
+	/** 코인 메시 (cm). 축 = Y (두께 방향), 문양은 XZ 면에서 기수가 +Z. */
+	UStaticMesh* CoinMesh()
+	{
+		static UStaticMesh* Mesh = nullptr;
+		if (Mesh) { return Mesh; }
+		FFPGMeshBuilder B(CoinSecCount);
+
+		// 단면 (반지름, 두께 방향 y). 면은 가운데가 살짝 오목한 접시 — 회전할 때 반사가 흘러 입체로 읽힙니다.
+		constexpr int32 Seg = 48;
+		auto Lathe = [&](int32 Section, const TArray<FVector2f>& Profile)
+		{
+			TArray<TArray<FVector3f>> Rings;
+			for (const FVector2f& P : Profile)
+			{
+				TArray<FVector3f> Ring;
+				for (int32 j = 0; j < Seg; ++j)
+				{
+					const float A = 2.f * PI * j / Seg;
+					Ring.Add(FVector3f(P.X * FMath::Cos(A), P.Y, P.X * FMath::Sin(A)));
+				}
+				Rings.Add(Ring);
+			}
+			B.AddLoft(Section, Rings, false, false);
+		};
+		TArray<FVector2f> Field;
+		for (const float Rr : { 1.f, 120.f, 240.f, 360.f, 470.f }) { Field.Add({ Rr, 68.f + 12.f * FMath::Square(Rr / 470.f) }); }
+		TArray<FVector2f> FieldBack;
+		for (int32 i = Field.Num() - 1; i >= 0; --i) { FieldBack.Add({ Field[i].X, -Field[i].Y }); }
+		Lathe(CoinField, Field);
+		Lathe(CoinField, FieldBack);
+		// 테두리 — 면 가장자리에서 솟아 둥글게 넘어가 반대 면까지
+		const FVector2f RimHalf[] = { { 470, 80 }, { 495, 86 }, { 512, 102 }, { 528, 110 }, { 578, 110 }, { 596, 98 }, { 600, 80 }, { 600, 0 } };
+		TArray<FVector2f> Rim;
+		for (const FVector2f& P : RimHalf) { Rim.Add(P); }
+		for (int32 i = UE_ARRAY_COUNT(RimHalf) - 2; i >= 0; --i) { Rim.Add({ RimHalf[i].X, -RimHalf[i].Y }); }
+		Lathe(CoinRim, Rim);
+
+		// 양면 양각 문양 — 위에서 본 비행기 (볼록 조각들로 나눠 돌출)
+		const TArray<TArray<FVector2f>> Emblem = {
+			{ { -55, -300 }, { 55, -300 }, { 55, 200 }, { 0, 330 }, { -55, 200 } },          // 동체
+			{ { 40, 110 }, { 320, -10 }, { 320, -90 }, { 40, 0 } },                          // 오른날개
+			{ { -40, 110 }, { -40, 0 }, { -320, -90 }, { -320, -10 } },                      // 왼날개
+			{ { 30, -200 }, { 150, -270 }, { 150, -315 }, { 30, -290 } },                    // 오른 꼬리
+			{ { -30, -200 }, { -30, -290 }, { -150, -315 }, { -150, -270 } },                // 왼 꼬리
+		};
+		for (const float Side : { 1.f, -1.f })
+		{
+			for (const TArray<FVector2f>& Poly : Emblem)
+			{
+				TArray<FVector3f> Loop;
+				for (const FVector2f& P : Poly) { Loop.Add(FVector3f(P.X * Side, 70.f * Side, P.Y)); }
+				B.AddExtrudedPolygon(CoinEmblem, Loop, FVector3f(0, Side, 0), 40.f);
+			}
+		}
+		Mesh = B.Build(TEXT("FPGCoin"));
+		return Mesh;
+	}
 }
 
 void AFPGPickupField::BuildCoinMeshes()
 {
 	UStaticMesh* Cyl = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-	// 인스턴스 메시에는 BasicShapeMaterial — EmissiveMeshMaterial 은 인스턴싱 사용 플래그가 없어 검은 점이 됩니다.
-	UMaterialInterface* Lit = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-	UMaterialInterface* Glow = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/EmissiveMeshMaterial.EmissiveMeshMaterial"));
-	UMaterialInterface* Glass = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineDebugMaterials/M_SimpleTranslucent.M_SimpleTranslucent"));
+	using namespace FPGMaterials;
 
-	for (const FCoinPart& D : CoinPartDefs)
 	{
 		UInstancedStaticMeshComponent* P = NewObject<UInstancedStaticMeshComponent>(this);
 		P->SetupAttachment(Root);
-		P->SetStaticMesh(D.Mesh == 0 ? Cyl : Cube);
+		P->SetStaticMesh(CoinMesh());
 		P->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		P->SetCastShadow(false);
-		if (Lit)
-		{
-			UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(Lit, this);
-			Mid->SetVectorParameterValue(TEXT("Color"), FPGItemVisuals::Hex(D.Color));
-			P->SetMaterial(0, Mid);
-		}
+		// 3톤 금 — 면은 진하고 살짝 거칠게, 테두리·문양은 밝고 매끈하게 (디자인 캔버스 코인 보드의 테두리/면/문양).
+		// 순수 금속은 야간 맵에서 어두운 하늘만 비춰 검게 보였습니다 (2026-12-02 상하이 촬영) — 코인은 "빛나는 금화"라
+		// 자체 발광을 넉넉히 줍니다. 밝기 순서: 문양 > 테두리 > 면 (문양이 면 위에서 읽히도록).
+		FPaint Field = FPaint::Gold();
+		Field.Metallic = 0.6f;
+		Field.Roughness = 0.4f;
+		Field.Rim = FLinearColor::Black;
+		Field.Emissive = FPGItemVisuals::Hex(TEXT("D9921E")) * 0.35f;
+		P->SetMaterial(CoinField, MakeSurface(this, FPGItemVisuals::Hex(TEXT("D9921E")), Field));
+		FPaint Bright = FPaint::Gold();
+		Bright.Roughness = 0.18f;
+		Bright.Emissive = FPGItemVisuals::Hex(TEXT("FFD27A")) * 0.6f;
+		P->SetMaterial(CoinRim, MakeSurface(this, FPGItemVisuals::Hex(TEXT("FFD98A")), Bright));
+		FPaint Emblem = Bright;
+		Emblem.Emissive = FPGItemVisuals::Hex(TEXT("FFE9B0")) * 0.95f;
+		P->SetMaterial(CoinEmblem, MakeSurface(this, FPGItemVisuals::Hex(TEXT("FFE3A0")), Emblem));
 		P->RegisterComponent();
 		AddInstanceComponent(P);
 		CoinParts.Add(P);
 	}
 
-	// 발광 풀 — 테두리(발광 금) + 후광(반투명 금 구)
+	// 발광 풀 — 테두리 바깥 띠(발광 금) + 후광(반투명 금 구)
 	for (int32 i = 0; i < GlowPool; ++i)
 	{
-		auto Make = [&](UStaticMesh* Mesh, UMaterialInterface* Mat, const FLinearColor& Color) -> UStaticMeshComponent*
+		auto Make = [&](UStaticMesh* Mesh, UMaterialInstanceDynamic* Mid) -> UStaticMeshComponent*
 		{
-			if (!Mesh || !Mat) { return nullptr; }
+			if (!Mesh || !Mid) { return nullptr; }
 			UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
 			C->SetupAttachment(Root);
 			C->SetUsingAbsoluteLocation(true);
@@ -684,16 +740,14 @@ void AFPGPickupField::BuildCoinMeshes()
 			C->SetStaticMesh(Mesh);
 			C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			C->SetCastShadow(false);
-			UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(Mat, this);
-			Mid->SetVectorParameterValue(TEXT("Color"), Color);
 			C->SetMaterial(0, Mid);
 			C->SetVisibility(false);
 			C->RegisterComponent();
 			AddInstanceComponent(C);
 			return C;
 		};
-		GlowRims.Add(Make(Cyl, Glow, FPGItemVisuals::Hex(TEXT("FFD27A")) * 2.2f));
-		GlowHalos.Add(Make(Sphere, Glass, FLinearColor(1.f, 0.78f, 0.24f, 0.13f)));
+		GlowRims.Add(Make(Cyl, FPGMaterials::Make(this, EKind::Glow, FPGItemVisuals::Hex(TEXT("FFD27A")) * 2.2f)));
+		GlowHalos.Add(Make(Sphere, FPGMaterials::Make(this, EKind::Glass, FLinearColor(1.f, 0.78f, 0.24f, 0.10f))));
 		GlowCoin.Add(-1);
 	}
 }
@@ -702,24 +756,10 @@ void AFPGPickupField::UpdateCoinInstances(int32 Index, float Yaw, float Bob, boo
 {
 	if (!Coins.IsValidIndex(Index)) { return; }
 	const FCoin& C = Coins[Index];
-	const FTransform Base(FRotator(0.f, Yaw, 0.f), C.Location + FVector(0, 0, Bob));
-	for (int32 P = 0; P < CoinParts.Num() && P < UE_ARRAY_COUNT(CoinPartDefs); ++P)
+	const FTransform Base(FRotator(0.f, Yaw, 0.f), C.Location + FVector(0, 0, Bob), bVisible ? FVector(1.0) : FVector(0.0001));
+	for (UInstancedStaticMeshComponent* Ism : CoinParts)
 	{
-		UInstancedStaticMeshComponent* Ism = CoinParts[P];
-		if (!Ism || !Ism->GetStaticMesh()) { continue; }
-		const FCoinPart& D = CoinPartDefs[P];
-		const FBoxSphereBounds MB = Ism->GetStaticMesh()->GetBounds();
-		const FVector Unit = MB.BoxExtent * 2.0;
-		const FVector Scale = bVisible ? D.Size / Unit : FVector(0.0001);
-		const FRotator LocalRot = D.Rot;
-		const FVector Pivot = LocalRot.RotateVector(MB.Origin * Scale);   // 기본 도형 피벗 보정
-		const int32 Copies = P >= 2 ? 2 : 1;
-		for (int32 k = 0; k < Copies; ++k)
-		{
-			const FVector Off(D.Offset.X, k == 0 ? D.Offset.Y : -D.Offset.Y, D.Offset.Z);
-			const FTransform Local(LocalRot, Off - Pivot, Scale);
-			Ism->UpdateInstanceTransform(Index * Copies + k, Local * Base, /*bWorldSpace=*/true, /*bMarkRenderStateDirty=*/false, /*bTeleport=*/true);
-		}
+		if (Ism) { Ism->UpdateInstanceTransform(Index, Base, /*bWorldSpace=*/true, /*bMarkRenderStateDirty=*/false, /*bTeleport=*/true); }
 	}
 }
 
@@ -775,7 +815,7 @@ void AFPGPickupField::TickCoinVisuals(float Dt)
 		{
 			const FVector Unit = Rim->GetStaticMesh()->GetBounds().BoxExtent * 2.0;
 			// 테두리보다 살짝 크고 얇게 — 면(진한 금)은 안쪽에 그대로 보입니다.
-			Rim->SetWorldTransform(FTransform(FRotator(0, 0, 90), -FRotator(0, 0, 90).RotateVector(Rim->GetStaticMesh()->GetBounds().Origin * (FVector(1230, 1230, 150) / Unit)), FVector(1230, 1230, 150) / Unit)
+			Rim->SetWorldTransform(FTransform(FRotator(0, 0, 90), -FRotator(0, 0, 90).RotateVector(Rim->GetStaticMesh()->GetBounds().Origin * (FVector(1230, 1230, 110) / Unit)), FVector(1230, 1230, 110) / Unit)
 				* FTransform(FRotator(0.f, C.Yaw, 0.f), At));
 		}
 		// 후광은 멀리서 윤곽을 키우는 용도 — 300 m 안에서는 회색 원판처럼 보여 끕니다 (1차 실기 촬영).

@@ -17,6 +17,7 @@
 #include "Blueprint/WidgetTree.h"
 #include "Brushes/SlateColorBrush.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
+#include "Components/BackgroundBlur.h"
 #include "Components/Border.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
@@ -49,6 +50,7 @@ namespace
 
 	/** 화면 가장자리 여백 — 디자인 48px. */
 	constexpr float EdgeMargin = 48.f;
+	constexpr float AltPanelInnerWidth = 224.f;   // 고도·코인 패널 안쪽 폭 — 두 패널 가장자리를 맞춥니다
 
 	// 미니맵·고도 테이프 (디자인 좌하단)
 	constexpr float MinimapSize = 260.f;
@@ -79,7 +81,19 @@ namespace
 		W->SetText(Text);
 		W->SetFont(Font);
 		W->SetColorAndOpacity(FSlateColor(Color));
+		// 얕은 그림자 — 흰 구름·석양 위에서도 숫자 윤곽이 남습니다.
+		W->SetShadowOffset(FVector2D(0.f, 1.5f));
+		W->SetShadowColorAndOpacity(Hex(TEXT("000814"), 0.45f));
 		return W;
+	}
+
+	USizeBox* Sized(UWidgetTree* Tree, UWidget* Content, float Width, float Height)
+	{
+		USizeBox* S = Tree->ConstructWidget<USizeBox>();
+		if (Width > 0.f)  { S->SetWidthOverride(Width); }
+		if (Height > 0.f) { S->SetHeightOverride(Height); }
+		S->SetContent(Content);
+		return S;
 	}
 
 	UBorder* MakePlate(UWidgetTree* Tree, UWidget* Content, const FMargin& Padding,
@@ -91,6 +105,36 @@ namespace
 		B->SetPadding(Padding);
 		B->SetContent(Content);
 		return B;
+	}
+
+	/**
+	 * 유리 패널 (2026-12-02 HUD 다듬기) — 뒤 화면을 흐리게 깔고 판은 더 투명하게, 위쪽에 짧은 강조선.
+	 * 고정 패널(고도·거리·속도)에만 씁니다. 켜고 끄는 패널은 흐림 상자만 남는 문제가 있어 MakePlate 그대로.
+	 */
+	UWidget* MakeGlassPlate(UWidgetTree* Tree, UWidget* Content, const FMargin& Padding, const FLinearColor& Accent, float Radius = 14.f)
+	{
+		UVerticalBox* V = Tree->ConstructWidget<UVerticalBox>();
+		if (Accent.A > 0.f)
+		{
+			UImage* Bar = Tree->ConstructWidget<UImage>();
+			Bar->SetBrush(RoundedBrush(Accent, 1.5f));
+			UVerticalBoxSlot* BS = V->AddChildToVerticalBox(Sized(Tree, Bar, 36.f, 3.f));
+			BS->SetHorizontalAlignment(HAlign_Left);
+			BS->SetPadding(FMargin(0.f, 0.f, 0.f, 8.f));
+		}
+		V->AddChildToVerticalBox(Content);
+
+		UBorder* B = Tree->ConstructWidget<UBorder>();
+		B->SetBrush(RoundedBrush(Hex(TEXT("061222"), 0.38f), Radius, Hex(TEXT("FFFFFF"), 0.16f), 1.f));
+		B->SetPadding(Padding);
+		B->SetContent(V);
+
+		UBackgroundBlur* Blur = Tree->ConstructWidget<UBackgroundBlur>();
+		Blur->SetBlurStrength(6.f);
+		Blur->SetCornerRadius(FVector4(Radius, Radius, Radius, Radius));
+		Blur->SetPadding(FMargin(0.f));
+		Blur->SetContent(B);
+		return Blur;
 	}
 
 	/** 키캡 — 키보드/패드 표시. */
@@ -113,15 +157,6 @@ namespace
 		Bar->SetFillColorAndOpacity(Fill);
 		Bar->SetPercent(0.f);
 		return Bar;
-	}
-
-	USizeBox* Sized(UWidgetTree* Tree, UWidget* Content, float Width, float Height)
-	{
-		USizeBox* S = Tree->ConstructWidget<USizeBox>();
-		if (Width > 0.f)  { S->SetWidthOverride(Width); }
-		if (Height > 0.f) { S->SetHeightOverride(Height); }
-		S->SetContent(Content);
-		return S;
 	}
 
 	UCanvasPanelSlot* Place(UCanvasPanel* Canvas, UWidget* W, const FVector2D& Anchor, const FVector2D& Offset)
@@ -258,9 +293,9 @@ void UFPGHudWidget::BuildTree()
 		V->AddChildToVerticalBox(ClimbText);
 
 		USizeBox* MinW = T->ConstructWidget<USizeBox>();
-		MinW->SetMinDesiredWidth(200.f);
+		MinW->SetWidthOverride(AltPanelInnerWidth);
 		MinW->SetContent(V);
-		Place(Root, MakePlate(T, MinW, FMargin(20.f, 14.f, 20.f, 12.f)), FVector2D(0, 0), FVector2D(EdgeMargin, 40.f));
+		Place(Root, MakeGlassPlate(T, MinW, FMargin(20.f, 14.f, 20.f, 12.f), Climb()), FVector2D(0, 0), FVector2D(EdgeMargin, 40.f));
 	}
 
 	// ── 상단 중앙: 비행 거리 / 최고 기록 ─────────────────
@@ -285,7 +320,7 @@ void UFPGHudWidget::BuildTree()
 		RecordBar = MakeBar(T, Record(), 3.f);
 		V->AddChildToVerticalBox(Sized(T, RecordBar, 0.f, 6.f))->SetPadding(FMargin(0.f, 10.f, 0.f, 0.f));
 
-		Place(Root, Sized(T, MakePlate(T, V, FMargin(24.f, 14.f, 24.f, 16.f)), 440.f, 0.f),
+		Place(Root, Sized(T, MakeGlassPlate(T, V, FMargin(24.f, 14.f, 24.f, 16.f), Record()), 440.f, 0.f),
 			FVector2D(0.5, 0), FVector2D(0.f, 40.f));
 	}
 
@@ -296,7 +331,7 @@ void UFPGHudWidget::BuildTree()
 		UHorizontalBoxSlot* S = H->AddChildToHorizontalBox(MakeText(T, LOCTEXT("Pause", "일시정지"), Font(20.f), Hex(TEXT("DCEAF7"))));
 		S->SetPadding(FMargin(10.f, 0.f, 0.f, 0.f));
 		S->SetVerticalAlignment(VAlign_Center);
-		Place(Root, MakePlate(T, H, FMargin(16.f, 10.f), Hex(TEXT("061222"), 0.45f), 8.f, FLinearColor::Transparent, 0.f),
+		Place(Root, MakeGlassPlate(T, H, FMargin(16.f, 10.f), FLinearColor::Transparent, 10.f),
 			FVector2D(1, 0), FVector2D(-EdgeMargin, 40.f));
 	}
 
@@ -324,7 +359,8 @@ void UFPGHudWidget::BuildTree()
 		USizeBox* MinW = T->ConstructWidget<USizeBox>();
 		MinW->SetMinDesiredWidth(240.f);
 		MinW->SetContent(V);
-		Place(Root, MakePlate(T, MinW, FMargin(24.f, 16.f, 24.f, 14.f)), FVector2D(1, 1), FVector2D(-EdgeMargin, -EdgeMargin));
+		UWidget* SpeedPlate = MakeGlassPlate(T, MinW, FMargin(24.f, 14.f, 24.f, 14.f), Boost());
+		Place(Root, SpeedPlate, FVector2D(1, 1), FVector2D(-EdgeMargin, -EdgeMargin));
 	}
 
 	// ── 하단 중앙: 아이템 슬롯 · HP · 부스트 ─────────────
@@ -506,20 +542,23 @@ void UFPGHudWidget::BuildTree()
 		V->AddChildToVerticalBox(Row);
 		MatchText = MakeText(T, FText::GetEmpty(), Font(20.f), InkSub());
 		V->AddChildToVerticalBox(MatchText);
-		CreditsPlate = MakePlate(T, V, FMargin(20.f, 8.f, 20.f, 10.f));
+		USizeBox* CoinW = T->ConstructWidget<USizeBox>();
+		CoinW->SetMinDesiredWidth(AltPanelInnerWidth);   // 고도 패널과 가장자리 맞춤, 긴 줄은 늘어남
+		CoinW->SetContent(V);
+		CreditsPlate = MakePlate(T, CoinW, FMargin(20.f, 10.f, 20.f, 10.f), Hex(TEXT("061222"), 0.5f), 14.f, Hex(TEXT("FFC23D"), 0.35f), 1.f);
 		CreditsPlate->SetVisibility(ESlateVisibility::Collapsed);
-		Place(Root, CreditsPlate, FVector2D(0, 0), FVector2D(EdgeMargin, 186.f));
+		Place(Root, CreditsPlate, FVector2D(0, 0), FVector2D(EdgeMargin, 214.f));   // 고도 패널(높이 ~161) 아래 12px
 
 		// 좌측: 내 알림 (획득·구매·사용)
 		ToastText = MakeText(T, FText::GetEmpty(), Font(20.f, "Medium"), Ink());
-		ToastPlate = MakePlate(T, ToastText, FMargin(16.f, 8.f), PlateDeep());
+		ToastPlate = MakePlate(T, ToastText, FMargin(16.f, 8.f), PlateDeep(), 12.f, Hex(TEXT("FFFFFF"), 0.12f), 1.f);
 		ToastPlate->SetVisibility(ESlateVisibility::Collapsed);
-		Place(Root, ToastPlate, FVector2D(0, 0), FVector2D(EdgeMargin, 290.f));
+		Place(Root, ToastPlate, FVector2D(0, 0), FVector2D(EdgeMargin, 318.f));
 
 		// 우상단: 킬 피드
 		KillFeedText = MakeText(T, FText::GetEmpty(), Font(20.f, "Medium"), Ink());
 		KillFeedText->SetJustification(ETextJustify::Right);
-		KillPlate = MakePlate(T, KillFeedText, FMargin(16.f, 8.f), PlateDeep());
+		KillPlate = MakePlate(T, KillFeedText, FMargin(16.f, 8.f), PlateDeep(), 12.f, Hex(TEXT("FFFFFF"), 0.12f), 1.f);
 		KillPlate->SetVisibility(ESlateVisibility::Collapsed);
 		Place(Root, KillPlate, FVector2D(1, 0), FVector2D(-EdgeMargin, 104.f));
 
@@ -625,7 +664,7 @@ void UFPGHudWidget::RefreshSlots()
 
 		if (View.bEmpty)
 		{
-			SlotBorders[i]->SetBrush(RoundedBrush(Hex(TEXT("061222"), 0.35f), 12.f, Hex(TEXT("FFFFFF"), 0.35f), 1.5f));
+			SlotBorders[i]->SetBrush(RoundedBrush(Hex(TEXT("061222"), 0.22f), 12.f, Hex(TEXT("FFFFFF"), 0.18f), 1.f));
 			SlotNameTexts[i]->SetText(LOCTEXT("EmptySlot", "비어 있음"));
 			SlotNameTexts[i]->SetColorAndOpacity(FSlateColor(Hex(TEXT("FFFFFF"), 0.65f)));
 			SlotCountTexts[i]->SetText(FText::GetEmpty());
@@ -634,7 +673,7 @@ void UFPGHudWidget::RefreshSlots()
 		{
 			SlotBorders[i]->SetBrush(bSelected
 				? RoundedBrush(PlateDeep(), 12.f, Select(), 3.f)
-				: RoundedBrush(Hex(TEXT("061222"), 0.62f), 12.f, Hex(TEXT("FFFFFF"), 0.22f), 1.5f));
+				: RoundedBrush(Hex(TEXT("061222"), 0.5f), 12.f, Hex(TEXT("FFFFFF"), 0.2f), 1.f));
 			SlotNameTexts[i]->SetText(View.Name);
 			SlotNameTexts[i]->SetColorAndOpacity(FSlateColor(bCooling ? Hex(TEXT("FFFFFF"), 0.6f) : Ink()));
 			SlotCountTexts[i]->SetText(View.Count < 0 ? FText::FromString(TEXT("∞")) : FText::AsNumber(View.Count));

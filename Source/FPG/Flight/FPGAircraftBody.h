@@ -1,0 +1,44 @@
+#pragma once
+
+#include "CoreMinimal.h"
+
+class UStaticMesh;
+
+/**
+ * 기체 외형 — 디자인 캔버스 "전투기 — 도감" 보드의 렌더 생성기(aircraft_gen.py)와 같은 파라미터로
+ * 곡면 동체·익형 날개·꼬리를 절차적으로 만듭니다 (docs/07 §7.8 디자인).
+ *
+ * 아트 자리표시라 수치 표(CSV)가 아니라 코드에 둡니다 — P5 는 밸런스 수치가 대상입니다.
+ * 충돌은 폰의 Hull 이 맡고, 이 메시는 보이기만 합니다.
+ */
+namespace FPGAircraftBody
+{
+	enum ETail : uint8 { TailSingle, TailTwin, TailVee, TailNone };
+
+	/** 단위 = 디자인 m (캔버스 렌더와 같은 값). 화면 크기는 Scale 로 정합니다. */
+	struct FShape
+	{
+		float L, R;                       // 동체 길이 · 반지름
+		float Rle, Rte, Tle, Tte, Span;   // 주익: 뿌리/끝 앞전·뒷전 x, 반폭
+		uint8 Tails; int32 Eng; bool bCanard; bool bStab;
+		const TCHAR* Base; const TCHAR* Wing; const TCHAR* Acc;
+	};
+
+	/** 디자인 m → 게임 cm. 길이 14~17 m 디자인이 10~12 m 로 보입니다 (기존 블록아웃과 같은 크기). */
+	constexpr float Scale = 70.f;
+
+	/** 재질 슬롯 순서 */
+	enum ESection : int32 { SecBody, SecWing, SecAccent, SecCanopy, SecMetal, SecCount };
+
+	/** 모르는 ID 면 FALCON. */
+	FPG_API const FShape& ShapeFor(FName AircraftId);
+
+	/** 기체별 메시 (처음 요청 때 만들고 캐시). */
+	FPG_API UStaticMesh* GetMesh(FName AircraftId);
+
+	/** 엔진 노즐 중심 (cm, 기체 로컬). 분사광 위치. */
+	FPG_API void GetNozzles(FName AircraftId, TArray<FVector>& Out, float& OutRadiusCm);
+
+	/** 좌우 날개 끝 (cm, 기체 로컬) — 항법등. */
+	FPG_API void GetWingTips(FName AircraftId, FVector& OutLeft, FVector& OutRight);
+}

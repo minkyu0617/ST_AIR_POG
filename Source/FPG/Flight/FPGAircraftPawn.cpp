@@ -27,6 +27,8 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Items/FPGItemModel.h"
 #include "Items/FPGItemVisuals.h"
+#include "Core/Visual/FPGMaterials.h"
+#include "Flight/FPGAircraftBody.h"
 #include "UI/FPGHUD.h"
 
 AFPGAircraftPawn::AFPGAircraftPawn()
@@ -735,129 +737,68 @@ void AFPGAircraftPawn::FPGStartMatch(int32 Bots)
 	}
 }
 
-namespace
-{
-	/** 기체 블록아웃 외형 파라미터 — 디자인 캔버스 렌더 생성기(aircraft_gen.py)와 같은 값. 아트 자리표시라 수치 표가 아닌 코드에 둡니다. */
-	struct FBodyShape
-	{
-		float L, R; float Rle, Rte, Tle, Tte, Span; int32 Tails; int32 Eng; bool bCanard; bool bStab;
-		const TCHAR* Base; const TCHAR* Wing; const TCHAR* Acc;
-	};
-	enum { TailSingle, TailTwin, TailVee, TailNone };
-
-	const FBodyShape* ShapeFor(FName Id)
-	{
-		static const TMap<FName, FBodyShape> Shapes = {
-			{ TEXT("AIRCRAFT_FALCON"),  { 15, 0.75f, 1.6f, -3.4f, -2.2f, -3.9f, 5.0f, TailSingle, 1, false, true,  TEXT("E9EEF3"), TEXT("C9D3DC"), TEXT("2F96DA") } },
-			{ TEXT("AIRCRAFT_DART"),    { 17, 0.62f, 0.2f, -4.6f, -3.6f, -4.9f, 3.6f, TailSingle, 1, true,  false, TEXT("F2F4F6"), TEXT("D9DEE3"), TEXT("E24A3B") } },
-			{ TEXT("AIRCRAFT_BASTION"), { 16, 1.05f, 1.4f, -3.0f,  0.2f, -2.6f, 6.2f, TailTwin,   2, false, true,  TEXT("7C8A6E"), TEXT("6A775D"), TEXT("D9A441") } },
-			{ TEXT("AIRCRAFT_WHISPER"), { 14, 0.70f,-0.6f, -3.6f,  1.0f, -1.6f, 5.2f, TailSingle, 1, true,  false, TEXT("3B2E5A"), TEXT("4A3A70"), TEXT("B57BFF") } },
-			{ TEXT("AIRCRAFT_HAULER"),  { 16, 1.15f, 1.8f, -1.8f,  1.4f, -1.0f, 7.2f, TailSingle, 2, false, true,  TEXT("E8A33A"), TEXT("D18E2A"), TEXT("2B323A") } },
-			{ TEXT("AIRCRAFT_COMET"),   { 14, 0.80f, 3.0f, -4.8f, -4.4f, -4.8f, 4.6f, TailSingle, 1, false, false, TEXT("E9F7FB"), TEXT("BFE8F2"), TEXT("2EC4D6") } },
-			{ TEXT("AIRCRAFT_VEX"),     { 15, 0.80f, 1.2f, -3.8f, -3.0f, -4.4f, 5.0f, TailTwin,   2, false, true,  TEXT("2A2D33"), TEXT("353940"), TEXT("E5303D") } },
-			{ TEXT("AIRCRAFT_ZENITH"),  { 16, 0.65f, 0.8f, -1.6f, -0.4f, -1.4f, 8.4f, TailVee,    1, false, false, TEXT("F7F8FA"), TEXT("E7EAEE"), TEXT("C99A3A") } },
-			{ TEXT("AIRCRAFT_PHANTOM"), { 15, 0.70f, 4.5f, -4.8f, -3.8f, -5.2f, 6.4f, TailNone,   2, false, false, TEXT("22262C"), TEXT("2B3038"), TEXT("F2A93B") } },
-			{ TEXT("AIRCRAFT_ARSENAL"), { 17, 1.00f, 1.6f, -3.6f, -1.8f, -3.8f, 6.0f, TailTwin,   2, false, true,  TEXT("4A535D"), TEXT("566069"), TEXT("F2A93B") } },
-			{ TEXT("AIRCRAFT_RAPTOR"),  { 16, 0.82f, 2.2f, -3.8f, -2.4f, -3.6f, 5.6f, TailVee,    2, false, true,  TEXT("1F3A5F"), TEXT("27486F"), TEXT("F2A93B") } },
-		};
-		return Shapes.Find(Id);
-	}
-}
-
 void AFPGAircraftPawn::BuildBody(FName ForAircraft)
 {
 	for (UStaticMeshComponent* C : BodyParts) { if (C) { C->DestroyComponent(); } }
 	BodyParts.Reset();
 	if (!Hull) { return; }
-	const FBodyShape* Sh = ShapeFor(ForAircraft);
-	if (!Sh) { Sh = ShapeFor(TEXT("AIRCRAFT_FALCON")); }
 
-	// 원뿔(1.2 m)만으로는 화면에서 거의 안 보였습니다 (2026-12-02 실전 촬영) — 기체별 제트 블록아웃.
-	// Hull 의 비균등 스케일을 물려받지 않도록 절대 스케일 피벗에 붙입니다. 충돌은 Hull 만.
+	// 절차적 곡면 기체 (FPGAircraftBody) — 디자인 캔버스 렌더와 같은 파라미터.
+	// Hull 의 비균등 스케일을 물려받지 않도록 절대 스케일로 붙입니다. 충돌은 Hull 만.
 	Hull->SetVisibility(false, /*bPropagateToChildren=*/false);
-	USceneComponent* Pivot = NewObject<USceneComponent>(this);
-	Pivot->SetupAttachment(Hull);
-	Pivot->SetUsingAbsoluteScale(true);
-	Pivot->RegisterComponent();
-	AddInstanceComponent(Pivot);
+	const FPGAircraftBody::FShape& Sh = FPGAircraftBody::ShapeFor(ForAircraft);
 
-	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
-	UStaticMesh* Cyl = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-	UStaticMesh* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
-	UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-	UMaterialInterface* Lit = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-	UMaterialInterface* Glow = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/EngineMaterials/EmissiveMeshMaterial.EmissiveMeshMaterial"));
-	constexpr float SC = 70.f;   // 1 m → 70 cm: 길이 10~12 m
-	auto Part = [&](UStaticMesh* Mesh, UMaterialInterface* Mat, const FVector& CenterM, const FVector& SizeM, const FRotator& Rot, const FLinearColor& Color)
+	auto Attach = [&](UStaticMeshComponent* C)
 	{
-		if (!Mesh || !Mat) { return; }
-		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
-		C->SetupAttachment(Pivot);
-		C->SetStaticMesh(Mesh);
+		C->SetupAttachment(Hull);
+		C->SetUsingAbsoluteScale(true);
 		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		C->SetRelativeLocationAndRotation(CenterM * SC, Rot);
-		C->SetRelativeScale3D(SizeM * SC / (Mesh->GetBounds().BoxExtent * 2.0));
-		UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(Mat, this);
-		Mid->SetVectorParameterValue(TEXT("Color"), Color);
-		C->SetMaterial(0, Mid);
 		C->RegisterComponent();
 		AddInstanceComponent(C);
 		BodyParts.Add(C);
 	};
-	const FLinearColor Base(FColor::FromHex(Sh->Base)), WingC(FColor::FromHex(Sh->Wing)), Acc(FColor::FromHex(Sh->Acc));
-	const FRotator AlongX(-90.f, 0.f, 0.f);   // 원통·원뿔의 +Z 를 기수(+X)로
-	const float L = Sh->L, R = Sh->R;
 
-	// 동체 · 기수 · 캐노피
-	Part(Cyl,  Lit, FVector(-L * 0.11f, 0, 0), FVector(2 * R, 2 * R, L * 0.78f), AlongX, Base);
-	Part(Cone, Lit, FVector(L * 0.39f, 0, 0),  FVector(2 * R, 2 * R, L * 0.22f), AlongX, Base);
-	Part(Sphere, Lit, FVector(L * 0.2f, 0, R * 0.75f), FVector(3.6f, 0.9f, 0.9f), FRotator::ZeroRotator, FLinearColor(0.1f, 0.35f, 0.55f));
+	UStaticMeshComponent* Body = NewObject<UStaticMeshComponent>(this);
+	Body->SetStaticMesh(FPGAircraftBody::GetMesh(ForAircraft));
+	using namespace FPGMaterials;
+	const FLinearColor Base(FColor::FromHex(Sh.Base)), WingC(FColor::FromHex(Sh.Wing)), Acc(FColor::FromHex(Sh.Acc));
+	Body->SetMaterial(FPGAircraftBody::SecBody, MakeSurface(this, Base, FPaint::Paint()));
+	Body->SetMaterial(FPGAircraftBody::SecWing, MakeSurface(this, WingC, FPaint::Paint()));
+	Body->SetMaterial(FPGAircraftBody::SecAccent, MakeSurface(this, Acc, FPaint::Paint()));
+	Body->SetMaterial(FPGAircraftBody::SecCanopy, MakeSurface(this, FLinearColor(0.02f, 0.05f, 0.09f), FPaint::Canopy()));
+	Body->SetMaterial(FPGAircraftBody::SecMetal, MakeSurface(this, FLinearColor(0.06f, 0.06f, 0.065f), FPaint::Metal()));
+	Attach(Body);
 
-	// 날개 — 중간 시위선을 따라 놓은 판 + 뿌리 보강 판(델타 느낌) + 날개 끝 도장
-	auto Wing = [&](float Rle, float Rte, float Tle, float Tte, float Span, float Z, const FLinearColor& Col, bool bTip)
+	UStaticMesh* Cyl = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	UStaticMesh* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
+	UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	auto Prop = [&](UStaticMesh* Mesh, UMaterialInstanceDynamic* Mat, const FVector& Center, const FVector& SizeCm, const FRotator& Rot)
 	{
-		for (const float Side : { -1.f, 1.f })
-		{
-			const float RootMid = (Rle + Rte) * 0.5f, TipMid = (Tle + Tte) * 0.5f;
-			const float Dx = TipMid - RootMid;
-			const float Len = FMath::Sqrt(Dx * Dx + Span * Span);
-			const float Chord = ((Rle - Rte) + (Tle - Tte)) * 0.5f;
-			const float Yaw = FMath::RadiansToDegrees(FMath::Atan2(-Dx, Span)) * Side;
-			Part(Cube, Lit, FVector((RootMid + TipMid) * 0.5f, Side * Span * 0.5f, Z), FVector(Chord, Len, 0.22f), FRotator(0, Yaw, 0), Col);
-			Part(Cube, Lit, FVector(RootMid, Side * Span * 0.2f, Z), FVector(Rle - Rte, Span * 0.4f, 0.24f), FRotator::ZeroRotator, Col);
-			if (bTip)
-			{
-				Part(Cube, Lit, FVector(TipMid, Side * Span * 0.92f, Z + 0.02f), FVector(FMath::Max(Tle - Tte, 0.6f) + 0.2f, Span * 0.16f, 0.24f), FRotator(0, Yaw, 0), Acc);
-			}
-		}
+		if (!Mesh || !Mat) { return; }
+		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
+		C->SetStaticMesh(Mesh);
+		C->SetMaterial(0, Mat);
+		C->SetCastShadow(false);
+		C->SetRelativeLocationAndRotation(Center - Rot.RotateVector(Mesh->GetBounds().Origin * (SizeCm / (Mesh->GetBounds().BoxExtent * 2.0))), Rot);
+		C->SetRelativeScale3D(SizeCm / (Mesh->GetBounds().BoxExtent * 2.0));
+		Attach(C);
 	};
-	Wing(Sh->Rle, Sh->Rte, Sh->Tle, Sh->Tte, Sh->Span, 0.f, WingC, true);
-	if (Sh->bStab) { Wing(-L / 2 + 2.6f, -L / 2 + 0.6f, -L / 2 + 1.0f, -L / 2 + 0.2f, 2.6f, 0.2f, WingC, false); }
-	if (Sh->bCanard) { Wing(L * 0.28f, L * 0.21f, L * 0.2f, L * 0.17f, 1.7f, 0.35f, WingC, false); }
+	const FRotator AlongX(-90.f, 0.f, 0.f);   // 원통·원뿔의 +Z 를 기수(+X)로 → 뒤로는 Pitch +90
 
-	// 꼬리
-	const FVector FinSize(2.0f, 0.18f, 2.6f);
-	const float FinX = -L / 2 + 1.4f;
-	switch (Sh->Tails)
+	// 엔진 — 노즐 안쪽 발광 원판 + 반투명 화염 원뿔
+	TArray<FVector> Nozzles; float NozzleR = 30.f;
+	FPGAircraftBody::GetNozzles(ForAircraft, Nozzles, NozzleR);
+	for (const FVector& N : Nozzles)
 	{
-	case TailSingle: Part(Cube, Lit, FVector(FinX, 0, R + 1.2f), FinSize, FRotator::ZeroRotator, Acc); break;
-	case TailTwin:
-		Part(Cube, Lit, FVector(FinX, -0.75f, R + 1.1f), FinSize, FRotator(0, 0, -14.f), Acc);
-		Part(Cube, Lit, FVector(FinX, 0.75f, R + 1.1f), FinSize, FRotator(0, 0, 14.f), Acc);
-		break;
-	case TailVee:
-		Part(Cube, Lit, FVector(FinX, -0.9f, R + 0.8f), FinSize, FRotator(0, 0, -38.f), Acc);
-		Part(Cube, Lit, FVector(FinX, 0.9f, R + 0.8f), FinSize, FRotator(0, 0, 38.f), Acc);
-		break;
-	default: break;   // 무미익 (스텔스)
+		Prop(Cyl, Make(this, EKind::Glow, FLinearColor(1.f, 0.55f, 0.2f) * 10.f), N + FVector(12, 0, 0), FVector(NozzleR * 1.7f, NozzleR * 1.7f, 10.f), AlongX);
+		Prop(Cone, Make(this, EKind::Glass, FLinearColor(1.f, 0.6f, 0.25f, 0.28f)), N - FVector(90, 0, 0), FVector(NozzleR * 1.6f, NozzleR * 1.6f, 180.f), FRotator(90.f, 0.f, 0.f));
 	}
 
-	// 엔진 분사광
-	for (int32 k = 0; k < Sh->Eng; ++k)
-	{
-		const float Y = Sh->Eng == 1 ? 0.f : (k == 0 ? -0.45f : 0.45f);
-		Part(Cyl, Glow, FVector(-L * 0.5f - 0.15f, Y, 0), FVector(R * 1.1f, R * 1.1f, 0.4f), AlongX, FLinearColor(1.f, 0.55f, 0.2f) * 8.f);
-	}
+	// 항법등 — 왼쪽 빨강 · 오른쪽 초록 (어느 쪽으로 기울었는지 멀리서도 읽힘)
+	FVector TipL, TipR;
+	FPGAircraftBody::GetWingTips(ForAircraft, TipL, TipR);
+	Prop(Sphere, Make(this, EKind::Glow, FLinearColor(1.f, 0.08f, 0.05f) * 30.f), TipL, FVector(22.f), FRotator::ZeroRotator);
+	Prop(Sphere, Make(this, EKind::Glow, FLinearColor(0.1f, 1.f, 0.25f) * 30.f), TipR, FVector(22.f), FRotator::ZeroRotator);
 }
 
 // ─────────────────────────────────────────────────────────────

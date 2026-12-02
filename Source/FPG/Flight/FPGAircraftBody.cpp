@@ -1,0 +1,219 @@
+#include "Flight/FPGAircraftBody.h"
+
+#include "Core/Visual/FPGMeshBuilder.h"
+#include "Engine/StaticMesh.h"
+
+namespace FPGAircraftBody
+{
+	const FShape& ShapeFor(FName Id)
+	{
+		static const TMap<FName, FShape> Shapes = {
+			{ TEXT("AIRCRAFT_FALCON"),  { 15, 0.75f, 1.6f, -3.4f, -2.2f, -3.9f, 5.0f, TailSingle, 1, false, true,  TEXT("E9EEF3"), TEXT("C9D3DC"), TEXT("2F96DA") } },
+			{ TEXT("AIRCRAFT_DART"),    { 17, 0.62f, 0.2f, -4.6f, -3.6f, -4.9f, 3.6f, TailSingle, 1, true,  false, TEXT("F2F4F6"), TEXT("D9DEE3"), TEXT("E24A3B") } },
+			{ TEXT("AIRCRAFT_BASTION"), { 16, 1.05f, 1.4f, -3.0f,  0.2f, -2.6f, 6.2f, TailTwin,   2, false, true,  TEXT("7C8A6E"), TEXT("6A775D"), TEXT("D9A441") } },
+			{ TEXT("AIRCRAFT_WHISPER"), { 14, 0.70f,-0.6f, -3.6f,  1.0f, -1.6f, 5.2f, TailSingle, 1, true,  false, TEXT("3B2E5A"), TEXT("4A3A70"), TEXT("B57BFF") } },
+			{ TEXT("AIRCRAFT_HAULER"),  { 16, 1.15f, 1.8f, -1.8f,  1.4f, -1.0f, 7.2f, TailSingle, 2, false, true,  TEXT("E8A33A"), TEXT("D18E2A"), TEXT("2B323A") } },
+			{ TEXT("AIRCRAFT_COMET"),   { 14, 0.80f, 3.0f, -4.8f, -4.4f, -4.8f, 4.6f, TailSingle, 1, false, false, TEXT("E9F7FB"), TEXT("BFE8F2"), TEXT("2EC4D6") } },
+			{ TEXT("AIRCRAFT_VEX"),     { 15, 0.80f, 1.2f, -3.8f, -3.0f, -4.4f, 5.0f, TailTwin,   2, false, true,  TEXT("2A2D33"), TEXT("353940"), TEXT("E5303D") } },
+			{ TEXT("AIRCRAFT_ZENITH"),  { 16, 0.65f, 0.8f, -1.6f, -0.4f, -1.4f, 8.4f, TailVee,    1, false, false, TEXT("F7F8FA"), TEXT("E7EAEE"), TEXT("C99A3A") } },
+			{ TEXT("AIRCRAFT_PHANTOM"), { 15, 0.70f, 4.5f, -4.8f, -3.8f, -5.2f, 6.4f, TailNone,   2, false, false, TEXT("22262C"), TEXT("2B3038"), TEXT("F2A93B") } },
+			{ TEXT("AIRCRAFT_ARSENAL"), { 17, 1.00f, 1.6f, -3.6f, -1.8f, -3.8f, 6.0f, TailTwin,   2, false, true,  TEXT("4A535D"), TEXT("566069"), TEXT("F2A93B") } },
+			{ TEXT("AIRCRAFT_RAPTOR"),  { 16, 0.82f, 2.2f, -3.8f, -2.4f, -3.6f, 5.6f, TailVee,    2, false, true,  TEXT("1F3A5F"), TEXT("27486F"), TEXT("F2A93B") } },
+		};
+		if (const FShape* S = Shapes.Find(Id)) { return *S; }
+		return Shapes.FindChecked(TEXT("AIRCRAFT_FALCON"));
+	}
+}
+
+namespace FPGAircraftBody { namespace
+{
+
+	FVector3f V(float X, float Y, float Z) { return FVector3f(X, Y, Z) * Scale; }
+
+	/** 대칭 익형(NACA 00xx) 고리 — (앞전에서의 시위 비율, 두께 부호값). 뒷전 → 윗면 → 앞전 → 아랫면. */
+	const TArray<FVector2f>& AirfoilLoop()
+	{
+		static TArray<FVector2f> Loop = []
+		{
+			auto Yt = [](float x) { return 5.f * (0.2969f * FMath::Sqrt(x) - 0.126f * x - 0.3516f * x * x + 0.2843f * x * x * x - 0.1036f * x * x * x * x); };
+			constexpr int32 N = 9;
+			TArray<FVector2f> L;
+			for (int32 k = N; k >= 0; --k) { const float x = 0.5f * (1.f - FMath::Cos(PI * k / N)); L.Add({ x, Yt(x) }); }
+			for (int32 k = 1; k < N; ++k) { const float x = 0.5f * (1.f - FMath::Cos(PI * k / N)); L.Add({ x, -Yt(x) }); }
+			return L;
+		}();
+		return Loop;
+	}
+
+	/** 날개 한 장 단면 — 앞전 Le·뒷전 Te (x, 디자인 m), 폭 방향 S 위치. Origin + D*S + Nrm*두께. */
+	TArray<FVector3f> WingRing(float Le, float Te, float S, float Thick, const FVector3f& Origin, const FVector3f& D, const FVector3f& Nrm)
+	{
+		const float Chord = Le - Te;
+		TArray<FVector3f> R;
+		for (const FVector2f& A : AirfoilLoop())
+		{
+			const float X = Le - A.X * Chord;
+			const FVector3f P = Origin + FVector3f(X, 0, 0) + D * S + Nrm * (A.Y * Thick * FMath::Abs(Chord));
+			R.Add(P * Scale);
+		}
+		return R;
+	}
+
+	/**
+	 * 날개(주익·꼬리·카나드 공용). S0(뿌리, 동체에 묻힘) → S1(끝). AccentFrom < 1 이면 그 지점부터 끝까지 강조색.
+	 */
+	void AddWing(FFPGMeshBuilder& B, int32 Section, float RootLe, float RootTe, float TipLe, float TipTe, float S0, float S1,
+		float Thick, const FVector3f& Origin, const FVector3f& D, const FVector3f& Nrm, float AccentFrom = 1.f)
+	{
+		auto At = [&](float t)
+		{
+			const float S = FMath::Lerp(S0, S1, t);
+			// 반폭 기준 보간 — 뿌리가 동체 안(S0>0)에 있어도 평면형이 캔버스와 같게
+			const float u = S1 > 0.f ? S / S1 : t;
+			return WingRing(FMath::Lerp(RootLe, TipLe, u), FMath::Lerp(RootTe, TipTe, u), S, Thick, Origin, D, Nrm);
+		};
+		if (AccentFrom < 1.f)
+		{
+			B.AddLoft(Section, { At(0.f), At(AccentFrom) }, false, false);
+			B.AddLoft(SecAccent, { At(AccentFrom), At(1.f) }, false, true);
+		}
+		else
+		{
+			B.AddLoft(Section, { At(0.f), At(1.f) }, false, true);
+		}
+	}
+
+	/** 좌우 대칭 수평 날개 */
+	void AddWingPair(FFPGMeshBuilder& B, int32 Section, float RootLe, float RootTe, float TipLe, float TipTe, float S0, float S1,
+		float Thick, float Z, float AccentFrom = 1.f)
+	{
+		for (const float Side : { -1.f, 1.f })
+		{
+			AddWing(B, Section, RootLe, RootTe, TipLe, TipTe, S0, S1, Thick, FVector3f(0, 0, Z), FVector3f(0, Side, 0), FVector3f(0, 0, 1), AccentFrom);
+		}
+	}
+
+	/** 동체 반지름 비율 — t: 기수 0 → 꼬리 1. 뾰족한 기수(오자이브) · 원통 · 노즐로 좁아짐. */
+	float FuselageRadius(float t)
+	{
+		if (t < 0.3f) { const float u = 1.f - t / 0.3f; return FMath::Max(0.03f, FMath::Sqrt(1.f - u * u)); }
+		if (t < 0.72f) { return 1.f; }
+		return FMath::Lerp(1.f, 0.72f, (t - 0.72f) / 0.28f);
+	}
+
+	UStaticMesh* BuildMesh(FName Id)
+	{
+		const FShape& Sh = ShapeFor(Id);
+		const float L = Sh.L, R = Sh.R;
+		FFPGMeshBuilder B(SecCount);
+
+		// ── 동체: 단면은 아래가 약간 납작한 타원 ──
+		{
+			constexpr int32 Seg = 20;
+			const float Ts[] = { 0.f, 0.015f, 0.04f, 0.08f, 0.13f, 0.19f, 0.25f, 0.3f, 0.4f, 0.5f, 0.6f, 0.72f, 0.8f, 0.9f, 1.f };
+			TArray<TArray<FVector3f>> Rings;
+			for (const float t : Ts)
+			{
+				const float X = L * 0.5f - t * L;
+				const float r = R * FuselageRadius(t);
+				TArray<FVector3f> Ring;
+				for (int32 j = 0; j < Seg; ++j)
+				{
+					const float A = 2.f * PI * j / Seg;
+					const float S = FMath::Sin(A);
+					Ring.Add(V(X, r * FMath::Cos(A), r * S * (S < 0.f ? 0.82f : 1.f)));
+				}
+				Rings.Add(Ring);
+			}
+			B.AddLoft(SecBody, Rings, true, false);
+			// 꼬리 끝은 어두운 노즐 금속
+			B.AddLoft(SecMetal, { Rings.Last(), [&] { TArray<FVector3f> In; for (const FVector3f& P : Rings.Last()) { const FVector3f C(P.X, P.Y * 0.8f, P.Z * 0.8f); In.Add(C - FVector3f(0.25f * Scale, 0, 0)); } return In; }() }, false, true);
+		}
+
+		// ── 캐노피: 기수 뒤쪽 위에 얹힌 물방울형 ──
+		{
+			constexpr int32 Seg = 16, St = 10;
+			const float X0 = L * 0.36f, X1 = L * 0.06f;
+			TArray<TArray<FVector3f>> Rings;
+			for (int32 i = 0; i <= St; ++i)
+			{
+				const float u = (float)i / St;
+				// 앞은 짧고 뾰족하게, 뒤는 길게 흘러내리게
+				const float s = FMath::Max(0.03f, FMath::Pow(FMath::Sin(PI * FMath::Pow(u, 0.75f)), 0.8f));
+				const float X = FMath::Lerp(X0, X1, u);
+				TArray<FVector3f> Ring;
+				for (int32 j = 0; j < Seg; ++j)
+				{
+					const float A = 2.f * PI * j / Seg;
+					Ring.Add(V(X, R * 0.52f * s * FMath::Cos(A), R * 0.5f + R * 0.62f * s * FMath::Sin(A)));
+				}
+				Rings.Add(Ring);
+			}
+			B.AddLoft(SecCanopy, Rings, false, false);
+		}
+
+		// ── 주익 (끝 14% 강조색) · 수평 안정판 · 카나드 ──
+		AddWingPair(B, SecWing, Sh.Rle, Sh.Rte, Sh.Tle, Sh.Tte, R * 0.4f, Sh.Span, 0.07f, -R * 0.05f, 0.86f);
+		if (Sh.bStab)
+		{
+			AddWingPair(B, SecWing, -L / 2 + 2.6f, -L / 2 + 0.6f, -L / 2 + 1.0f, -L / 2 + 0.2f, R * 0.35f, 2.6f, 0.08f, 0.15f);
+		}
+		if (Sh.bCanard)
+		{
+			AddWingPair(B, SecWing, L * 0.28f, L * 0.21f, L * 0.2f, L * 0.17f, R * 0.5f, 1.7f, 0.08f, 0.3f);
+		}
+
+		// ── 수직 꼬리 ──
+		auto Fin = [&](float Y0, float TiltDeg)
+		{
+			const float T = FMath::DegreesToRadians(TiltDeg);
+			const FVector3f D(0, FMath::Sin(T), FMath::Cos(T)), N(0, FMath::Cos(T), -FMath::Sin(T));
+			AddWing(B, SecAccent, -L / 2 + 3.4f, -L / 2 + 0.5f, -L / 2 + 1.7f, -L / 2 + 0.35f, 0.f, 2.6f, 0.09f,
+				FVector3f(0, Y0, R * 0.35f), D, N);
+		};
+		switch (Sh.Tails)
+		{
+		case TailSingle: Fin(0.f, 0.f); break;
+		case TailTwin:   Fin(-0.7f, -14.f); Fin(0.7f, 14.f); break;
+		case TailVee:    Fin(-0.4f, -38.f); Fin(0.4f, 38.f); break;
+		default: break;   // 무미익 (스텔스)
+		}
+
+		return B.Build(FString::Printf(TEXT("FPGBody_%s"), *Id.ToString()));
+	}
+} }
+
+namespace FPGAircraftBody
+{
+	UStaticMesh* GetMesh(FName AircraftId)
+	{
+		static TMap<FName, UStaticMesh*> Cache;   // 메시는 Build 에서 루트에 묶입니다
+		if (UStaticMesh** Found = Cache.Find(AircraftId)) { return *Found; }
+		UStaticMesh* Mesh = BuildMesh(AircraftId);
+		Cache.Add(AircraftId, Mesh);
+		return Mesh;
+	}
+
+	void GetNozzles(FName AircraftId, TArray<FVector>& Out, float& OutRadiusCm)
+	{
+		const FShape& Sh = ShapeFor(AircraftId);
+		Out.Reset();
+		const float X = (-Sh.L * 0.5f - 0.3f) * Scale;
+		const float Rn = Sh.R * 0.72f * 0.8f;
+		if (Sh.Eng <= 1) { Out.Add(FVector(X, 0, 0)); OutRadiusCm = Rn * Scale; }
+		else
+		{
+			Out.Add(FVector(X, -Rn * 0.5f * Scale, 0));
+			Out.Add(FVector(X, Rn * 0.5f * Scale, 0));
+			OutRadiusCm = Rn * 0.5f * Scale;
+		}
+	}
+
+	void GetWingTips(FName AircraftId, FVector& OutLeft, FVector& OutRight)
+	{
+		const FShape& Sh = ShapeFor(AircraftId);
+		const float X = (Sh.Tle + Sh.Tte) * 0.5f * Scale;
+		OutLeft = FVector(X, -(Sh.Span + 0.05f) * Scale, -Sh.R * 0.05f * Scale);
+		OutRight = FVector(X, (Sh.Span + 0.05f) * Scale, -Sh.R * 0.05f * Scale);
+	}
+}

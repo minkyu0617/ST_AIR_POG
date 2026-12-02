@@ -34,6 +34,15 @@ public:
 	AFPGMapBlockout();
 
 	virtual void OnConstruction(const FTransform& Transform) override;
+	virtual void BeginPlay() override;
+
+	/** 맵별 분위기(태양·안개·하늘빛)를 월드에 적용합니다. 디자인 캔버스의 맵별 색 스크립트 (docs/05 §5.6). */
+	void ApplyMood();
+
+private:
+	void ApplyLocalMood();
+
+public:
 
 	/** 현재 MapId 로 전부 다시 세웁니다. 성공 시 true. */
 	bool Build();
@@ -94,6 +103,10 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category = "FPG|Map")
 	TObjectPtr<class UPostProcessComponent> PostProcess;
 
+	/** 지평선을 하늘과 섞는 높이 안개 — 맵별 색·농도 (ApplyMood). */
+	UPROPERTY(VisibleAnywhere, Category = "FPG|Map")
+	TObjectPtr<class UExponentialHeightFogComponent> Fog;
+
 private:
 	// 형태별 생성
 	void BuildGround();
@@ -119,6 +132,12 @@ private:
 
 	UInstancedStaticMeshComponent* GetBatch(UStaticMesh* Mesh, const FLinearColor& Color, bool bSolid);
 	UMaterialInstanceDynamic* GetMaterial(const FLinearColor& Color);
+
+	/** 지금 세우는 것의 재질 종류 (FPGMaterials::EKind). Build 함수들이 TGuardValue 로 바꿉니다. */
+	uint8 CurrentKind = 0;
+	/** 야간 맵이면 창문 불빛을 세게 (ApplyMood 와 같은 표). */
+	float WindowStrength = 1.5f;
+	float WindowLitRatio = 0.25f;
 	void ClearGenerated();
 
 	FVector2D PxToWorld(const FVector2D& Px) const { return Data.Frame.ToWorld(Px); }
