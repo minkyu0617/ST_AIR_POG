@@ -162,6 +162,20 @@ void FFPGMeshBuilder::AddExtrudedPolygon(int32 Section, const TArray<FVector3f>&
 	}
 }
 
+void FFPGMeshBuilder::AddMesh(int32 Section, const TArray<FVector3f>& P, const TArray<FVector3f>& N, const TArray<FVector2f>& UV, const TArray<int32>& Tris)
+{
+	if (!Sections.IsValidIndex(Section) || P.Num() != N.Num() || P.Num() != UV.Num()) { return; }
+	const int32 Base = Sections[Section].P.Num();
+	for (int32 v = 0; v < P.Num(); ++v) { AddVertex(Section, P[v], N[v], UV[v]); }
+	for (int32 t = 0; t + 2 < Tris.Num(); t += 3)
+	{
+		int32 A = Tris[t], B = Tris[t + 1], C = Tris[t + 2];
+		const FVector3f Avg = N[A] + N[B] + N[C];
+		if (FVector3f::DotProduct(FaceNormal(P[A], P[B], P[C]), Avg) < 0.f) { Swap(B, C); }
+		Sections[Section].I.Append({ Base + A, Base + B, Base + C });
+	}
+}
+
 UStaticMesh* FFPGMeshBuilder::Build(const FString& Name) const
 {
 	FMeshDescription Desc;

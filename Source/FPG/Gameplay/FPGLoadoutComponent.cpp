@@ -1,4 +1,5 @@
 #include "Gameplay/FPGLoadoutComponent.h"
+#include "Core/FPGActorIterator.h"
 
 #include "Gameplay/FPGCombatActors.h"
 #include "Gameplay/FPGMatchStats.h"
@@ -131,7 +132,7 @@ TArray<AFPGAircraftPawn*> UFPGLoadoutComponent::GetEnemies() const
 {
 	TArray<AFPGAircraftPawn*> Out;
 	if (!GetWorld()) { return Out; }
-	for (TActorIterator<AFPGAircraftPawn> It(GetWorld()); It; ++It)
+	for (TFPGActorIterator<AFPGAircraftPawn> It(GetWorld()); It; ++It)
 	{
 		if (*It != GetOwner() && It->GetHealth() && !It->GetHealth()->IsDead() && !It->IsHidden()) { Out.Add(*It); }
 	}
@@ -571,11 +572,11 @@ void UFPGLoadoutComponent::UseFlare(const FFPGItemRow& Row)
 
 	// 나를 쫓던 유도 무기 해제 — 미사일은 직진, 드론은 흩어짐 (D-18① 잠정)
 	int32 Broken = 0;
-	for (TActorIterator<AFPGProjectile> It(GetWorld()); It; ++It)
+	for (TFPGActorIterator<AFPGProjectile> It(GetWorld()); It; ++It)
 	{
 		if (It->GetTarget() == Me) { It->LoseTarget(); ++Broken; }
 	}
-	for (TActorIterator<AFPGDroneSwarm> It(GetWorld()); It; ++It)
+	for (TFPGActorIterator<AFPGDroneSwarm> It(GetWorld()); It; ++It)
 	{
 		if (It->GetTarget() == Me) { It->Disperse(); ++Broken; }
 	}

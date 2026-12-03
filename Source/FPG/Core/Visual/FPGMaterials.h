@@ -22,7 +22,8 @@ namespace FPGMaterials
 		Water,      // 하늘을 비추는 물 + 잔물결
 		Ground,     // 얼룩 + 도로 격자
 		Building,   // 층·창문 무늬 + 야간 창문 불빛
-		Aircraft,   // 기체 도장 — 클리어코트 + 패널 이음매 (Surface 와 같은 파라미터, 없으면 Surface)
+		Aircraft,   // 기체 도장 — 반광 금속 + 패널 이음매 (Surface 와 같은 파라미터, 없으면 Surface)
+		Terrain,    // 산 — 경사면은 바위, 완만한 곳은 Color(식생), SnowLine(cm) 위는 눈
 	};
 
 	/** 도장 설정 (Surface 전용). 수치는 아트 값이라 CSV 가 아니라 코드에 둡니다 (P5 는 밸런스 수치 대상). */

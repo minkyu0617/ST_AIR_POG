@@ -28,6 +28,11 @@ struct FPG_API FFPGMeshBuilder
 	/** 평평한 다각형을 두께만큼 밀어 올린 기둥 (옆면 + 윗면 + 아랫면). Normal = 윗면 방향. */
 	void AddExtrudedPolygon(int32 Section, const TArray<FVector3f>& Loop, const FVector3f& Normal, float Depth);
 
+	/**
+	 * 임의 삼각형 묶음 (지형 격자 등). 각 삼각형의 감는 방향은 꼭짓점 법선 평균 쪽이 앞면이 되도록 자동으로 맞춥니다.
+	 */
+	void AddMesh(int32 Section, const TArray<FVector3f>& P, const TArray<FVector3f>& N, const TArray<FVector2f>& UV, const TArray<int32>& Tris);
+
 	int32 NumTriangles() const;
 
 	/** 메시로 굽습니다. 결과는 루트에 묶여 GC 되지 않습니다 (호출자가 이름별로 캐시하십시오). */

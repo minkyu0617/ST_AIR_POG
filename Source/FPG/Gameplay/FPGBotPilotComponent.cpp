@@ -1,4 +1,5 @@
 #include "Gameplay/FPGBotPilotComponent.h"
+#include "Core/FPGActorIterator.h"
 
 #include "Gameplay/FPGItemRules.h"
 #include "Gameplay/FPGLoadoutComponent.h"
@@ -150,7 +151,7 @@ void UFPGBotPilotComponent::Replan()
 	{
 		FVector Center = FVector::ZeroVector;
 		double R = 3000.0 * M;
-		for (TActorIterator<AFPGMapBlockout> It(World); It; ++It)
+		for (TFPGActorIterator<AFPGMapBlockout> It(World); It; ++It)
 		{
 			if (!It->GetBoundary(Center, R)) { Center = It->GetMapCenter(); R = FMath::Min(It->GetMapHalfExtent().X, It->GetMapHalfExtent().Y); }
 			break;

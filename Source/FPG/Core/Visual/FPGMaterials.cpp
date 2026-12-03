@@ -16,6 +16,7 @@ namespace
 		case FPGMaterials::EKind::Ground:   return TEXT("/Game/FPG/Materials/M_FPG_Ground.M_FPG_Ground");
 		case FPGMaterials::EKind::Building: return TEXT("/Game/FPG/Materials/M_FPG_Building.M_FPG_Building");
 		case FPGMaterials::EKind::Aircraft: return TEXT("/Game/FPG/Materials/M_FPG_Aircraft.M_FPG_Aircraft");
+		case FPGMaterials::EKind::Terrain:  return TEXT("/Game/FPG/Materials/M_FPG_Terrain.M_FPG_Terrain");
 		}
 		return nullptr;
 	}

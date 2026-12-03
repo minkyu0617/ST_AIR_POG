@@ -1,4 +1,5 @@
 #include "Flight/FPGAircraftPawn.h"
+#include "Core/FPGActorIterator.h"
 
 #include "Camera/CameraComponent.h"
 #include "Combat/FPGHealthComponent.h"
@@ -229,7 +230,7 @@ void AFPGAircraftPawn::StartItemTestSequence()
 
 	// 맵 블록아웃의 가장 높은 곳(산·초고층) 위 300 m 에 띄웁니다. 건물·산은 충돌이 꺼져 있어
 	// 라인 트레이스로는 못 찾습니다 — 2차 화면 테스트에서 진열장이 서울 산 속에 묻혔습니다.
-	for (TActorIterator<AFPGMapBlockout> It(World); It; ++It)
+	for (TFPGActorIterator<AFPGMapBlockout> It(World); It; ++It)
 	{
 		const FBox MapBox = It->GetComponentsBoundingBox(/*bNonColliding=*/true);
 		if (MapBox.IsValid) { Base.Z = FMath::Max(Base.Z, MapBox.Max.Z + 30000.0); }
@@ -240,7 +241,7 @@ void AFPGAircraftPawn::StartItemTestSequence()
 	// 1차 화면 테스트에서 태양을 등지고 찍혀 모델이 검은 실루엣으로 나왔습니다.
 	FVector Diag(0.42, 0.84, 0.30);
 	FRotator GalleryRot = FRotator::ZeroRotator;
-	for (TActorIterator<ADirectionalLight> It(World); It; ++It)
+	for (TFPGActorIterator<ADirectionalLight> It(World); It; ++It)
 	{
 		const FVector ToSun = -It->GetActorForwardVector();
 		if (!ToSun.GetSafeNormal2D().IsNearlyZero())
@@ -333,7 +334,7 @@ void AFPGAircraftPawn::FPGLoadMap(const FString& InMapId)
 
 	// 기존 블록아웃을 재사용하고, 없으면 원점에 새로 만듭니다.
 	AFPGMapBlockout* Blockout = nullptr;
-	for (TActorIterator<AFPGMapBlockout> It(World); It; ++It) { Blockout = *It; break; }
+	for (TFPGActorIterator<AFPGMapBlockout> It(World); It; ++It) { Blockout = *It; break; }
 	if (!Blockout)
 	{
 		Blockout = World->SpawnActor<AFPGMapBlockout>(FVector::ZeroVector, FRotator::ZeroRotator);
@@ -349,7 +350,7 @@ void AFPGAircraftPawn::FPGLoadMap(const FString& InMapId)
 	LoadedMapId = InMapId;
 
 	// 시험용 도심 배경은 새 맵과 겹치므로 숨깁니다.
-	for (TActorIterator<AFPGCityBlockGenerator> It(World); It; ++It)
+	for (TFPGActorIterator<AFPGCityBlockGenerator> It(World); It; ++It)
 	{
 		It->SetActorHiddenInGame(true);
 		It->SetActorEnableCollision(false);
@@ -385,7 +386,7 @@ void AFPGAircraftPawn::StartAutoShotSequence()
 	if (!World) { return; }
 
 	AFPGMapBlockout* Blockout = nullptr;
-	for (TActorIterator<AFPGMapBlockout> It(World); It; ++It) { Blockout = *It; break; }
+	for (TFPGActorIterator<AFPGMapBlockout> It(World); It; ++It) { Blockout = *It; break; }
 	TWeakObjectPtr<AFPGMapBlockout> WeakBlockout = Blockout;
 
 	auto SetCamera = [this, WeakBlockout](bool bTopDown)
@@ -442,7 +443,42 @@ void AFPGAircraftPawn::StartAutoShotSequence()
 	At(8.f,  [this]()            { TakeShot(TEXT("2_oblique"), false); });
 	At(9.f,  [SetCamera]()       { SetCamera(true); });
 	At(11.f, [this]()            { TakeShot(TEXT("3_top"), false); });
-	At(13.f, []()                { FPlatformMisc::RequestExit(false, TEXT("FPGAutoShot")); });
+	// 구름 위 플랫폼 근접 (2026-12-03) — 첫 POI 를 비스듬히 위에서
+	At(12.f, [this, WeakBlockout]()
+	{
+		APlayerController* PC = Cast<APlayerController>(GetController());
+		AFPGMapBlockout* B = WeakBlockout.Get();
+		if (!PC || !B) { return; }
+		TArray<AFPGMapBlockout::FPoiInfo> Pois;
+		B->GetPois(Pois);
+		if (Pois.Num() == 0) { return; }
+		const FVector Target = Pois[0].Center - FVector(0, 0, Pois[0].Radius * 0.35);
+		const FVector Loc = Target + FVector(-Pois[0].Radius * 2.4, -Pois[0].Radius * 1.5, Pois[0].Radius * 0.55);
+		if (ACameraActor* Cam = GetWorld()->SpawnActor<ACameraActor>(Loc, (Target - Loc).Rotation()))
+		{
+			Cam->GetCameraComponent()->SetFieldOfView(70.f);
+			PC->SetViewTarget(Cam);
+		}
+	});
+	At(14.f, [this]()            { TakeShot(TEXT("4_poi"), false); });
+	// 도시 근접 (2026-12-03) — 건물 질감을 볼 수 있게 낮게 (가장 높은 건물 높이쯤)
+	At(15.f, [this, WeakBlockout]()
+	{
+		APlayerController* PC = Cast<APlayerController>(GetController());
+		AFPGMapBlockout* B = WeakBlockout.Get();
+		if (!PC || !B) { return; }
+		const FVector Center = B->GetMapCenter();
+		const FVector Dir = (Center - SpawnLocation).GetSafeNormal2D();
+		const FVector Target = Center + FVector(0, 0, 120.0 * 100.0);
+		const FVector Loc = Center - Dir * 1800.0 * 100.0 + FVector(0, 0, 320.0 * 100.0);
+		if (ACameraActor* Cam = GetWorld()->SpawnActor<ACameraActor>(Loc, (Target - Loc).Rotation()))
+		{
+			Cam->GetCameraComponent()->SetFieldOfView(70.f);
+			PC->SetViewTarget(Cam);
+		}
+	});
+	At(17.f, [this]()            { TakeShot(TEXT("5_city"), false); });
+	At(19.f, []()                { FPlatformMisc::RequestExit(false, TEXT("FPGAutoShot")); });
 }
 
 void AFPGAircraftPawn::Tick(float DeltaSeconds)
@@ -726,7 +762,7 @@ void AFPGAircraftPawn::FPGStartMatch(int32 Bots)
 	UWorld* World = GetWorld();
 	if (!World || !HasAuthority() || AFPGMatchDirector::Get(World)) { return; }
 	bool bHasMap = false;
-	for (TActorIterator<AFPGMapBlockout> It(World); It; ++It) { bHasMap = true; break; }
+	for (TFPGActorIterator<AFPGMapBlockout> It(World); It; ++It) { bHasMap = true; break; }
 	if (!bHasMap) { FPGLoadMap(TEXT("MAP_SHANGHAI")); }
 
 	FActorSpawnParameters P;

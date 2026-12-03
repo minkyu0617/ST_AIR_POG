@@ -1090,7 +1090,8 @@ void UFPGHudWidget::UpdateItemHud()
 	// ── 슬롯 — 로드아웃 그대로 ──
 	if (!bDemoSlots)
 	{
-		AFPGItemPhotoBooth* Booth = AFPGItemPhotoBooth::Get(World);
+		AFPGItemPhotoBooth* Booth = CachedBooth.Get();
+		if (!Booth) { Booth = AFPGItemPhotoBooth::Get(World); CachedBooth = Booth; }
 		TArray<FFPGHudSlotView> Views;
 		for (int32 i = 0; i < UFPGLoadoutComponent::NumSlots; ++i)
 		{
@@ -1127,8 +1128,16 @@ void UFPGHudWidget::UpdateItemHud()
 	else { SetLockOn(false); }
 
 	// ── 코인 · 경기 ──
-	AFPGMatchDirector* Director = AFPGMatchDirector::Get(World);
-	AFPGPickupField* Field = AFPGPickupField::Get(World);
+	// 액터 검색은 0.5 초마다만 (2026-12-03) — 매 프레임 TActorIterator 를 만들다가 그 생성자 안에서
+	// 간헐 접근 위반 크래시가 났습니다 (FActorIteratorState, 상하이·케냐 자동 촬영). 찾은 것은 약한 포인터로 기억합니다.
+	if (Now >= NextActorLookup || (!CachedDirector.IsValid() && !CachedField.IsValid() && NextActorLookup == 0.f))
+	{
+		NextActorLookup = Now + 0.5f;
+		if (!CachedDirector.IsValid()) { CachedDirector = AFPGMatchDirector::Get(World); }
+		if (!CachedField.IsValid()) { CachedField = AFPGPickupField::Get(World); }
+	}
+	AFPGMatchDirector* Director = CachedDirector.Get();
+	AFPGPickupField* Field = CachedField.Get();
 	const bool bItemMode = Director || Field;
 	CreditsPlate->SetVisibility(bItemMode ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	CreditsText->SetText(FText::AsNumber(L->GetCredits()));

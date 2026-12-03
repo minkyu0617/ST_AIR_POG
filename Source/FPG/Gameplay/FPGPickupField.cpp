@@ -1,4 +1,5 @@
 #include "Gameplay/FPGPickupField.h"
+#include "Core/FPGActorIterator.h"
 
 #include "Gameplay/FPGItemRules.h"
 #include "Gameplay/FPGCombatActors.h"
@@ -49,7 +50,7 @@ AFPGPickupField::AFPGPickupField()
 AFPGPickupField* AFPGPickupField::Get(UWorld* World)
 {
 	if (!World) { return nullptr; }
-	for (TActorIterator<AFPGPickupField> It(World); It; ++It) { return *It; }
+	for (TFPGActorIterator<AFPGPickupField> It(World); It; ++It) { return *It; }
 	return nullptr;
 }
 
@@ -285,7 +286,7 @@ void AFPGPickupField::Tick(float DeltaSeconds)
 		}
 	}
 
-	for (TActorIterator<AFPGAircraftPawn> It(GetWorld()); It; ++It)
+	for (TFPGActorIterator<AFPGAircraftPawn> It(GetWorld()); It; ++It)
 	{
 		AFPGAircraftPawn* P = *It;
 		if (!P->GetHealth() || P->GetHealth()->IsDead() || P->IsHidden()) { Docks.Remove(P); continue; }

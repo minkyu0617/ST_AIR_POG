@@ -1,4 +1,5 @@
 #include "World/FPGMapBlockout.h"
+#include "Core/FPGActorIterator.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/DirectionalLightComponent.h"
@@ -11,6 +12,8 @@
 #include "Components/PostProcessComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Components/StaticMeshComponent.h"
+#include "World/FPGWorldShapes.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -52,18 +55,30 @@ namespace
 	{
 		static const TMap<FName, FMood> Moods = {
 			// 강철 청 + 석양 주황 — 낮게 깔린 해가 빌딩 협곡을 옆에서 비춥니다
-			{ TEXT("MAP_NEW_YORK"), { -9.f, 250.f, FLinearColor(1.f, 0.6f, 0.36f), 7.f, FLinearColor(0.62f, 0.46f, 0.4f), 0.01f, 0.12f, 0.4f, 2.f, 0.32f, 0.15f, true, FLinearColor(0.03f, 0.08f, 0.14f) } },
+			{ TEXT("MAP_NEW_YORK"), { -9.f, 250.f, FLinearColor(1.f, 0.6f, 0.36f), 7.f, FLinearColor(0.62f, 0.46f, 0.4f), 0.01f, 0.12f, 0.4f, 0.9f, 0.32f, 0.15f, true, FLinearColor(0.03f, 0.08f, 0.14f) } },
 			// 회녹 안개 + 벽돌 적색 — 흐린 하늘, 짙은 안개 (지붕 위 지름길이 흐려 보이게)
-			{ TEXT("MAP_LONDON"),   { -38.f, 140.f, FLinearColor(0.85f, 0.9f, 0.9f), 4.f, FLinearColor(0.5f, 0.56f, 0.53f), 0.03f, 0.14f, 0.6f, 1.6f, 0.3f, 0.05f, true, FLinearColor(0.05f, 0.09f, 0.1f) } },
+			{ TEXT("MAP_LONDON"),   { -38.f, 140.f, FLinearColor(0.85f, 0.9f, 0.9f), 4.f, FLinearColor(0.5f, 0.56f, 0.53f), 0.03f, 0.14f, 0.6f, 0.4f, 0.3f, 0.05f, true, FLinearColor(0.05f, 0.09f, 0.1f) } },
 			// 야경 남보라 + 네온 마젠타 — 달빛 + 창문 불빛 + 발광 랜드마크
 			{ TEXT("MAP_SHANGHAI"), { -32.f, 200.f, FLinearColor(0.45f, 0.52f, 1.f), 0.8f, FLinearColor(0.05f, 0.03f, 0.11f), 0.007f, 0.1f, 1.2f, 3.f, 0.28f, 0.9f, true, FLinearColor(0.01f, 0.02f, 0.05f) } },
 			// 황금 사바나 + 석양 주홍 — 먼지 섞인 따뜻한 안개, 바다 없음
-			{ TEXT("MAP_KENYA"),    { -13.f, 280.f, FLinearColor(1.f, 0.68f, 0.4f), 9.f, FLinearColor(0.78f, 0.56f, 0.34f), 0.016f, 0.1f, 0.2f, 0.5f, 0.1f, 0.05f, false, FLinearColor(0.5f, 0.38f, 0.2f) } },
+			{ TEXT("MAP_KENYA"),    { -13.f, 280.f, FLinearColor(1.f, 0.68f, 0.4f), 9.f, FLinearColor(0.78f, 0.56f, 0.34f), 0.016f, 0.1f, 0.2f, 0.1f, 0.1f, 0.05f, false, FLinearColor(0.5f, 0.38f, 0.2f) } },
 			// 한강 청록 + 가을 단풍 — 맑은 가을 낮
-			{ TEXT("MAP_SEOUL"),    { -40.f, 160.f, FLinearColor(1.f, 0.95f, 0.88f), 10.f, FLinearColor(0.6f, 0.72f, 0.8f), 0.01f, 0.12f, 0.f, 1.2f, 0.2f, 0.05f, true, FLinearColor(0.03f, 0.1f, 0.12f) } },
+			{ TEXT("MAP_SEOUL"),    { -40.f, 160.f, FLinearColor(1.f, 0.95f, 0.88f), 10.f, FLinearColor(0.6f, 0.72f, 0.8f), 0.01f, 0.12f, 0.f, 0.12f, 0.2f, 0.05f, true, FLinearColor(0.03f, 0.1f, 0.12f) } },
 		};
 		if (const FMood* Found = Moods.Find(MapId)) { return *Found; }
 		return Moods.FindChecked(TEXT("MAP_SEOUL"));
+	}
+
+	/** 배치·재질 캐시 키 — HDR 발광색(1 초과)끼리 8비트로 뭉개져 같은 재질을 쓰지 않도록 실수값 그대로. */
+	FString ColorKey(const FLinearColor& C)
+	{
+		return FString::Printf(TEXT("%.3f,%.3f,%.3f,%.2f"), C.R, C.G, C.B, C.A);
+	}
+
+	/** 산의 눈 시작 고도 (m). 적도 고산(케냐산)만 만년설 — 나머지 맵은 눈 없음. */
+	double SnowLineMeters(FName MapId)
+	{
+		return MapId == TEXT("MAP_KENYA") ? 4300.0 : 1.0e6;
 	}
 
 	/**
@@ -196,7 +211,7 @@ void AFPGMapBlockout::ApplyMood()
 	const FMood& Mood = MoodFor(MapId);
 
 	// 태양(또는 달) — 레벨의 첫 방향광을 맵 분위기에 맞춥니다.
-	for (TActorIterator<ADirectionalLight> It(World); It; ++It)
+	for (TFPGActorIterator<ADirectionalLight> It(World); It; ++It)
 	{
 		if (UDirectionalLightComponent* L = Cast<UDirectionalLightComponent>(It->GetLightComponent()))
 		{
@@ -219,7 +234,7 @@ void AFPGMapBlockout::ApplyMood()
 	{
 		if (It->GetWorld() == World && *It != Fog) { It->SetVisibility(false); }
 	}
-	for (TActorIterator<ASkyLight> It(World); It; ++It)
+	for (TFPGActorIterator<ASkyLight> It(World); It; ++It)
 	{
 		if (USkyLightComponent* S = It->GetLightComponent()) { S->RecaptureSky(); }
 	}
@@ -237,6 +252,7 @@ int32 AFPGMapBlockout::GetInstanceCount() const
 
 void AFPGMapBlockout::ClearGenerated()
 {
+	MountainPeaks.Reset();
 	for (UActorComponent* Comp : Generated)
 	{
 		if (Comp) { Comp->DestroyComponent(); }
@@ -347,7 +363,7 @@ bool AFPGMapBlockout::Build()
 
 UMaterialInstanceDynamic* AFPGMapBlockout::GetMaterial(const FLinearColor& Color)
 {
-	const FString Key = FString::Printf(TEXT("%s_%d"), *Color.ToFColor(true).ToHex(), CurrentKind);
+	const FString Key = FString::Printf(TEXT("%s_%d"), *ColorKey(Color), CurrentKind);
 	if (TObjectPtr<UMaterialInstanceDynamic>* Existing = Materials.Find(Key))
 	{
 		if (*Existing) { return *Existing; }
@@ -383,6 +399,10 @@ UMaterialInstanceDynamic* AFPGMapBlockout::GetMaterial(const FLinearColor& Color
 		MID->SetScalarParameterValue(TEXT("WindowStrength"), WindowStrength);
 		MID->SetScalarParameterValue(TEXT("LitRatio"), WindowLitRatio);
 	}
+	if (Kind == EKind::Terrain)
+	{
+		MID->SetScalarParameterValue(TEXT("SnowLine"), SnowLineMeters(MapId) * M);
+	}
 	if (Kind == EKind::Ground && !MoodFor(MapId).bOcean)
 	{
 		// 바다 없는 맵(케냐 사바나)은 도로 격자를 없앱니다 — 격자가 바닥 타일처럼 보였습니다 (2026-12-03 촬영).
@@ -394,7 +414,7 @@ UMaterialInstanceDynamic* AFPGMapBlockout::GetMaterial(const FLinearColor& Color
 
 UInstancedStaticMeshComponent* AFPGMapBlockout::GetBatch(UStaticMesh* Mesh, const FLinearColor& Color, bool bSolid)
 {
-	const FString Key = FString::Printf(TEXT("%s_%s_%d_%d"), *Mesh->GetName(), *Color.ToFColor(true).ToHex(), bSolid ? 1 : 0, CurrentKind);
+	const FString Key = FString::Printf(TEXT("%s_%s_%d_%d"), *Mesh->GetName(), *ColorKey(Color), bSolid ? 1 : 0, CurrentKind);
 	if (TObjectPtr<UInstancedStaticMeshComponent>* Existing = Batches.Find(Key))
 	{
 		return *Existing;
@@ -625,7 +645,15 @@ void AFPGMapBlockout::BuildCluster(const FFPGMapLayoutRow& Row, FRandomStream& S
 		if (Px.X < 0.0 || Px.Y < 0.0 || Px.X > Data.CanvasPx.X || Px.Y > Data.CanvasPx.Y) { continue; }
 		if (IsBlockedForScatter(Px, MetersToPx(Foot * 0.5))) { continue; }
 
-		AddShape(Mesh, Color, PxToWorld(Px), 0.0, FVector(Foot * M, Foot * M, H * M), Stream.FRandRange(0.f, 90.f));
+		const double Yaw = Stream.FRandRange(0.f, 90.f);
+		if (Mesh == CubeMesh)
+		{
+			AddBuilding(Color, PxToWorld(Px), Foot * M, H * M, Yaw, Stream);
+		}
+		else
+		{
+			AddShape(Mesh, Color, PxToWorld(Px), 0.0, FVector(Foot * M, Foot * M, H * M), Yaw);
+		}
 		++Placed;
 	}
 
@@ -677,6 +705,30 @@ void AFPGMapBlockout::BuildLandmark(const FFPGMapLayoutRow& Row)
 		AddShape(CubeMesh, Color * 0.7f, P0, 0.0, FVector(12.0 * M, 12.0 * M, Base), NormalYaw);   // 지지대
 		AddLabel(Row.Label, FVector(P0, Base + W + 20.0 * M), FLinearColor::White);
 		return;
+	}
+
+	if (Row.Kind == KindMountain)
+	{
+		// 능선 있는 절차 지형 (2026-12-03, D-23) — 원뿔 대신. 충돌은 보이지 않는 원뿔이 맡습니다.
+		{
+			TGuardValue<uint8> KindGuard(CurrentKind, K(EKind::Terrain));
+			AddShape(FPGWorldShapes::GetMountain(GetTypeHash(Row.Label)), Color, P0, Base, FVector(W, W, H), 0.0);
+			MountainPeaks.Add(P0);
+		}
+		if (bObstacleCollision)
+		{
+			TGuardValue<uint8> KindGuard(CurrentKind, ColliderKind);
+			AddShape(ConeMesh, Color, P0, Base, FVector(W * 0.8, W * 0.8, H), 0.0);
+			if (UInstancedStaticMeshComponent* C = GetBatch(ConeMesh, Color, false)) { C->SetVisibility(false); C->SetCastShadow(false); }
+		}
+		AddLabel(Row.Label, FVector(P0, Base + H + 30.0 * M), FLinearColor::White);
+		return;
+	}
+
+	if (Row.Shape == TEXT("Cone"))
+	{
+		// 산 위에 얹던 원뿔 만년설은 건너뜁니다 — 지형 재질이 고도로 눈을 그립니다 (D-23).
+		for (const FVector2D& Peak : MountainPeaks) { if (FVector2D::Distance(Peak, P0) < 1.0 * M) { return; } }
 	}
 
 	UStaticMesh* Mesh = CubeMesh;
@@ -774,9 +826,138 @@ void AFPGMapBlockout::BuildPoi(const FFPGMapLayoutRow& Row)
 	const double Z = Row.Altitude * M;
 	const FLinearColor Color = ParseColor(Row.Color, FLinearColor::Green);
 
-	AddShape(CylinderMesh, FLinearColor(0.85f, 0.88f, 0.92f), P, Z - 20.0 * M, FVector(D, D, 20.0 * M));
-	AddRing(Color, FVector(P, Z + D * 0.3), D * 0.5, 10.0 * M, 0.0);
+	BuildSkyPlatform(FVector(P, Z), D, Color);
 	AddLabel(FString::Printf(TEXT("%s  %.0fm"), *Row.Label, Row.Altitude), FVector(P, Z + D * 0.6), Color);
+}
+
+void AFPGMapBlockout::AddBuilding(const FLinearColor& RowColor, const FVector2D& Center, double Foot, double H, double Yaw, FRandomStream& Stream)
+{
+	// 건물 하나를 기단 · 몸체 · 셋백 상층 · 옥상 설비로 조립합니다 (2026-12-03, D-23).
+	// 상자 하나였을 때는 "회색 기둥 숲"으로 보였습니다.
+	// 외장 3종: 원래 색(콘크리트) · 따뜻한 석재 · 유리 커튼월. 유리는 Color.A < 0.5 로 재질에 알립니다.
+	const float Pick = Stream.FRand();
+	FLinearColor C = RowColor;
+	if (H > 60.0 * M && Pick < 0.45f)
+	{
+		C = FLinearColor(0.2f, 0.26f, 0.32f, 0.f) * FLinearColor(RowColor.R + 0.5f, RowColor.G + 0.5f, RowColor.B + 0.5f, 0.f) * 0.8f;   // 유리
+		C.A = 0.f;
+	}
+	else if (Pick < 0.75f)
+	{
+		C = RowColor * FLinearColor(1.12f, 1.04f, 0.9f);   // 석재
+		C.A = 1.f;
+	}
+
+	const double FootY = Foot * Stream.FRandRange(0.7f, 1.f);
+	if (H > 90.0 * M)
+	{
+		// 고층: 기단 · 몸체 · 셋백 · 왕관 · (가장 높은 것만) 첨탑
+		const double Podium = FMath::Clamp(H * 0.08, 10.0 * M, 24.0 * M);
+		const double Crown = H * Stream.FRandRange(0.08f, 0.16f);
+		const double Shaft = H - Podium - Crown;
+		const FLinearColor Base(RowColor.R * 0.85f, RowColor.G * 0.85f, RowColor.B * 0.85f, 1.f);
+		AddShape(CubeMesh, Base, Center, 0.0, FVector(Foot * 1.35, FootY * 1.35, Podium), Yaw);
+		AddShape(CubeMesh, C, Center, Podium, FVector(Foot, FootY, Shaft), Yaw);
+		AddShape(CubeMesh, C, Center, Podium + Shaft, FVector(Foot * 0.72, FootY * 0.72, Crown), Yaw);
+		const FLinearColor Mech(0.22f, 0.23f, 0.25f, 1.f);
+		AddShape(CubeMesh, Mech, Center, H, FVector(Foot * 0.35, FootY * 0.35, 5.0 * M), Yaw);
+		if (H > 200.0 * M && Stream.FRand() < 0.6f)
+		{
+			AddShape(CylinderMesh, Mech, Center, H + 5.0 * M, FVector(2.5 * M, 2.5 * M, H * 0.12), 0.0);
+		}
+		return;
+	}
+
+	// 중저층: 몸체 + (가끔) 옆동 + 옥상 설비 1~2개
+	AddShape(CubeMesh, C, Center, 0.0, FVector(Foot, FootY, H), Yaw);
+	if (Stream.FRand() < 0.35f)
+	{
+		const FVector2D Off = FVector2D(FRotator(0.0, Yaw, 0.0).Vector()) * Foot * 0.55;
+		AddShape(CubeMesh, C, Center + Off, 0.0, FVector(Foot * 0.6, FootY * 0.8, H * Stream.FRandRange(0.45f, 0.75f)), Yaw);
+	}
+	const int32 Units = H < 25.0 * M ? 0 : Stream.RandRange(1, 2);   // 낮은 건물은 옥상 설비 생략 — 인스턴스 수 절약
+	for (int32 u = 0; u < Units; ++u)
+	{
+		const FVector2D Off(Stream.FRandRange(-0.25f, 0.25f) * Foot, Stream.FRandRange(-0.25f, 0.25f) * FootY);
+		AddShape(CubeMesh, FLinearColor(0.3f, 0.31f, 0.32f, 1.f), Center + Off, H,
+			FVector(Foot * Stream.FRandRange(0.15f, 0.3f), FootY * Stream.FRandRange(0.15f, 0.3f), Stream.FRandRange(2.5f, 5.f) * M), Yaw);
+	}
+}
+
+void AFPGMapBlockout::BuildSkyPlatform(const FVector& DeckCenter, double Diameter, const FLinearColor& Accent)
+{
+	// 구름 위 부유 플랫폼 (2026-12-03, D-23) — 갑판 · 역원뿔 선체 · 발광띠 · 착륙등 · 관제탑 · 추진기 · 격납 링.
+	// 치수는 docs/05 §5.2 (지름 300~500 m). GetPois 의 정박 구(링 중심 = 갑판 위 0.3·D)와 맞춰 둡니다.
+	using namespace FPGMaterials;
+	const double R = Diameter * 0.5;
+
+	UStaticMeshComponent* Plat = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
+	Plat->CreationMethod = EComponentCreationMethod::UserConstructionScript;
+	Plat->SetupAttachment(SceneRoot);
+	Plat->SetStaticMesh(FPGWorldShapes::GetPlatform());
+	Plat->SetRelativeLocation(DeckCenter);
+	Plat->SetRelativeScale3D(FVector(R, R, R));
+	FPaint Deck;  Deck.Metallic = 0.2f;  Deck.Roughness = 0.55f;
+	FPaint Hull;  Hull.Metallic = 0.75f; Hull.Roughness = 0.38f; Hull.Rim = FLinearColor(0.4f, 0.5f, 0.6f) * 0.08f;
+	FPaint Trim;  Trim.Emissive = Accent * 6.f;
+	Plat->SetMaterial(FPGWorldShapes::PlatDeck, MakeSurface(this, FLinearColor(0.58f, 0.6f, 0.63f), Deck));
+	Plat->SetMaterial(FPGWorldShapes::PlatHull, MakeSurface(this, FLinearColor(0.07f, 0.075f, 0.085f), Hull, EKind::Aircraft));
+	Plat->SetMaterial(FPGWorldShapes::PlatTrim, MakeSurface(this, Accent, Trim));
+	Plat->SetCollisionProfileName(bObstacleCollision ? TEXT("BlockAll") : TEXT("NoCollision"));
+	Plat->RegisterComponent();
+	AddInstanceComponent(Plat);
+	Generated.Add(Plat);
+
+	const FVector2D P(DeckCenter.X, DeckCenter.Y);
+	const double Z = DeckCenter.Z;
+	{
+		// 갑판 표시 — 중앙 착륙 원 (색) + 안쪽 원 (갑판색) = 고리 무늬
+		TGuardValue<uint8> G(CurrentKind, K(EKind::Surface));
+		// 갑판 상판 — 절차 메시의 뚜껑이 어둡게 보여(원인 미확인, 2026-12-03 촬영) 밝은 판을 한 겹 덮습니다.
+		AddShape(CylinderMesh, FLinearColor(0.5f, 0.52f, 0.55f), P, Z, FVector(R * 1.99, R * 1.99, 0.3 * M));
+		AddShape(CylinderMesh, Accent * 0.55f, P, Z + 0.3 * M, FVector(R * 0.62, R * 0.62, 0.25 * M));
+		AddShape(CylinderMesh, FLinearColor(0.36f, 0.38f, 0.41f), P, Z + 0.55 * M, FVector(R * 0.56, R * 0.56, 0.2 * M));
+		// 관제탑 — 갑판 가장자리 쪽
+		const FVector2D TowerAt = P + FVector2D(-0.62, -0.62) * R;
+		AddShape(CylinderMesh, FLinearColor(0.2f, 0.21f, 0.23f), TowerAt, Z, FVector(R * 0.12, R * 0.12, R * 0.2));
+		AddShape(CylinderMesh, FLinearColor(0.12f, 0.13f, 0.15f), TowerAt, Z + R * 0.2, FVector(R * 0.18, R * 0.18, R * 0.06));
+	}
+	{
+		// 발광: 착륙등 고리 · 관제탑 창 · 비컨 · 선체 아래 추진기
+		TGuardValue<uint8> G(CurrentKind, K(EKind::Glow));
+		constexpr int32 Lights = 36;
+		for (int32 i = 0; i < Lights; ++i)
+		{
+			const double A = 2.0 * PI * i / Lights;
+			AddShape(CubeMesh, Accent * 8.f, P + FVector2D(FMath::Cos(A), FMath::Sin(A)) * R * 0.93, Z,
+				FVector(R * 0.035, R * 0.035, 0.6 * M), FMath::RadiansToDegrees(A));
+		}
+		const FVector2D TowerAt = P + FVector2D(-0.62, -0.62) * R;
+		AddShape(CylinderMesh, FLinearColor(1.f, 0.85f, 0.6f) * 3.f, TowerAt, Z + R * 0.205, FVector(R * 0.185, R * 0.185, R * 0.018));
+		AddShapeCentered(SphereMesh, FLinearColor(1.f, 0.2f, 0.15f) * 20.f, FVector(TowerAt, Z + R * 0.28), FVector(R * 0.03), FRotator::ZeroRotator);
+		for (int32 i = 0; i < 3; ++i)
+		{
+			const double A = 2.0 * PI * i / 3 + 0.5;
+			AddShape(CylinderMesh, FLinearColor(0.55f, 0.8f, 1.f) * 10.f, P + FVector2D(FMath::Cos(A), FMath::Sin(A)) * R * 0.28,
+				Z - R * 0.42, FVector(R * 0.1, R * 0.1, R * 0.02));
+		}
+		// 격납 링 — 네온 (정박 구 중심 = 갑판 위 0.3·D 와 같은 위치)
+		AddRing(Accent * 5.f, FVector(P, Z + Diameter * 0.3), Diameter * 0.5, 8.0 * M, 0.0);
+	}
+	{
+		// 링 받침대 — 링 아래쪽 양옆에서 갑판으로
+		TGuardValue<uint8> G(CurrentKind, K(EKind::Aircraft));
+		const double RingR = Diameter * 0.25, RingZ = Z + Diameter * 0.3;
+		for (const double Sgn : { -1.0, 1.0 })
+		{
+			const double A = FMath::DegreesToRadians(-60.0);
+			const FVector Foot(P.X, P.Y + Sgn * RingR * FMath::Cos(A) * 1.25, Z);
+			const FVector Top(P.X, P.Y + Sgn * RingR * FMath::Cos(A), RingZ + RingR * FMath::Sin(A));
+			const FVector Mid = (Foot + Top) * 0.5;
+			const FRotator Rot = FRotationMatrix::MakeFromZ(Top - Foot).Rotator();
+			AddShapeCentered(CubeMesh, FLinearColor(0.1f, 0.11f, 0.12f), Mid, FVector(6.0 * M, 6.0 * M, (Top - Foot).Size()), Rot);
+		}
+	}
 }
 
 void AFPGMapBlockout::BuildZone(const FFPGMapLayoutRow& Row)

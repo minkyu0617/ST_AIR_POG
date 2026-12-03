@@ -81,6 +81,14 @@ UNHASH = """
 #undef fpg_h
 """
 
+# 값 잡음 (부드러운 2D) — fpg_h 매크로가 정의된 뒤에 씁니다
+VNOISE = """
+#define fpg_vn(p) lerp(lerp(fpg_h(floor(p)), fpg_h(floor(p) + float2(1, 0)), smoothstep(0, 1, frac(p).x)), lerp(fpg_h(floor(p) + float2(0, 1)), fpg_h(floor(p) + 1), smoothstep(0, 1, frac(p).x)), smoothstep(0, 1, frac(p).y))
+"""
+UNVNOISE = """
+#undef fpg_vn
+"""
+
 
 # ── M_FPG_Surface — 기체 도장·코인·블록아웃 공용 (금속도·거칠기·가장자리 빛) ─────────
 def build_surface():
@@ -187,39 +195,7 @@ def build_glass():
     finish(m, n)
 
 
-# ── M_FPG_Water — 강·바다. 하늘이 비치도록 낮은 거칠기 + 시간에 따라 흐르는 잔물결 ──
-def build_water():
-    n = "M_FPG_Water"
-    m = new_material(n)
-    deep = vec(m, "Color", (0.015, 0.05, 0.08, 1), -700, 0)
-    shallow = vec(m, "ShallowColor", (0.07, 0.15, 0.19, 1), -700, 150)   # 2026-12-03 채도 낮춤 — 청록 수영장처럼 보였습니다
-    wp = node(m, unreal.MaterialExpressionWorldPosition, -700, 300)
-    t = node(m, unreal.MaterialExpressionTime, -700, 420)
-    fres = node(m, unreal.MaterialExpressionFresnel, -700, 520)
-    base = custom(m, "return lerp(D, S, saturate(F * 1.4));",
-                  [("D", deep, ""), ("S", shallow, ""), ("F", fres, "")], F3, -300, 0)
-    depth = node(m, unreal.MaterialExpressionPixelDepth, -700, 620)
-    # 축과 어긋난 네 방향의 물결 합 — 축 정렬 사인파는 멀리서 바둑판 무늬가 됐습니다 (2026-12-02 촬영).
-    # 멀어질수록 잔물결을 줄여 지평선 쪽 반복 무늬(모아레)를 없앱니다.
-    nrm = custom(m, """
-float2 p = WP.xy / 100.0;
-float fade = saturate(1.0 - D / 350000.0);
-float2 d1 = float2(0.83, 0.55), d2 = float2(-0.38, 0.92), d3 = float2(0.21, -0.98), d4 = float2(-0.9, -0.43);
-float w1 = dot(p, d1) * 0.043 + T * 1.1;
-float w2 = dot(p, d2) * 0.067 - T * 1.4;
-float w3 = dot(p, d3) * 0.131 + T * 2.0;
-float w4 = dot(p, d4) * 0.213 - T * 2.6;
-float2 g = d1 * cos(w1) + d2 * cos(w2) * 0.7 + d3 * cos(w3) * 0.45 + d4 * cos(w4) * 0.3;
-return normalize(float3(g * 0.07 * fade, 1.0));
-""", [("WP", wp, ""), ("T", t, ""), ("D", depth, "")], F3, -300, 300)
-    MEL.connect_material_property(base, "", MP.MP_BASE_COLOR)
-    MEL.connect_material_property(nrm, "", MP.MP_NORMAL)
-    MEL.connect_material_property(scal(m, "Roughness", 0.06, -300, 500), "", MP.MP_ROUGHNESS)
-    MEL.connect_material_property(scal(m, "Specular", 0.9, -300, 560), "", MP.MP_SPECULAR)
-    finish(m, n)
-
-
-# ── M_FPG_Ground — 지면. 큰 얼룩 + 도로 격자(가까울 때만) ─────────────────────
+# ── M_FPG_Ground — 지면. 큰 얼룩 + 블록마다 공원(녹지)·어두운 부지 + 가는 아스팔트 도로 (2026-12-03, D-23) ─────────────────────
 def build_ground():
     n = "M_FPG_Ground"
     m = new_material(n)
@@ -234,17 +210,115 @@ float v = lerp(lerp(fpg_h(i), fpg_h(i + float2(1, 0)), f.x), lerp(fpg_h(i + floa
 float2 c2 = p / 140.0; float2 i2 = floor(c2); float2 f2 = frac(c2); f2 = f2 * f2 * (3 - 2 * f2);
 float v2 = lerp(lerp(fpg_h(i2), fpg_h(i2 + float2(1, 0)), f2.x), lerp(fpg_h(i2 + float2(0, 1)), fpg_h(i2 + 1), f2.x), f2.y);
 float tint = 0.82 + 0.26 * v + 0.10 * v2;
+float2 cell = floor(p / G);
 float2 g = abs(frac(p / G) - 0.5);
-float road = 1 - step(0.035, min(g.x, g.y));
+float road = 1 - smoothstep(0.018, 0.03, min(g.x, g.y));
 float fade = saturate(1 - (D - 120000.0) / 250000.0);
-return C * tint * (1 - 0.35 * road * fade);
+float kind = fpg_h(cell + 31.7);
+float3 lot = C * tint;
+lot = lerp(lot, float3(0.16, 0.24, 0.12) * (0.8 + 0.4 * v2), step(kind, 0.14));
+lot = lerp(lot, lot * 0.72, step(0.14, kind) * step(kind, 0.4));
+lot = lerp(lot, C * tint, 1.0 - fade * 0.85);
+float3 asphalt = float3(0.09, 0.095, 0.1);
+return lerp(lot, asphalt, road * fade * 0.85);
 """ + UNHASH, [("C", color, ""), ("WP", wp, ""), ("D", depth, ""), ("G", grid, "")], F3, -300, 0)
     MEL.connect_material_property(base, "", MP.MP_BASE_COLOR)
     MEL.connect_material_property(scal(m, "Roughness", 0.92, -300, 300), "", MP.MP_ROUGHNESS)
     finish(m, n)
 
 
-# ── M_FPG_Building — 건물. 층·창문 무늬 + 건물별 밝기 차 + 아래로 갈수록 어둡게 ─────
+# ── M_FPG_Water — 강·바다. 너울·물결·물마루, 하늘이 비치는 낮은 거칠기 ─────────────────
+def build_water():
+    n = "M_FPG_Water"
+    m = new_material(n)
+    deep = vec(m, "Color", (0.015, 0.05, 0.08, 1), -700, 0)
+    shallow = vec(m, "ShallowColor", (0.07, 0.15, 0.19, 1), -700, 150)   # 2026-12-03 채도 낮춤 — 청록 수영장처럼 보였습니다
+    wp = node(m, unreal.MaterialExpressionWorldPosition, -700, 300)
+    t = node(m, unreal.MaterialExpressionTime, -700, 420)
+    fres = node(m, unreal.MaterialExpressionFresnel, -700, 520)
+    depth = node(m, unreal.MaterialExpressionPixelDepth, -700, 620)
+
+    # 물결 높이장 — 큰 너울(파장 수백 m) + 바람 물결 + 잔물결. 축과 어긋난 방향들이라 바둑판 무늬가 안 생깁니다.
+    # 멀어질수록 작은 물결부터 지워 지평선 쪽 모아레를 없앱니다. (2026-12-03 개선, D-23)
+    waves = """
+float2 p = WP.xy / 100.0;
+float near = saturate(1.0 - D / 120000.0);
+float mid = saturate(1.0 - D / 450000.0);
+float2 g = 0;
+float2 d0 = float2(0.96, 0.28), d1 = float2(0.83, 0.55), d2 = float2(-0.38, 0.92), d3 = float2(0.21, -0.98), d4 = float2(-0.9, -0.43), d5 = float2(0.6, -0.8);
+g += d0 * cos(dot(p, d0) * 0.011 + T * 0.5) * 1.6;
+g += d1 * cos(dot(p, d1) * 0.043 + T * 1.1) * mid;
+g += d2 * cos(dot(p, d2) * 0.067 - T * 1.4) * 0.7 * mid;
+g += d3 * cos(dot(p, d3) * 0.131 + T * 2.0) * 0.45 * near;
+g += d4 * cos(dot(p, d4) * 0.213 - T * 2.6) * 0.3 * near;
+g += d5 * cos(dot(p, d5) * 0.47 + T * 3.4) * 0.18 * near;
+return float3(g, 0);
+"""
+    grad = custom(m, waves, [("WP", wp, ""), ("T", t, ""), ("D", depth, "")], F3, -450, 300)
+    nrm = custom(m, "return normalize(float3(G.xy * 0.06, 1.0));", [("G", grad, "")], F3, -200, 300)
+
+    # 흰 물마루 — 바람 물결이 겹치는 곳에 드문드문 (가까울 때만)
+    foam = custom(m, HASH + VNOISE + """
+float2 p = WP.xy / 100.0 + float2(T * 1.5, T * 0.7);
+float n = fpg_vn(p / 9.0) * 0.6 + fpg_vn(p / 2.5) * 0.4;
+float crest = saturate(dot(G.xy, float2(0.7, 0.7)) * 0.5);
+float near = saturate(1.0 - D / 90000.0);
+return smoothstep(0.86, 0.93, n + crest * 0.15) * near * 0.7;
+""" + UNVNOISE + UNHASH, [("WP", wp, ""), ("T", t, ""), ("G", grad, ""), ("D", depth, "")], F1, -200, 450)
+
+    base = custom(m, """
+float3 c = lerp(Dp, S, saturate(F * 1.4));
+c += S * 0.35 * saturate(G.x * 0.4);        // 물마루 쪽이 살짝 밝게 (빛이 투과)
+return lerp(c, float3(0.75, 0.78, 0.8), Fo * 0.8);
+""", [("Dp", deep, ""), ("S", shallow, ""), ("F", fres, ""), ("G", grad, ""), ("Fo", foam, "")], F3, 0, 0)
+    rough = custom(m, "return lerp(0.035, 0.6, Fo);", [("Fo", foam, "")], F1, 0, 500)
+
+    MEL.connect_material_property(base, "", MP.MP_BASE_COLOR)
+    MEL.connect_material_property(nrm, "", MP.MP_NORMAL)
+    MEL.connect_material_property(rough, "", MP.MP_ROUGHNESS)
+    MEL.connect_material_property(scal(m, "Specular", 0.9, 0, 560), "", MP.MP_SPECULAR)
+    finish(m, n)
+
+
+# ── M_FPG_Terrain — 산. 경사=바위, 완만=식생(Color), 고도 SnowLine 위 = 눈 (2026-12-03, D-23) ──
+def build_terrain():
+    n = "M_FPG_Terrain"
+    m = new_material(n)
+    color = vec(m, "Color", (0.3, 0.38, 0.22, 1), -800, 0)
+    rock = vec(m, "RockColor", (0.3, 0.28, 0.26, 1), -800, 120)
+    snow_line = scal(m, "SnowLine", 100000000.0, -800, 240)
+    wp = node(m, unreal.MaterialExpressionWorldPosition, -800, 320)
+    nws = node(m, unreal.MaterialExpressionVertexNormalWS, -800, 420)
+    depth = node(m, unreal.MaterialExpressionPixelDepth, -800, 520)
+
+    masks = custom(m, HASH + VNOISE + """
+float2 p = WP.xy / 100.0;
+float n1 = fpg_vn(p / 420.0);
+float n2 = fpg_vn(p / 90.0);
+float n3 = fpg_vn(p / 18.0);
+float slope = saturate(N.z);
+float rockM = smoothstep(0.86, 0.66, slope + (n1 - 0.5) * 0.25 + (n3 - 0.5) * 0.08);
+float snowM = smoothstep(SL - 20000.0, SL + 12000.0, WP.z + (n1 - 0.5) * 60000.0) * smoothstep(0.3, 0.55, slope + (n2 - 0.5) * 0.2);
+return float3(rockM, snowM, n2 * 0.6 + n3 * 0.4);
+""" + UNVNOISE + UNHASH, [("WP", wp, ""), ("N", nws, ""), ("SL", snow_line, "")], F3, -450, 300)
+
+    base = custom(m, """
+float rockM = Mk.x, snowM = Mk.y, v = Mk.z;
+float3 low = C * (0.72 + 0.5 * v);
+float3 rk = R * (0.7 + 0.55 * v) * (0.9 + 0.1 * sin(WP.z / 700.0 + v * 5.0));   // 지층 줄무늬
+float3 c = lerp(low, rk, rockM);
+c = lerp(c, float3(0.82, 0.85, 0.9) * (0.9 + 0.1 * v), snowM);
+float fade = saturate((D - 200000.0) / 600000.0);          // 멀면 평균색으로 — 반복 무늬 감춤
+return lerp(c, lerp(C, R, 0.45) * 0.9, fade * 0.5);
+""", [("Mk", masks, ""), ("C", color, ""), ("R", rock, ""), ("WP", wp, ""), ("D", depth, "")], F3, -150, 0)
+    rough = custom(m, "return lerp(lerp(0.92, 0.78, Mk.x), 0.5, Mk.y);", [("Mk", masks, "")], F1, -150, 300)
+    MEL.connect_material_property(base, "", MP.MP_BASE_COLOR)
+    MEL.connect_material_property(rough, "", MP.MP_ROUGHNESS)
+    finish(m, n)
+
+
+# ── M_FPG_Building — 건물. 콘크리트/석재(작은 창) · 유리 커튼월(Color.A < 0.5) 두 외장 ─────
+# 2026-12-03 개선 (D-23): 창문은 반사하는 유리(낮은 거칠기·금속)라 하늘이 비칩니다. 층 슬래브 띠, 옥상 색.
 def build_building():
     n = "M_FPG_Building"
     m = new_material(n)
@@ -256,47 +330,68 @@ def build_building():
     nws = node(m, unreal.MaterialExpressionVertexNormalWS, -800, 480)
     depth = node(m, unreal.MaterialExpressionPixelDepth, -800, 560)
 
-    # 창문 칸: 가로 3.2 m · 층 4.2 m. 지붕(위를 보는 면)에는 창문 없음.
-    win_mask = HASH + """
+    # 창문 칸: 콘크리트 3.2 m × 층 4.2 m, 유리 1.6 m × 4.2 m (멀리언만 남김). 지붕(위를 보는 면)은 0.
+    win_mask = """
 float3 an = abs(N);
 if (an.z > 0.6) return 0;
+float glass = step(GA, 0.5);
 float u = (an.x > an.y) ? WP.y : WP.x;
-float2 cell = float2(u / 320.0, WP.z / 420.0);
-float2 f = frac(cell);
-return step(0.24, f.x) * step(f.x, 0.76) * step(0.3, f.y) * step(f.y, 0.78);
-""" + UNHASH
-    mask = custom(m, win_mask, [("WP", wp, ""), ("N", nws, "")], F1, -450, 400)
+float2 f = frac(float2(u / lerp(320.0, 160.0, glass), WP.z / 420.0));
+float2 lo = lerp(float2(0.22, 0.3), float2(0.05, 0.1), glass);
+float2 hi = lerp(float2(0.78, 0.8), float2(0.95, 0.94), glass);
+return step(lo.x, f.x) * step(f.x, hi.x) * step(lo.y, f.y) * step(f.y, hi.y);
+"""
+    mask = custom(m, win_mask, [("WP", wp, ""), ("N", nws, ""), ("GA", color, "A")], F1, -450, 400)
 
     base = custom(m, HASH + """
-float b = 0.78 + 0.4 * fpg_h(floor(WP.xy / 1700.0));
+float3 an = abs(N);
+float glass = step(GA, 0.5);
+float2 bid = floor(WP.xy / 1700.0);
+float b = 0.82 + 0.3 * fpg_h(bid);
 float h = pow(saturate(WP.z / 25000.0), 0.45);
 float fade = saturate(1 - (D - 150000.0) / 300000.0);
-return C * b * lerp(0.55, 1.08, h) * (1 - 0.28 * M * fade);
-""" + UNHASH, [("C", color, ""), ("WP", wp, ""), ("M", mask, ""), ("D", depth, "")], F3, -150, 0)
+float3 facade = C * b * lerp(0.62, 1.05, h);
+float fl = fpg_h(float2(floor(WP.z / 420.0), bid.x * 7.0 + bid.y));
+float3 glassCol = lerp(float3(0.045, 0.06, 0.075), float3(0.1, 0.13, 0.16), fl) * lerp(1.0, 2.2, glass);
+float slab = step(frac(WP.z / 420.0), 0.07) * (1.0 - glass * 0.6);
+float3 c = lerp(facade, glassCol, M * fade) * (1.0 - 0.22 * slab * fade);
+c = lerp(c, lerp(facade * 0.78, glassCol * 1.2, glass * 0.75), 1.0 - fade);
+if (an.z > 0.6) c = C * 0.42 * (0.8 + 0.4 * fpg_h(floor(WP.xy / 600.0)));
+return c;
+""" + UNHASH, [("C", color, ""), ("GA", color, "A"), ("WP", wp, ""), ("N", nws, ""), ("M", mask, ""), ("D", depth, "")], F3, -150, 0)
+
+    rough = custom(m, """
+float fade = saturate(1 - (D - 150000.0) / 300000.0);
+float glass = step(GA, 0.5);
+return lerp(lerp(0.78, 0.3, glass * 0.6), 0.18, M * fade);
+""", [("M", mask, ""), ("D", depth, ""), ("GA", color, "A")], F1, -150, 520)
+    metal = custom(m, "return M * saturate(1 - (D - 150000.0) / 300000.0) * 0.3;",
+                   [("M", mask, ""), ("D", depth, "")], F1, -150, 600)
 
     emis = custom(m, HASH + """
 float3 an = abs(N);
+float glass = step(GA, 0.5);
 float u = (an.x > an.y) ? WP.y : WP.x;
-float2 id = floor(float2(u / 320.0, WP.z / 420.0)) + floor(WP.xy / 1700.0) * 13.0;
+float2 id = floor(float2(u / lerp(320.0, 160.0, glass), WP.z / 420.0)) + floor(WP.xy / 1700.0) * 13.0;
 float h = fpg_h(id);
 float lit = step(h, R) * (0.55 + 0.45 * frac(h * 7.13));
 float fade = saturate(1 - (D - 150000.0) / 300000.0);
 float avg = R * 0.1;
 return W * S * lerp(avg * step(an.z, 0.6), M * lit, fade);
-""" + UNHASH, [("WP", wp, ""), ("N", nws, ""), ("M", mask, ""), ("D", depth, ""),
+""" + UNHASH, [("WP", wp, ""), ("N", nws, ""), ("M", mask, ""), ("D", depth, ""), ("GA", color, "A"),
       ("W", win, ""), ("S", strength, ""), ("R", lit_ratio, "")], F3, -150, 300)
 
     MEL.connect_material_property(base, "", MP.MP_BASE_COLOR)
     MEL.connect_material_property(emis, "", MP.MP_EMISSIVE_COLOR)
-    MEL.connect_material_property(scal(m, "Roughness", 0.45, -150, 520), "", MP.MP_ROUGHNESS)
-    MEL.connect_material_property(scal(m, "Metallic", 0.15, -150, 580), "", MP.MP_METALLIC)
+    MEL.connect_material_property(rough, "", MP.MP_ROUGHNESS)
+    MEL.connect_material_property(metal, "", MP.MP_METALLIC)
     finish(m, n)
 
 
 def main():
     if not EAL.does_directory_exist(PATH):
         EAL.make_directory(PATH)
-    for build in (build_surface, build_aircraft, build_glow, build_glass, build_water, build_ground, build_building):
+    for build in (build_surface, build_aircraft, build_glow, build_glass, build_water, build_terrain, build_ground, build_building):
         build()
     unreal.log("FPG materials: all done")
 

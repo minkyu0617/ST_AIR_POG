@@ -1,4 +1,5 @@
 #include "Gameplay/FPGCombatActors.h"
+#include "Core/FPGActorIterator.h"
 
 #include "Gameplay/FPGLoadoutComponent.h"
 #include "Flight/FPGAircraftPawn.h"
@@ -221,7 +222,7 @@ void AFPGProjectile::Tick(float DeltaSeconds)
 	// 이번 프레임에 지나온 **선분 전체**와의 최근접 거리로 판정합니다. 끝점만 보면 프레임이 낮을 때
 	// (탄속 630 m/s · 20 fps = 한 프레임 31 m) 신관 반경 14 m 를 건너뛰어 절대 맞지 않습니다
 	// — 2026-12-02 아이템 실험실에서 미사일·로켓 피해 0 으로 발견.
-	for (TActorIterator<AFPGAircraftPawn> It(GetWorld()); It; ++It)
+	for (TFPGActorIterator<AFPGAircraftPawn> It(GetWorld()); It; ++It)
 	{
 		if (*It == Shooter.Get() || !IsAliveAircraft(*It)) { continue; }
 		if (FMath::PointDistToSegmentSquared(It->GetActorLocation(), OldLoc, NewLoc) <= FMath::Square(Fuse))
@@ -275,7 +276,7 @@ void AFPGMine::Tick(float DeltaSeconds)
 	if (LifeLeft <= 0.f) { Destroy(); return; }
 	if (ArmDelay > 0.f) { return; }
 
-	for (TActorIterator<AFPGAircraftPawn> It(GetWorld()); It; ++It)
+	for (TFPGActorIterator<AFPGAircraftPawn> It(GetWorld()); It; ++It)
 	{
 		if (!IsAliveAircraft(*It)) { continue; }
 		// 떨어뜨린 사람도 무장 후에는 걸립니다 — 단, 처음 1.5 초는 면제.
@@ -437,7 +438,7 @@ void AFPGSmokeTrail::Tick(float DeltaSeconds)
 
 	if (HasAuthority())
 	{
-		for (TActorIterator<AFPGAircraftPawn> It(GetWorld()); It; ++It)
+		for (TFPGActorIterator<AFPGAircraftPawn> It(GetWorld()); It; ++It)
 		{
 			if (*It == E || !IsAliveAircraft(*It)) { continue; }
 			for (const UStaticMeshComponent* P : PuffMeshes)

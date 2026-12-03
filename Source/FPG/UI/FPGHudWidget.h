@@ -81,6 +81,12 @@ protected:
 		int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 
 private:
+	/** 매 프레임 액터 검색을 피하는 캐시 (UpdateItemHud) */
+	TWeakObjectPtr<class AFPGMatchDirector> CachedDirector;
+	TWeakObjectPtr<class AFPGPickupField> CachedField;
+	TWeakObjectPtr<class AFPGItemPhotoBooth> CachedBooth;
+	float NextActorLookup = 0.f;
+
 	void BuildTree();
 	void RefreshSlots();
 	/** 아이템전 표시 갱신 — 슬롯·코인·알림·킬 피드·경고·상점 (docs/06 §6.9). 값은 읽기만 합니다 (P3). */

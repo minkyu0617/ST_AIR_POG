@@ -1,4 +1,5 @@
 #include "Gameplay/FPGMatchDirector.h"
+#include "Core/FPGActorIterator.h"
 
 #include "Gameplay/FPGBotPilotComponent.h"
 #include "Gameplay/FPGCoinFeedback.h"
@@ -47,7 +48,7 @@ AFPGMatchDirector::AFPGMatchDirector()
 AFPGMatchDirector* AFPGMatchDirector::Get(UWorld* World)
 {
 	if (!World) { return nullptr; }
-	for (TActorIterator<AFPGMatchDirector> It(World); It; ++It) { return *It; }
+	for (TFPGActorIterator<AFPGMatchDirector> It(World); It; ++It) { return *It; }
 	return nullptr;
 }
 
@@ -79,7 +80,7 @@ void AFPGMatchDirector::StartMatch(AFPGAircraftPawn* InPlayer, int32 BotCount, f
 
 	// 맵 · 획득 요소
 	AFPGMapBlockout* Map = nullptr;
-	for (TActorIterator<AFPGMapBlockout> It(World); It; ++It) { Map = *It; break; }
+	for (TFPGActorIterator<AFPGMapBlockout> It(World); It; ++It) { Map = *It; break; }
 	MapId = Map ? Map->GetMapId().ToString() : TEXT("NOMAP");
 	if (Map)
 	{
@@ -131,7 +132,7 @@ FVector AFPGMatchDirector::RandomSafePoint(FRotator& OutRotation)
 {
 	FVector Center = FVector::ZeroVector;
 	double R = 3000.0 * M;
-	for (TActorIterator<AFPGMapBlockout> It(GetWorld()); It; ++It)
+	for (TFPGActorIterator<AFPGMapBlockout> It(GetWorld()); It; ++It)
 	{
 		if (!It->GetBoundary(Center, R)) { Center = It->GetMapCenter(); R = FMath::Min(It->GetMapHalfExtent().X, It->GetMapHalfExtent().Y); }
 		break;
@@ -731,7 +732,7 @@ void AFPGMatchDirector::BeginLab()
 		LabGive(DD(), TEXT("ITEM_FLARE"));
 		DD()->GetLoadout()->UseSlot(DD()->GetLoadout()->GetSelected());
 		int32 Left = 0;
-		for (TActorIterator<AFPGDroneSwarm> It(GetWorld()); It; ++It) { ++Left; }
+		for (TFPGActorIterator<AFPGDroneSwarm> It(GetWorld()); It; ++It) { ++Left; }
 		return FString::Printf(TEXT("%s 4.4초 피해 %d (12초 총 60) · 플레어 후 남은 드론 %d"), (D > 0 && Left == 0) ? TEXT("OK") : TEXT("NG"), D, Left);
 	}, 2.5f);
 

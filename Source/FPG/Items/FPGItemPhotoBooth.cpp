@@ -1,4 +1,5 @@
 #include "Items/FPGItemPhotoBooth.h"
+#include "Core/FPGActorIterator.h"
 
 #include "Items/FPGItemVisuals.h"
 #include "Core/Services/FPGDataRegistry.h"
@@ -44,7 +45,7 @@ AFPGItemPhotoBooth::AFPGItemPhotoBooth()
 AFPGItemPhotoBooth* AFPGItemPhotoBooth::Get(UWorld* World)
 {
 	if (!World) { return nullptr; }
-	for (TActorIterator<AFPGItemPhotoBooth> It(World); It; ++It) { return *It; }
+	for (TFPGActorIterator<AFPGItemPhotoBooth> It(World); It; ++It) { return *It; }
 
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;

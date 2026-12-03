@@ -128,6 +128,14 @@ private:
 		const FVector& Size, const FRotator& Rotation, bool bSolid = false);
 
 	void AddRing(const FLinearColor& Color, const FVector& Center, double Diameter, double Thickness, double NormalYawDeg);
+	/** 건물 하나 (기단·몸체·셋백·옥상 설비). Foot·H 는 cm. */
+	void AddBuilding(const FLinearColor& RowColor, const FVector2D& Center, double Foot, double H, double Yaw, FRandomStream& Stream);
+	/** 구름 위 부유 플랫폼 + 착륙등·관제탑·추진기·격납 링. DeckCenter = 갑판 윗면 중심 (cm). */
+	void BuildSkyPlatform(const FVector& DeckCenter, double Diameter, const FLinearColor& Accent);
+	/** 보이지 않는 충돌 전용 배치의 재질 종류 표시 */
+	static constexpr uint8 ColliderKind = 250;
+	/** 이번 Build 에서 세운 산의 중심 (만년설 원뿔 중복 제거용) */
+	TArray<FVector2D> MountainPeaks;
 	void AddLabel(const FString& Text, const FVector& Location, const FLinearColor& Color);
 
 	UInstancedStaticMeshComponent* GetBatch(UStaticMesh* Mesh, const FLinearColor& Color, bool bSolid);
