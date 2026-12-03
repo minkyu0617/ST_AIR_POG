@@ -1,0 +1,62 @@
+"""
+SourceArt/Buildings/*.fbx 를 /Game/FPG/Meshes/Buildings 로 가져옵니다 (2026-12-03, docs/14 D-24).
+언리얼 에디터 커맨드릿에서 실행: Tools/blender/make_buildings.ps1 이 부릅니다.
+
+- 재질은 가져오지 않습니다 — AFPGMapBlockout 이 슬롯 번호(0 외벽 / 1 유리 / 2 금속)로 칠합니다.
+- Nanite 를 켭니다 (창 하나하나가 실제 면이라 초고층은 4 만 삼각형).
+"""
+import os
+
+import unreal
+
+SRC = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..", "SourceArt", "Buildings"))
+DST = "/Game/FPG/Meshes/Buildings"
+EAL = unreal.EditorAssetLibrary
+
+
+def main():
+    files = sorted(f for f in os.listdir(SRC) if f.lower().endswith(".fbx"))
+    tasks = []
+    for f in files:
+        t = unreal.AssetImportTask()
+        t.filename = os.path.join(SRC, f)
+        t.destination_path = DST
+        t.destination_name = os.path.splitext(f)[0]
+        t.automated = True
+        t.replace_existing = True
+        t.save = False
+        ui = unreal.FbxImportUI()
+        ui.import_mesh = True
+        ui.import_materials = False
+        ui.import_textures = False
+        ui.import_as_skeletal = False
+        ui.static_mesh_import_data.combine_meshes = True
+        ui.static_mesh_import_data.generate_lightmap_u_vs = False
+        ui.static_mesh_import_data.auto_generate_collision = False
+        t.options = ui
+        tasks.append(t)
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks(tasks)
+
+    for f in files:
+        name = os.path.splitext(f)[0]
+        path = f"{DST}/{name}"
+        mesh = EAL.load_asset(path)
+        if not isinstance(mesh, unreal.StaticMesh):
+            unreal.log_error(f"FPG import: {path} 가 StaticMesh 가 아닙니다 ({mesh})")
+            continue
+        nanite = mesh.get_editor_property("nanite_settings")
+        nanite.set_editor_property("enabled", True)
+        mesh.set_editor_property("nanite_settings", nanite)
+        mats = mesh.get_editor_property("static_materials")
+        unreal.log(f"FPG import: {name} slots={[str(m.material_slot_name) for m in mats]} bounds={mesh.get_bounds().box_extent}")
+        EAL.save_asset(path, only_if_is_dirty=False)
+
+    # Interchange 가 재질을 만들었다면 지웁니다 (슬롯 이름만 필요)
+    for a in EAL.list_assets(DST, recursive=True):
+        obj = EAL.load_asset(a)
+        if isinstance(obj, (unreal.MaterialInterface, unreal.Texture)):
+            EAL.delete_asset(a)
+    unreal.log("FPG import: all done")
+
+
+main()

@@ -478,7 +478,25 @@ void AFPGAircraftPawn::StartAutoShotSequence()
 		}
 	});
 	At(17.f, [this]()            { TakeShot(TEXT("5_city"), false); });
-	At(19.f, []()                { FPlatformMisc::RequestExit(false, TEXT("FPGAutoShot")); });
+	// 건물 근접 (2026-12-03, D-24) — 창·발코니가 보이는 거리
+	At(18.f, [this, WeakBlockout]()
+	{
+		APlayerController* PC = Cast<APlayerController>(GetController());
+		AFPGMapBlockout* B = WeakBlockout.Get();
+		if (!PC || !B) { return; }
+		const FVector Center = B->GetMapCenter();
+		const FVector Dir = (Center - SpawnLocation).GetSafeNormal2D();
+		const FVector Side = FVector(-Dir.Y, Dir.X, 0.0);
+		const FVector Target = Center - Dir * 900.0 * 100.0 + Side * 250.0 * 100.0 + FVector(0, 0, 30.0 * 100.0);
+		const FVector Loc = Target - Dir * 450.0 * 100.0 + FVector(0, 0, 110.0 * 100.0);
+		if (ACameraActor* Cam = GetWorld()->SpawnActor<ACameraActor>(Loc, (Target - Loc).Rotation()))
+		{
+			Cam->GetCameraComponent()->SetFieldOfView(60.f);
+			PC->SetViewTarget(Cam);
+		}
+	});
+	At(20.f, [this]()            { TakeShot(TEXT("6_street"), false); });
+	At(22.f, []()                { FPlatformMisc::RequestExit(false, TEXT("FPGAutoShot")); });
 }
 
 void AFPGAircraftPawn::Tick(float DeltaSeconds)

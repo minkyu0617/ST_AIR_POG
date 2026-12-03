@@ -24,6 +24,8 @@ namespace FPGMaterials
 		Building,   // 층·창문 무늬 + 야간 창문 불빛
 		Aircraft,   // 기체 도장 — 반광 금속 + 패널 이음매 (Surface 와 같은 파라미터, 없으면 Surface)
 		Terrain,    // 산 — 경사면은 바위, 완만한 곳은 Color(식생), SnowLine(cm) 위는 눈
+		Facade,     // 모델 건물 외벽 (슬롯 0) — 건물별 밝기 차·아래쪽 때 (D-24, 없으면 Surface)
+		Window,     // 모델 건물 유리 (슬롯 1) — 반사 유리 + 야간 창 불빛, Building 과 같은 창 파라미터 (D-24, 없으면 Surface)
 	};
 
 	/** 도장 설정 (Surface 전용). 수치는 아트 값이라 CSV 가 아니라 코드에 둡니다 (P5 는 밸런스 수치 대상). */

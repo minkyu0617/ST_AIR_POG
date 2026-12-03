@@ -161,6 +161,14 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMesh> SphereMesh;
 	UPROPERTY() TObjectPtr<UMaterialInterface> BaseMaterial;
 
+	/** Blender 로 만든 건물 모델 (Tools/blender/make_buildings.ps1, D-24). 없으면 상자 조합으로 되돌아갑니다. */
+	struct FBuildingModel { UStaticMesh* Mesh = nullptr; double Height = 0.0; int32 Class = 0; };   // Class: 0 상가 1 아파트 2 오피스 3 초고층
+	TArray<FBuildingModel> BuildingModels;
+	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMesh>> BuildingModelRefs;
+	void LoadBuildingModels();
+	/** 모델 하나로 건물을 세웁니다. 맞는 모델이 없으면 false. */
+	bool AddBuildingModel(const FLinearColor& RowColor, const FVector2D& Center, double Foot, double H, double Yaw, FRandomStream& Stream);
+
 	UPROPERTY(Transient) TArray<TObjectPtr<UActorComponent>> Generated;
 	UPROPERTY(Transient) TMap<FString, TObjectPtr<UInstancedStaticMeshComponent>> Batches;
 	UPROPERTY(Transient) TMap<FString, TObjectPtr<UMaterialInstanceDynamic>> Materials;

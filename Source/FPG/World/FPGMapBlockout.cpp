@@ -272,6 +272,7 @@ bool AFPGMapBlockout::Build()
 	// 플레이 중 맵을 바꾸면(FPGLoadMap) 태양·안개도 그 맵 분위기로 — 재질보다 먼저 (창문 불빛 값).
 	if (HasActorBegunPlay()) { ApplyMood(); } else { ApplyLocalMood(); }
 
+	LoadBuildingModels();
 	if (!CubeMesh || !CylinderMesh || !ConeMesh || !SphereMesh || !BaseMaterial)
 	{
 		return false;   // 쿠킹 전 등 에셋 참조가 아직 없을 수 있습니다.
@@ -394,7 +395,7 @@ UMaterialInstanceDynamic* AFPGMapBlockout::GetMaterial(const FLinearColor& Color
 		MID = FPGMaterials::Make(this, Kind, Use);
 	}
 	if (!MID) { MID = UMaterialInstanceDynamic::Create(BaseMaterial, this); MID->SetVectorParameterValue(TEXT("Color"), Color); }
-	if (Kind == EKind::Building)
+	if (Kind == EKind::Building || Kind == EKind::Window)
 	{
 		MID->SetScalarParameterValue(TEXT("WindowStrength"), WindowStrength);
 		MID->SetScalarParameterValue(TEXT("LitRatio"), WindowLitRatio);
@@ -426,6 +427,27 @@ UInstancedStaticMeshComponent* AFPGMapBlockout::GetBatch(UStaticMesh* Mesh, cons
 	ISM->SetMobility(EComponentMobility::Static);
 	ISM->SetStaticMesh(Mesh);
 	ISM->SetMaterial(0, GetMaterial(Color));
+	if (CurrentKind == K(EKind::Facade) && Mesh->GetStaticMaterials().Num() >= 3)
+	{
+		// 건물 모델 슬롯: 0 외벽(맵 색) · 1 유리 · 2 금속 (Tools/blender/make_buildings.py)
+		const float Tint = FMath::Frac(Color.R * 7.31f + Color.G * 3.17f + Color.B * 5.03f);   // 외벽 색마다 유리 톤을 다르게
+		// 너무 어두우면 건물이 검은 덩어리로 보였습니다 (2026-12-03 근접 촬영) — 하늘빛 도는 회청색 쪽으로
+		const FLinearColor GlassTint = Tint < 0.4f ? FLinearColor(0.2f, 0.27f, 0.32f)         // 청록
+			: (Tint < 0.7f ? FLinearColor(0.24f, 0.25f, 0.27f) : FLinearColor(0.27f, 0.23f, 0.19f));   // 무채 · 브론즈
+		{
+			TGuardValue<uint8> G(CurrentKind, K(EKind::Window));
+			ISM->SetMaterial(1, GetMaterial(GlassTint));
+		}
+		const FString TrimKey = TEXT("BuildingTrim");
+		TObjectPtr<UMaterialInstanceDynamic>& Trim = Materials.FindOrAdd(TrimKey);
+		if (!Trim)
+		{
+			FPGMaterials::FPaint P = FPGMaterials::FPaint::Metal();
+			P.Roughness = 0.5f;
+			Trim = FPGMaterials::MakeSurface(this, FLinearColor(0.16f, 0.17f, 0.18f), P);
+		}
+		ISM->SetMaterial(2, Trim);
+	}
 	ISM->SetCollisionProfileName((bSolid || bObstacleCollision) ? TEXT("BlockAll") : TEXT("NoCollision"));
 	ISM->SetCastShadow(true);
 	ISM->RegisterComponent();
@@ -835,6 +857,8 @@ void AFPGMapBlockout::AddBuilding(const FLinearColor& RowColor, const FVector2D&
 	// 건물 하나를 기단 · 몸체 · 셋백 상층 · 옥상 설비로 조립합니다 (2026-12-03, D-23).
 	// 상자 하나였을 때는 "회색 기둥 숲"으로 보였습니다.
 	// 외장 3종: 원래 색(콘크리트) · 따뜻한 석재 · 유리 커튼월. 유리는 Color.A < 0.5 로 재질에 알립니다.
+	// Blender 모델이 있으면 그것을 씁니다 (D-24). 아래 상자 조합은 모델이 없을 때(재생성 전·테스트)만.
+	if (AddBuildingModel(RowColor, Center, Foot, H, Yaw, Stream)) { return; }
 	const float Pick = Stream.FRand();
 	FLinearColor C = RowColor;
 	if (H > 60.0 * M && Pick < 0.45f)
@@ -882,6 +906,71 @@ void AFPGMapBlockout::AddBuilding(const FLinearColor& RowColor, const FVector2D&
 		AddShape(CubeMesh, FLinearColor(0.3f, 0.31f, 0.32f, 1.f), Center + Off, H,
 			FVector(Foot * Stream.FRandRange(0.15f, 0.3f), FootY * Stream.FRandRange(0.15f, 0.3f), Stream.FRandRange(2.5f, 5.f) * M), Yaw);
 	}
+}
+
+void AFPGMapBlockout::LoadBuildingModels()
+{
+	if (BuildingModels.Num() > 0) { return; }
+	// 이름 · 등급 (Tools/blender/make_buildings.py 의 VARIANTS 와 맞춤)
+	static const TPair<const TCHAR*, int32> Names[] = {
+		{ TEXT("Shop_A"), 0 }, { TEXT("Shop_B"), 0 }, { TEXT("Apt_A"), 1 }, { TEXT("Apt_B"), 1 },
+		{ TEXT("Office_A"), 2 }, { TEXT("Office_B"), 2 }, { TEXT("Tower_A"), 3 }, { TEXT("Tower_B"), 3 } };
+	for (const TPair<const TCHAR*, int32>& N : Names)
+	{
+		const FString Path = FString::Printf(TEXT("/Game/FPG/Meshes/Buildings/SM_FPG_Bldg_%s.SM_FPG_Bldg_%s"), N.Key, N.Key);
+		UStaticMesh* Mesh = Cast<UStaticMesh>(StaticLoadObject(UStaticMesh::StaticClass(), nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet));
+		if (!Mesh) { continue; }
+		FBuildingModel B;
+		B.Mesh = Mesh;
+		B.Height = Mesh->GetBounds().BoxExtent.Z * 2.0;
+		B.Class = N.Value;
+		BuildingModels.Add(B);
+		BuildingModelRefs.Add(Mesh);
+	}
+}
+
+bool AFPGMapBlockout::AddBuildingModel(const FLinearColor& RowColor, const FVector2D& Center, double Foot, double H, double Yaw, FRandomStream& Stream)
+{
+	if (BuildingModels.Num() == 0) { return false; }
+
+	// 높이로 등급 후보를 고르고, 그 안에서 높이가 가장 가까운 모델 (둘이 비슷하면 무작위).
+	// 아파트(판상형)는 서울 인상의 핵심이라 중층에서 자주 고릅니다.
+	const double Hm = H / M;
+	const float Roll = Stream.FRand();
+	int32 Want;
+	if (Hm < 24.0)       { Want = 0; }
+	else if (Hm < 70.0)  { Want = Roll < 0.6f ? 1 : 2; }
+	else if (Hm < 160.0) { Want = Roll < 0.35f ? 1 : 2; }
+	else                 { Want = Roll < 0.3f ? 2 : 3; }
+
+	const FBuildingModel* Best = nullptr;
+	double BestErr = TNumericLimits<double>::Max();
+	for (const FBuildingModel& B : BuildingModels)
+	{
+		if (B.Class != Want) { continue; }
+		const double Err = FMath::Abs(FMath::Loge(H / B.Height)) + Stream.FRandRange(0.f, 0.25f);
+		if (Err < BestErr) { BestErr = Err; Best = &B; }
+	}
+	if (!Best) { return false; }
+
+	// 비율을 지키며 키웁니다 — 층 높이가 너무 달라지지 않게 가로·세로 배율을 각각 제한
+	const double Sz = FMath::Clamp(H / Best->Height, 0.6, 1.6);
+	const double Sxy = FMath::Clamp(H / Best->Height, 0.8, 1.25) * Stream.FRandRange(0.92f, 1.08f);
+	const FBoxSphereBounds Bounds = Best->Mesh->GetBounds();
+	const FVector Size(Bounds.BoxExtent.X * 2.0 * Sxy, Bounds.BoxExtent.Y * 2.0 * Sxy, Best->Height * Sz);
+
+	// 외벽 색: 맵 색을 바탕으로 콘크리트 · 밝은 석재 · 흰 도장(아파트)
+	FLinearColor C = RowColor;
+	const float Pick = Stream.FRand();
+	if (Best->Class == 1)      { C = FLinearColor::LerpUsingHSV(RowColor, FLinearColor(0.82f, 0.8f, 0.76f), 0.7f); }
+	else if (Pick < 0.35f)     { C = RowColor * FLinearColor(1.15f, 1.06f, 0.92f); }
+	C = FLinearColor(FMath::Min(C.R, 1.f), FMath::Min(C.G, 1.f), FMath::Min(C.B, 1.f), 1.f);
+
+	// 블록 격자에 맞춰 90° 단위로 돌립니다 (아파트가 나란히 늘어선 단지 느낌)
+	const double UseYaw = Yaw + 90.0 * Stream.RandRange(0, 3);
+	TGuardValue<uint8> G(CurrentKind, K(EKind::Facade));
+	AddShape(Best->Mesh, C, Center, 0.0, Size, UseYaw);
+	return true;
 }
 
 void AFPGMapBlockout::BuildSkyPlatform(const FVector& DeckCenter, double Diameter, const FLinearColor& Accent)

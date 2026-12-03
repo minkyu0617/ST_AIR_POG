@@ -25,6 +25,10 @@ def new_material(name):
         EAL.delete_asset(full)
     mat = AT.create_asset(name, PATH, unreal.Material, unreal.MaterialFactoryNew())
     mat.set_editor_property("used_with_instanced_static_meshes", True)
+    try:
+        mat.set_editor_property("used_with_nanite", True)   # Blender 건물 모델은 Nanite (D-24)
+    except Exception:
+        pass
     return mat
 
 
@@ -388,10 +392,70 @@ return W * S * lerp(avg * step(an.z, 0.6), M * lit, fade);
     finish(m, n)
 
 
+# ── M_FPG_Facade — 모델 건물 외벽 (슬롯 0). 건물별 밝기 차 + 아래쪽 때 + 세로 빗물 얼룩 (2026-12-03, D-24) ──
+def build_facade():
+    n = "M_FPG_Facade"
+    m = new_material(n)
+    color = vec(m, "Color", (0.6, 0.58, 0.55, 1), -700, 0)
+    wp = node(m, unreal.MaterialExpressionWorldPosition, -700, 150)
+    obj = node(m, unreal.MaterialExpressionObjectPositionWS, -700, 250)
+    depth = node(m, unreal.MaterialExpressionPixelDepth, -700, 350)
+    base = custom(m, HASH + """
+float b = 0.86 + 0.28 * fpg_h(floor(OP.xy / 100.0));
+float hz = WP.z - OP.z;
+float grime = lerp(0.72, 1.0, saturate(hz / 900.0));
+float2 sp = float2((WP.x + WP.y) / 90.0, 0);
+float streak = 0.9 + 0.1 * fpg_h(floor(sp));
+float far = saturate((D - 80000.0) / 200000.0);
+return C * b * lerp(grime * streak, 1.0, far);
+""" + UNHASH, [("C", color, ""), ("WP", wp, ""), ("OP", obj, ""), ("D", depth, "")], F3, -350, 0)
+    rough = custom(m, "return 0.82;", [], F1, -350, 250)
+    MEL.connect_material_property(base, "", MP.MP_BASE_COLOR)
+    MEL.connect_material_property(rough, "", MP.MP_ROUGHNESS)
+    finish(m, n)
+
+
+# ── M_FPG_Window — 모델 건물 유리 (슬롯 1). 하늘 비치는 반사 유리 + 밤에 칸별로 켜지는 불빛 (2026-12-03, D-24) ──
+# 칸(1.6 m × 3.6 m)은 월드 좌표로 나눕니다 — 모델의 실제 창틀과 정확히 맞지 않아도 칸마다 불이 따로 켜져 보이면 충분.
+def build_window():
+    n = "M_FPG_Window"
+    m = new_material(n)
+    color = vec(m, "Color", (0.1, 0.14, 0.18, 1), -800, 0)
+    win = vec(m, "WindowColor", (1.0, 0.78, 0.45, 1), -800, 120)
+    strength = scal(m, "WindowStrength", 2.5, -800, 240)
+    lit_ratio = scal(m, "LitRatio", 0.35, -800, 300)
+    wp = node(m, unreal.MaterialExpressionWorldPosition, -800, 380)
+    nws = node(m, unreal.MaterialExpressionVertexNormalWS, -800, 480)
+    depth = node(m, unreal.MaterialExpressionPixelDepth, -800, 560)
+    base = custom(m, HASH + """
+float3 an = abs(N);
+float u = (an.x > an.y) ? WP.y : WP.x;
+float2 id = floor(float2(u / 160.0, WP.z / 360.0));
+float v = fpg_h(id * 0.37 + floor(WP.xy / 1700.0));
+return C * (0.75 + 0.5 * v);
+""" + UNHASH, [("C", color, ""), ("WP", wp, ""), ("N", nws, "")], F3, -350, 0)
+    emis = custom(m, HASH + """
+float3 an = abs(N);
+float u = (an.x > an.y) ? WP.y : WP.x;
+float2 id = floor(float2(u / 160.0, WP.z / 360.0)) + floor(WP.xy / 1700.0) * 13.0;
+float h = fpg_h(id);
+float lit = step(h, R) * (0.55 + 0.45 * frac(h * 7.13));
+float fade = saturate(1 - (D - 150000.0) / 300000.0);
+return W * S * lerp(R * 0.12, lit, fade) * step(an.z, 0.6);
+""" + UNHASH, [("WP", wp, ""), ("N", nws, ""), ("D", depth, ""), ("W", win, ""), ("S", strength, ""), ("R", lit_ratio, "")], F3, -350, 250)
+    MEL.connect_material_property(base, "", MP.MP_BASE_COLOR)
+    MEL.connect_material_property(emis, "", MP.MP_EMISSIVE_COLOR)
+    MEL.connect_material_property(custom(m, "return 0.12;", [], F1, -350, 450), "", MP.MP_ROUGHNESS)
+    MEL.connect_material_property(custom(m, "return 0.35;", [], F1, -350, 520), "", MP.MP_METALLIC)
+    MEL.connect_material_property(custom(m, "return 0.9;", [], F1, -350, 590), "", MP.MP_SPECULAR)
+    finish(m, n)
+
+
 def main():
     if not EAL.does_directory_exist(PATH):
         EAL.make_directory(PATH)
-    for build in (build_surface, build_aircraft, build_glow, build_glass, build_water, build_terrain, build_ground, build_building):
+    for build in (build_surface, build_aircraft, build_glow, build_glass, build_water, build_terrain, build_ground, build_building,
+                  build_facade, build_window):
         build()
     unreal.log("FPG materials: all done")
 
