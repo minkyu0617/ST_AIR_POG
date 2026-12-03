@@ -10,8 +10,9 @@ import os
 import unreal
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..", "SourceArt"))
-# 원본 폴더 → 에셋 폴더 (나무·관목은 D-25)
-FOLDERS = [("Buildings", "/Game/FPG/Meshes/Buildings"), ("Props", "/Game/FPG/Meshes/Props")]
+# 원본 폴더 → 에셋 폴더 (나무·관목은 D-25, 랜드마크는 D-26)
+FOLDERS = [("Buildings", "/Game/FPG/Meshes/Buildings"), ("Props", "/Game/FPG/Meshes/Props"),
+           ("Landmarks", "/Game/FPG/Meshes/Landmarks")]   # 랜드마크·다리 주탑·절벽 (D-26)
 EAL = unreal.EditorAssetLibrary
 
 
@@ -65,7 +66,7 @@ def import_folder(SRC, DST):
             except Exception as e:
                 unreal.log_warning(f"FPG import: {name} 충돌 추가 실패 ({e})")
         mats = mesh.get_editor_property("static_materials")
-        unreal.log(f"FPG import: {name} slots={[str(m.material_slot_name) for m in mats]} bounds={mesh.get_bounds().box_extent}")
+        unreal.log(f"FPG import: {name} slots={[str(m.material_slot_name) for m in mats]} bounds={mesh.get_bounds().box_extent} origin={mesh.get_bounds().origin}")
         EAL.save_asset(path, only_if_is_dirty=False)
 
     # Interchange 가 재질을 만들었다면 지웁니다 (슬롯 이름만 필요)

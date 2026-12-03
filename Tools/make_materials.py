@@ -204,11 +204,16 @@ def build_glass():
 #   인도, 횡단보도, 블록 안은 포장·주차장. 도로 배치 공식은 C++ FPGRoadGrid 와 같아야 합니다 (건물·가로수가 피해 감).
 # Urban=0 (자연): 풀·마른 풀·맨흙이 섞인 여러 크기의 얼룩 — 바둑판 무늬 없이.
 ROAD_HLSL = """
-float2 p = WP.xy / 100.0;
+// 격자 좌표 = 월드 m 를 GA 만큼 거꾸로 회전 (C++ FPGRoadGrid::ToLocal 과 같음, D-26)
+float2 wpm = WP.xy / 100.0;
+float ca = cos(GA), sa = sin(GA);
+float2 p = float2(ca * wpm.x + sa * wpm.y, -sa * wpm.x + ca * wpm.y);
+float2 G = float2(GX, GY);
+float2 MJ = max(float2(MX, MY), 1.0);
 float2 t = p / G - 0.5;
 float2 k = floor(t + 0.5);
 float2 d = abs(p - (k + 0.5) * G);
-float2 major = 1.0 - step(0.5, abs(k - 5.0 * floor(k / 5.0)));
+float2 major = 1.0 - step(0.5, abs(k - MJ * floor(k / MJ)));
 float2 rh = lerp(5.5, 14.0, major);
 float2 wh = rh + lerp(2.5, 4.5, major);
 """
@@ -220,7 +225,11 @@ def build_ground():
     color = vec(m, "Color", (0.25, 0.27, 0.25, 1), -700, 0)
     wp = node(m, unreal.MaterialExpressionWorldPosition, -700, 150)
     depth = node(m, unreal.MaterialExpressionPixelDepth, -700, 300)
-    grid = scal(m, "GridMeters", 160.0, -700, 400)
+    gx = scal(m, "GridX", 160.0, -900, 400)
+    gy = scal(m, "GridY", 160.0, -900, 460)
+    mx = scal(m, "MajorX", 5.0, -900, 520)
+    my = scal(m, "MajorY", 5.0, -900, 580)
+    ga = scal(m, "GridAngle", 0.0, -900, 640)
     urban = scal(m, "Urban", 1.0, -700, 480)
     base = custom(m, HASH + VNOISE + ROAD_HLSL + """
 // ── 공통 얼룩 ──
@@ -279,7 +288,7 @@ float3 avg = lerp(C * 0.85, asphalt, 0.18);
 urb = lerp(avg, urb, mid * 0.8 + 0.2 * onRoad);
 
 return lerp(nat, urb, U);
-""" + UNVNOISE + UNHASH, [("C", color, ""), ("WP", wp, ""), ("D", depth, ""), ("G", grid, ""), ("U", urban, "")], F3, -300, 0)
+""" + UNVNOISE + UNHASH, [("C", color, ""), ("WP", wp, ""), ("D", depth, ""), ("GX", gx, ""), ("GY", gy, ""), ("MX", mx, ""), ("MY", my, ""), ("GA", ga, ""), ("U", urban, "")], F3, -300, 0)
     rough = custom(m, "return lerp(0.95, 0.88, U);", [("U", urban, "")], F1, -300, 300)
     MEL.connect_material_property(base, "", MP.MP_BASE_COLOR)
     MEL.connect_material_property(rough, "", MP.MP_ROUGHNESS)
@@ -502,6 +511,7 @@ def build_window():
     win = vec(m, "WindowColor", (1.0, 0.78, 0.45, 1), -800, 120)
     strength = scal(m, "WindowStrength", 2.5, -800, 240)
     lit_ratio = scal(m, "LitRatio", 0.35, -800, 300)
+    panel = scal(m, "PanelVariation", 1.0, -800, 340)   # 칸마다 밝기 차 — 랜드마크 매끈한 유리는 낮춤 (D-26)
     wp = node(m, unreal.MaterialExpressionWorldPosition, -800, 380)
     nws = node(m, unreal.MaterialExpressionVertexNormalWS, -800, 480)
     depth = node(m, unreal.MaterialExpressionPixelDepth, -800, 560)
@@ -510,8 +520,8 @@ float3 an = abs(N);
 float u = (an.x > an.y) ? WP.y : WP.x;
 float2 id = floor(float2(u / 160.0, WP.z / 360.0));
 float v = fpg_h(id * 0.37 + floor(WP.xy / 1700.0));
-return C * (0.75 + 0.5 * v);
-""" + UNHASH, [("C", color, ""), ("WP", wp, ""), ("N", nws, "")], F3, -350, 0)
+return C * (1.0 + (v - 0.5) * 0.5 * P);
+""" + UNHASH, [("C", color, ""), ("WP", wp, ""), ("N", nws, ""), ("P", panel, "")], F3, -350, 0)
     emis = custom(m, HASH + """
 float3 an = abs(N);
 float u = (an.x > an.y) ? WP.y : WP.x;

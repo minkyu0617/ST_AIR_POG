@@ -496,7 +496,33 @@ void AFPGAircraftPawn::StartAutoShotSequence()
 		}
 	});
 	At(20.f, [this]()            { TakeShot(TEXT("6_street"), false); });
-	At(22.f, []()                { FPlatformMisc::RequestExit(false, TEXT("FPGAutoShot")); });
+	// 랜드마크 근접 (D-26) — 실제 사진과 비교할 수 있게, 맵마다 최대 4 개
+	for (int32 i = 0; i < 4; ++i)
+	{
+		At(21.f + i * 2.f, [this, WeakBlockout, i]()
+		{
+			APlayerController* PC = Cast<APlayerController>(GetController());
+			AFPGMapBlockout* B = WeakBlockout.Get();
+			if (!PC || !B || !B->GetLandmarkSpots().IsValidIndex(i)) { return; }
+			const TPair<FVector, double>& Spot = B->GetLandmarkSpots()[i];
+			const double H = FMath::Max(Spot.Value, 60.0 * 100.0);
+			const FVector Dir = (Spot.Key - SpawnLocation).GetSafeNormal2D();
+			const FVector Side(-Dir.Y, Dir.X, 0.0);
+			const FVector Target = Spot.Key + FVector(0, 0, H * 0.45);
+			const FVector Loc = Spot.Key - (Dir * 0.8 + Side * 0.6).GetSafeNormal() * FMath::Max(H * 1.15, 260.0 * 100.0) + FVector(0, 0, H * 0.55);
+			if (ACameraActor* Cam = GetWorld()->SpawnActor<ACameraActor>(Loc, (Target - Loc).Rotation()))
+			{
+				Cam->GetCameraComponent()->SetFieldOfView(55.f);
+				PC->SetViewTarget(Cam);
+			}
+		});
+		At(22.f + i * 2.f, [this, WeakBlockout, i]()
+		{
+			AFPGMapBlockout* B = WeakBlockout.Get();
+			if (B && B->GetLandmarkSpots().IsValidIndex(i)) { TakeShot(FString::Printf(TEXT("7_landmark%d"), i + 1), false); }
+		});
+	}
+	At(30.f, []()                { FPlatformMisc::RequestExit(false, TEXT("FPGAutoShot")); });
 }
 
 void AFPGAircraftPawn::Tick(float DeltaSeconds)

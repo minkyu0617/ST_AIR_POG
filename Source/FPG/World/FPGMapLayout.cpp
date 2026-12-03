@@ -107,6 +107,7 @@ namespace FPGMapLayout
 			FMapData& Map = OutMaps.FindOrAdd(Row.MapId);
 			Map.MapId = Row.MapId;
 			Map.Rows.Add(Row);
+			Map.RowIds.Add(Key);
 
 			if (Row.Kind == KindMeta)
 			{

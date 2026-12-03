@@ -33,6 +33,12 @@ New-Item -ItemType Directory -Force $Props | Out-Null
 & $Blender -b --factory-startup -P (Join-Path $PSScriptRoot 'make_props.py') -- $Props |
     Select-String -Pattern 'FPG prop|Error|Traceback' | ForEach-Object { $_.Line }
 if ($LASTEXITCODE -ne 0) { Write-Host "Blender(소품) 실패 (exit $LASTEXITCODE)" -ForegroundColor Red; exit 1 }
+# 랜드마크·다리 주탑·절벽 (D-26)
+$Lm = Join-Path $RepoRoot 'SourceArt\Landmarks'
+New-Item -ItemType Directory -Force $Lm | Out-Null
+& $Blender -b --factory-startup -P (Join-Path $PSScriptRoot 'make_landmarks.py') -- $Lm |
+    Select-String -Pattern 'FPG landmark|Error|Traceback' | ForEach-Object { $_.Line }
+if ($LASTEXITCODE -ne 0) { Write-Host "Blender(랜드마크) 실패 (exit $LASTEXITCODE)" -ForegroundColor Red; exit 1 }
 if ($SkipImport) { return }
 
 $Cmd = Join-Path $EngineDir 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe'

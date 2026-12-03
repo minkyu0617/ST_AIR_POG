@@ -84,6 +84,23 @@ namespace
 	}
 
 	/**
+	 * 맵별 도로 격자 (2026-12-03, docs/14 D-26) — 실제 도시 사진·지도를 참고한 아트 값.
+	 * - 뉴욕: 맨해튼 1811 격자. 섬이 지도 북쪽에서 약 29° 기울어 있고(데이터 폴리곤도 28.8°),
+	 *   스트리트 간격 약 80 m(264 ft), 애버뉴 간격 약 260 m. 애버뉴는 전부 넓은 길, 스트리트는 10 개마다 큰 길(14th·23rd·34th…).
+	 * - 런던: 격자 도시가 아님 — 작은 블록(약 110~130 m)을 살짝 돌려 미국식 바둑판 인상을 줄입니다.
+	 * - 상하이: 푸시 쪽 도로가 남북에서 약 10° 기울어진 중간 크기 블록.
+	 * - 서울: 강남 격자처럼 큰 블록 (기본값).
+	 */
+	FPGRoadGrid::FConfig GridFor(FName MapId)
+	{
+		FPGRoadGrid::FConfig C;
+		if (MapId == TEXT("MAP_NEW_YORK")) { C.Pitch[0] = 80.0; C.Pitch[1] = 260.0; C.Major[0] = 10; C.Major[1] = 1; C.AngleDeg = 28.8; }
+		else if (MapId == TEXT("MAP_LONDON")) { C.Pitch[0] = 125.0; C.Pitch[1] = 105.0; C.Major[0] = 4; C.Major[1] = 4; C.AngleDeg = 14.0; }
+		else if (MapId == TEXT("MAP_SHANGHAI")) { C.Pitch[0] = 170.0; C.Pitch[1] = 140.0; C.Major[0] = 3; C.Major[1] = 4; C.AngleDeg = -10.0; }
+		return C;
+	}
+
+	/**
 	 * 영화 색보정 (2026-12-03, docs/14 D-22) — 맵마다 다른 필름 톤.
 	 * 공통 방향: 채도를 살짝 빼고, 그림자는 차갑게(청록), 밝은 곳은 따뜻하게 — 항공 액션 영화의 주황·청록 대비.
 	 * 화이트밸런스(K), 채도, 그림자 색, 하이라이트 색, 대비.
@@ -271,6 +288,7 @@ void AFPGMapBlockout::ClearGenerated()
 bool AFPGMapBlockout::Build()
 {
 	ClearGenerated();
+	LandmarkSpots.Reset();
 	// 플레이 중 맵을 바꾸면(FPGLoadMap) 태양·안개도 그 맵 분위기로 — 재질보다 먼저 (창문 불빛 값).
 	if (HasActorBegunPlay()) { ApplyMood(); } else { ApplyLocalMood(); }
 
@@ -300,7 +318,8 @@ bool AFPGMapBlockout::Build()
 		// 계속 세웁니다 — 일부가 틀려도 나머지는 날아보며 확인할 수 있어야 합니다.
 	}
 
-	// 지표(물·도심·자연) 지도와 나무 모델 (D-25)
+	// 지표(물·도심·자연) 지도와 나무 모델 (D-25), 맵별 도로 격자 (D-26)
+	FPGRoadGrid::Current() = GridFor(MapId);
 	CollectSurfaces();
 	LoadTreeMeshes();
 	Occupied.Reset();
@@ -348,8 +367,10 @@ bool AFPGMapBlockout::Build()
 
 	FRandomStream Stream(Data.Seed);
 	int32 AreaLayer = 0;
-	for (const FFPGMapLayoutRow& Row : Data.Rows)
+	for (int32 RowIndex = 0; RowIndex < Data.Rows.Num(); ++RowIndex)
 	{
+		const FFPGMapLayoutRow& Row = Data.Rows[RowIndex];
+		CurrentRowId = Data.RowIds.IsValidIndex(RowIndex) ? Data.RowIds[RowIndex] : NAME_None;
 		if      (Row.Kind == KindArea)     { BuildArea(Row, AreaLayer++); }
 		else if (Row.Kind == KindCluster)  { BuildCluster(Row, Stream); }
 		else if (Row.Kind == KindLandmark || Row.Kind == KindMountain) { BuildLandmark(Row); }
@@ -419,8 +440,19 @@ UMaterialInstanceDynamic* AFPGMapBlockout::GetMaterial(const FLinearColor& Color
 	{
 		// 도심 = 도로망, 자연(사바나·공원·둔치) = 풀·흙 (D-25). 도로 간격은 FPGRoadGrid 와 같아야 합니다.
 		const bool bRoads = bUrbanMap && SurfaceOfColor(Color, true) == ESurface::Urban;
+		if (!bUrbanMap && Kind == EKind::Ground)
+		{
+			// 케냐 대지구대 바닥: 사진(나쿠루·헬스게이트)은 붉은 사막이 아니라 누렇고 초록 도는 초원 (D-26)
+			const FLinearColor Savanna(0.2f, 0.17f, 0.07f);
+			MID->SetVectorParameterValue(TEXT("Color"), FLinearColor::LerpUsingHSV(Color, Savanna, 0.6f));
+		}
 		MID->SetScalarParameterValue(TEXT("Urban"), bRoads ? 1.f : 0.f);
-		MID->SetScalarParameterValue(TEXT("GridMeters"), (float)FPGRoadGrid::GridMeters);
+		const FPGRoadGrid::FConfig& Grid = FPGRoadGrid::Current();
+		MID->SetScalarParameterValue(TEXT("GridX"), (float)Grid.Pitch[0]);
+		MID->SetScalarParameterValue(TEXT("GridY"), (float)Grid.Pitch[1]);
+		MID->SetScalarParameterValue(TEXT("MajorX"), (float)Grid.Major[0]);
+		MID->SetScalarParameterValue(TEXT("MajorY"), (float)Grid.Major[1]);
+		MID->SetScalarParameterValue(TEXT("GridAngle"), (float)FMath::DegreesToRadians(Grid.AngleDeg));
 	}
 	Materials.Add(Key, MID);
 	return MID;
@@ -439,7 +471,51 @@ UInstancedStaticMeshComponent* AFPGMapBlockout::GetBatch(UStaticMesh* Mesh, cons
 	ISM->SetupAttachment(SceneRoot);
 	ISM->SetMobility(EComponentMobility::Static);
 	ISM->SetStaticMesh(Mesh);
-	ISM->SetMaterial(0, GetMaterial(Color));
+	if (CurrentKind == LandmarkKind)
+	{
+		// 랜드마크 모델 (D-26) — 슬롯 이름으로: Main 데이터 색 · Glass 유리 · Trim 짙은 금속/지붕 · Accent 발광 색 · Stone 밝은 석재
+		const bool bTerrain = Mesh->GetName().Contains(TEXT("Escarpment"));   // 절벽: 풀 덮인 대지 + 붉은 암벽 (무광)
+		const TArray<FStaticMaterial>& Slots = Mesh->GetStaticMaterials();
+		for (int32 i = 0; i < Slots.Num(); ++i)
+		{
+			const FString Name = Slots[i].MaterialSlotName.ToString();
+			UMaterialInterface* Mat = nullptr;
+			if (bTerrain)
+			{
+				TGuardValue<uint8> G(CurrentKind, K(EKind::Terrain));
+				Mat = GetMaterial(Name.StartsWith(TEXT("Accent")) ? LandmarkAccent : Color);
+			}
+			else if (Name.StartsWith(TEXT("Glass")))
+			{
+				// 건물 색이 살짝 비치는 반사 유리 (63 빌딩 금빛, 상하이 타워 청록 등)
+				TGuardValue<uint8> G(CurrentKind, K(EKind::Window));
+				const FLinearColor Tint = FMath::Lerp(FLinearColor(0.22f, 0.26f, 0.3f), Color, 0.4f) * 0.9f;   // HSV 보간은 색상환을 돌아 초록이 됐습니다
+				UMaterialInstanceDynamic* Glass = GetMaterial(FLinearColor(Tint.R, Tint.G, Tint.B, 1.f));
+				Glass->SetScalarParameterValue(TEXT("PanelVariation"), 0.3f);   // 매끈한 커튼월 (샤드·상하이 타워)
+				Mat = Glass;
+			}
+			else if (Name.StartsWith(TEXT("Trim")))
+			{
+				TGuardValue<uint8> G(CurrentKind, K(EKind::Surface));
+				Mat = GetMaterial(FLinearColor(0.2f, 0.21f, 0.22f));   // 슬레이트·납 지붕, 철골
+			}
+			else if (Name.StartsWith(TEXT("Accent")))
+			{
+				TGuardValue<uint8> G(CurrentKind, K(EKind::Surface));
+				Mat = GetMaterial(LandmarkAccent);
+			}
+			else
+			{
+				TGuardValue<uint8> G(CurrentKind, K(EKind::Facade));
+				Mat = GetMaterial(Name.StartsWith(TEXT("Stone")) ? FLinearColor(0.72f, 0.7f, 0.65f) : Color);
+			}
+			ISM->SetMaterial(i, Mat);
+		}
+	}
+	else
+	{
+		ISM->SetMaterial(0, GetMaterial(Color));
+	}
 	if (CurrentKind == K(EKind::Foliage) && Mesh->GetStaticMaterials().Num() >= 2)
 	{
 		// 나무: 0 잎 · 1 줄기 (Tools/blender/make_props.py). 충돌 없음 — 수만 그루라 물리 몸체를 만들지 않습니다.
@@ -468,7 +544,7 @@ UInstancedStaticMeshComponent* AFPGMapBlockout::GetBatch(UStaticMesh* Mesh, cons
 		}
 		ISM->SetMaterial(2, Trim);
 	}
-	const bool bCollide = (bSolid || bObstacleCollision) && CurrentKind != K(EKind::Foliage);
+	const bool bCollide = (bSolid || bObstacleCollision) && CurrentKind != K(EKind::Foliage) && CurrentKind != LandmarkKind;
 	ISM->SetCollisionProfileName(bCollide ? TEXT("BlockAll") : TEXT("NoCollision"));
 	ISM->SetCastShadow(true);
 	ISM->RegisterComponent();
@@ -760,6 +836,13 @@ void AFPGMapBlockout::BuildLandmark(const FFPGMapLayoutRow& Row)
 	if (Row.Shape == TEXT("Ring"))
 	{
 		const double NormalYaw = Pts.Num() >= 2 ? YawOf(Dir2D(P0, PxToWorld(Pts[1]))) : 0.0;
+		if (UStaticMesh* Eye = CurrentRowId.IsNone() ? nullptr : LoadLandmark(CurrentRowId.ToString()))
+		{
+			// 런던 아이 모델 (D-26): 바퀴 축 = 모델 Y → 데이터의 법선 방향. 지름 120 m 기준.
+			AddLandmarkModel(Eye, Color, Color, FVector(P0, Base), W / (120.0 * M), NormalYaw - 90.0);
+			AddLabel(Row.Label, FVector(P0, Base + W + 20.0 * M), FLinearColor::White);
+			return;
+		}
 		AddRing(Color, FVector(P0, Base + W * 0.5), W, FMath::Max(4.0 * M, W * 0.04), NormalYaw);
 		AddShape(CubeMesh, Color * 0.7f, P0, 0.0, FVector(12.0 * M, 12.0 * M, Base), NormalYaw);   // 지지대
 		AddLabel(Row.Label, FVector(P0, Base + W + 20.0 * M), FLinearColor::White);
@@ -784,6 +867,9 @@ void AFPGMapBlockout::BuildLandmark(const FFPGMapLayoutRow& Row)
 		AddLabel(Row.Label, FVector(P0, Base + H + 30.0 * M), FLinearColor::White);
 		return;
 	}
+
+	// 실제 형태 모델 (D-26) — 없으면 아래 기본 도형
+	if (BuildLandmarkModel(Row, P0, Base, W, H)) { return; }
 
 	if (Row.Shape == TEXT("Cone"))
 	{
@@ -810,12 +896,16 @@ void AFPGMapBlockout::BuildWall(const FFPGMapLayoutRow& Row)
 	// 벽 = 지형 절벽(케냐 대지구대 단층애 등). 판자 같은 상자 대신 길게 늘인 능선 메시를 겹쳐 울퉁불퉁한 벼랑으로 (D-25).
 	// 충돌은 예전 상자가 그대로 맡습니다 (보이지 않게).
 	const uint32 Seed = GetTypeHash(Row.Points);
+	// 실제 단층애 모델 (D-26) — 헬스게이트 사진처럼 평평한 꼭대기 + 수직 암벽. 없으면 능선 메시 (D-25)
+	const bool bEscarpment = BuildEscarpment(Row, Pts);
 	for (int32 i = 0; i + 1 < Pts.Num(); ++i)
 	{
 		const FVector2D A = PxToWorld(Pts[i]), B = PxToWorld(Pts[i + 1]);
 		const double Len = FVector2D::Distance(A, B);
 		const FVector2D Dir = Dir2D(A, B);
 		const double Yaw = YawOf(Dir);
+		if (bEscarpment) { /* 모델로 이미 세움 */ }
+		else
 		{
 			TGuardValue<uint8> KindGuard(CurrentKind, K(EKind::Terrain));
 			// 조각을 촘촘히 겹치고 길게 늘여 봉우리들이 이어진 능선이 되게 (따로 서면 톱니처럼 보였습니다)
@@ -977,7 +1067,9 @@ void AFPGMapBlockout::LoadBuildingModels()
 	// 이름 · 등급 (Tools/blender/make_buildings.py 의 VARIANTS 와 맞춤)
 	static const TPair<const TCHAR*, int32> Names[] = {
 		{ TEXT("Shop_A"), 0 }, { TEXT("Shop_B"), 0 }, { TEXT("Apt_A"), 1 }, { TEXT("Apt_B"), 1 },
-		{ TEXT("Office_A"), 2 }, { TEXT("Office_B"), 2 }, { TEXT("Tower_A"), 3 }, { TEXT("Tower_B"), 3 } };
+		{ TEXT("Office_A"), 2 }, { TEXT("Office_B"), 2 }, { TEXT("Tower_A"), 3 }, { TEXT("Tower_B"), 3 },
+		{ TEXT("Terrace_A"), ClassTerrace }, { TEXT("Terrace_B"), ClassTerrace }, { TEXT("Brownstone_A"), ClassBrownstone },
+		{ TEXT("Deco_A"), ClassDeco }, { TEXT("Deco_B"), ClassDeco }, { TEXT("Classic_A"), ClassClassic }, { TEXT("Classic_B"), ClassClassic } };
 	for (const TPair<const TCHAR*, int32>& N : Names)
 	{
 		const FString Path = FString::Printf(TEXT("/Game/FPG/Meshes/Buildings/SM_FPG_Bldg_%s.SM_FPG_Bldg_%s"), N.Key, N.Key);
@@ -1008,6 +1100,15 @@ bool AFPGMapBlockout::AddBuildingModel(const FLinearColor& RowColor, const FVect
 	else if (Hm < 160.0) { Want = Roll < 0.35f ? 1 : 2; }
 	else                 { Want = Roll < 0.3f ? 2 : 3; }
 
+	// 도시 양식 (D-26, 실제 사진 참고) — 런던: 낮은 곳은 벽돌 테라스, 중층은 석조 / 뉴욕: 브라운스톤, 전쟁 전 벽돌 고층(옥상 물탱크)
+	// 상하이 와이탄 행: 신고전 석조. 해당 모델이 없으면 원래 등급으로.
+	auto Has = [this](int32 C) { for (const FBuildingModel& B : BuildingModels) { if (B.Class == C) { return true; } } return false; };
+	int32 Styled = Want;
+	if (CurrentRowId == TEXT("SH_BUND")) { Styled = ClassClassic; }
+	else if (MapId == TEXT("MAP_LONDON")) { Styled = Hm < 24.0 ? ClassTerrace : (Hm < 70.0 && Roll < 0.6f ? ClassClassic : Want); }
+	else if (MapId == TEXT("MAP_NEW_YORK")) { Styled = Hm < 24.0 ? ClassBrownstone : (Hm < 130.0 && Roll < 0.75f ? ClassDeco : Want); }
+	if (Has(Styled)) { Want = Styled; }
+
 	const FBuildingModel* Best = nullptr;
 	double BestErr = TNumericLimits<double>::Max();
 	for (const FBuildingModel& B : BuildingModels)
@@ -1027,7 +1128,8 @@ bool AFPGMapBlockout::AddBuildingModel(const FLinearColor& RowColor, const FVect
 	// 외벽 색: 맵 색을 바탕으로 콘크리트 · 밝은 석재 · 흰 도장(아파트)
 	FLinearColor C = RowColor;
 	const float Pick = Stream.FRand();
-	if (Best->Class == 1)      { C = FLinearColor::LerpUsingHSV(RowColor, FLinearColor(0.82f, 0.8f, 0.76f), 0.7f); }
+	if (StyleWallColor(Best->Class, Stream, C)) {}
+	else if (Best->Class == 1) { C = FLinearColor::LerpUsingHSV(RowColor, FLinearColor(0.82f, 0.8f, 0.76f), 0.7f); }
 	else if (Pick < 0.35f)     { C = RowColor * FLinearColor(1.15f, 1.06f, 0.92f); }
 	C = FLinearColor(FMath::Min(C.R, 1.f), FMath::Min(C.G, 1.f), FMath::Min(C.B, 1.f), 1.f);
 
@@ -1037,9 +1139,9 @@ bool AFPGMapBlockout::AddBuildingModel(const FLinearColor& RowColor, const FVect
 	if (bUrbanMap)
 	{
 		const int32 Quarter = Stream.RandRange(0, 3);
-		UseYaw = 90.0 * Quarter;
+		UseYaw = 90.0 * Quarter + FPGRoadGrid::Current().AngleDeg;
 		const FVector2D HalfM = (Quarter % 2 == 0) ? FVector2D(Size.X, Size.Y) * 0.5 / M : FVector2D(Size.Y, Size.X) * 0.5 / M;
-		const FVector2D Pm = Center / M;
+		const FVector2D Pm = FPGRoadGrid::ToLocal(Center / M);   // 격자 좌표 (맵별 회전, D-26)
 		const FIntPoint Blk = FPGRoadGrid::Block(Pm);
 		if (IsParkBlock(Blk)) { return true; }
 		const FBox2D In = FPGRoadGrid::BlockInterior(Blk);
@@ -1051,7 +1153,7 @@ bool AFPGMapBlockout::AddBuildingModel(const FLinearColor& RowColor, const FVect
 		TArray<FBox2D>& Taken = Occupied.FindOrAdd(Blk);
 		for (const FBox2D& T : Taken) { if (T.Intersect(Foot2)) { return true; } }
 		Taken.Add(Foot2);
-		Where = Cm * M;
+		Where = FPGRoadGrid::ToWorld(Cm) * M;
 		if (IsBlockedForScatter(Data.Frame.ToPx(Where), MetersToPx(FMath::Max(HalfM.X, HalfM.Y)))) { return true; }
 	}
 	TGuardValue<uint8> G(CurrentKind, K(EKind::Facade));

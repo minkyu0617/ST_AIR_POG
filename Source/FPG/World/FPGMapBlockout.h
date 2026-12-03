@@ -72,6 +72,8 @@ public:
 	/** 경로(Route) 행들의 월드 폴리라인 — 고도는 행의 Altitude. Build() 후에 유효. */
 	void GetRoutePaths(TArray<TArray<FVector>>& Out) const;
 	void GetPois(TArray<FPoiInfo>& Out) const;
+	/** 실제 형태 모델로 세운 랜드마크 (바닥 중심, 높이 cm) — 자동 촬영용 (D-26) */
+	const TArray<TPair<FVector, double>>& GetLandmarkSpots() const { return LandmarkSpots; }
 	/** 전투 공역 경계 (Zone/Boundary). 없으면 false. */
 	bool GetBoundary(FVector& OutCenter, double& OutRadius) const;
 
@@ -134,6 +136,20 @@ private:
 	void BuildSkyPlatform(const FVector& DeckCenter, double Diameter, const FLinearColor& Accent);
 	/** 보이지 않는 충돌 전용 배치의 재질 종류 표시 */
 	static constexpr uint8 ColliderKind = 250;
+	/** 랜드마크 모델 배치 — 슬롯 이름(Main·Glass·Trim·Accent·Stone)으로 재질을 겁니다 (D-26) */
+	static constexpr uint8 LandmarkKind = 251;
+	/** 지금 세우는 행의 데이터 ID (Build 루프가 정함) */
+	FName CurrentRowId;
+	/** 랜드마크 Accent 슬롯 색 (GetBatch 가 읽음) */
+	FLinearColor LandmarkAccent = FLinearColor::White;
+	UPROPERTY(Transient) TMap<FName, TObjectPtr<UStaticMesh>> LandmarkMeshes;
+	TArray<TPair<FVector, double>> LandmarkSpots;
+	/** /Game/FPG/Meshes/Landmarks/SM_FPG_LM_<Name> — 없으면 nullptr (Tools/blender/make_landmarks.py) */
+	UStaticMesh* LoadLandmark(const FString& Name);
+	/** 모델 원점 기준 배치. Origin = 월드(cm), Scale = 균일 배율 */
+	void AddLandmarkModel(UStaticMesh* Mesh, const FLinearColor& Color, const FLinearColor& Accent, const FVector& Origin, double Scale, double YawDeg);
+	/** 실제 형태 모델로 랜드마크를 세웠으면 true */
+	bool BuildLandmarkModel(const FFPGMapLayoutRow& Row, const FVector2D& P0, double Base, double W, double H);
 	/** 이번 Build 에서 세운 산의 중심 (만년설 원뿔 중복 제거용) */
 	TArray<FVector2D> MountainPeaks;
 	void AddLabel(const FString& Text, const FVector& Location, const FLinearColor& Color);
@@ -162,7 +178,11 @@ private:
 	UPROPERTY() TObjectPtr<UMaterialInterface> BaseMaterial;
 
 	/** Blender 로 만든 건물 모델 (Tools/blender/make_buildings.ps1, D-24). 없으면 상자 조합으로 되돌아갑니다. */
-	struct FBuildingModel { UStaticMesh* Mesh = nullptr; double Height = 0.0; int32 Class = 0; };   // Class: 0 상가 1 아파트 2 오피스 3 초고층
+	// Class: 0 상가 1 아파트 2 오피스 3 초고층 · 도시 양식(D-26) 4 런던 테라스 5 뉴욕 브라운스톤 6 뉴욕 벽돌 고층(아르데코) 7 신고전 석조
+	struct FBuildingModel { UStaticMesh* Mesh = nullptr; double Height = 0.0; int32 Class = 0; };
+	enum : int32 { ClassShop = 0, ClassApt = 1, ClassOffice = 2, ClassTower = 3, ClassTerrace = 4, ClassBrownstone = 5, ClassDeco = 6, ClassClassic = 7 };
+	/** 도시 양식 외벽 색 (실제 사진 참고) — 없으면 false */
+	bool StyleWallColor(int32 Class, FRandomStream& Stream, FLinearColor& Out) const;
 	TArray<FBuildingModel> BuildingModels;
 	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMesh>> BuildingModelRefs;
 	void LoadBuildingModels();
@@ -203,6 +223,8 @@ private:
 	void BuildRiverBanks(const TArray<FVector2D>& PtsPx, double HalfWidthM);
 	void BuildShoreline(const TArray<FVector2D>& PolyPx);
 	void BuildBridge(const FFPGMapLayoutRow& Row, const TArray<FVector2D>& Pts);
+	/** 케냐 대지구대 단층애 — 평평한 대지 + 수직 암벽 + 너덜 사면 모델을 이어 붙임 (D-26). 모델이 없으면 false */
+	bool BuildEscarpment(const FFPGMapLayoutRow& Row, const TArray<FVector2D>& Pts);
 
 	UPROPERTY(Transient) TArray<TObjectPtr<UActorComponent>> Generated;
 	UPROPERTY(Transient) TMap<FString, TObjectPtr<UInstancedStaticMeshComponent>> Batches;

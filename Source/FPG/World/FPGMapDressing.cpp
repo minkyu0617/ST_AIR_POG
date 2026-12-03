@@ -181,8 +181,13 @@ void AFPGMapBlockout::AddStrip(UStaticMesh* Mesh, const FLinearColor& Color, con
 void AFPGMapBlockout::DressCity(FRandomStream& Stream)
 {
 	using namespace FPGRoadGrid;
-	const FVector2D W0 = PxToWorld(FVector2D(0.0, 0.0)) / M, W1 = PxToWorld(Data.CanvasPx) / M;
-	const FBox2D Bounds(FVector2D(FMath::Min(W0.X, W1.X), FMath::Min(W0.Y, W1.Y)), FVector2D(FMath::Max(W0.X, W1.X), FMath::Max(W0.Y, W1.Y)));
+	// 캔버스 네 모서리를 격자 좌표(로컬)로 — 격자가 돌아가 있을 수 있습니다 (D-26)
+	FBox2D Bounds(ForceInit);
+	for (const FVector2D& Corner : { FVector2D(0.0, 0.0), FVector2D(Data.CanvasPx.X, 0.0), FVector2D(0.0, Data.CanvasPx.Y), Data.CanvasPx })
+	{
+		Bounds += ToLocal(PxToWorld(Corner) / M);
+	}
+	const double GridYaw = Current().AngleDeg;
 	auto InCanvas = [this](const FVector2D& Px) { return Px.X >= 0.0 && Px.Y >= 0.0 && Px.X <= Data.CanvasPx.X && Px.Y <= Data.CanvasPx.Y; };
 	// 도시 바닥 위 높이 — 가장 위 Area 의 윗면 (BuildArea 의 층 공식과 같음)
 	auto TopAt = [this](const FVector2D& Px)
@@ -206,12 +211,12 @@ void AFPGMapBlockout::DressCity(FRandomStream& Stream)
 			const FIntPoint Blk(bx, by);
 			if (!IsParkBlock(Blk)) { Fill += FillBlock(Blk, Stream); continue; }
 			const FBox2D In = BlockInterior(Blk);
-			const FVector2D CPx = Data.Frame.ToPx(In.GetCenter() * M);
+			const FVector2D CPx = Data.Frame.ToPx(ToWorld(In.GetCenter()) * M);
 			if (!InCanvas(CPx) || SurfaceAt(CPx) != ESurface::Urban) { continue; }
 			if (IsBlockedForScatter(CPx, MetersToPx(In.GetExtent().GetMax()))) { continue; }
 			{
 				TGuardValue<uint8> G(CurrentKind, K(EKind::Ground));
-				AddShape(CubeMesh, Lawn, In.GetCenter() * M, OverlayZ - 0.3 * M, FVector(In.GetSize().X * M, In.GetSize().Y * M, 0.3 * M));
+				AddShape(CubeMesh, Lawn, ToWorld(In.GetCenter()) * M, OverlayZ - 0.3 * M, FVector(In.GetSize().X * M, In.GetSize().Y * M, 0.3 * M), GridYaw);
 			}
 			++Parks;
 			const int32 N = Stream.RandRange(14, 26);
@@ -221,7 +226,7 @@ void AFPGMapBlockout::DressCity(FRandomStream& Stream)
 				FVector2D P(Stream.FRandRange(In.Min.X + 4.0, In.Max.X - 4.0), Stream.FRandRange(In.Min.Y + 4.0, In.Max.Y - 4.0));
 				if (FMath::Abs(P.X - In.GetCenter().X) < 5.0 || FMath::Abs(P.Y - In.GetCenter().Y) < 5.0) { continue; }
 				const bool bBush = Stream.FRand() < 0.2f;
-				AddTree(bBush ? TreeBush : (Stream.FRand() < 0.8f ? TreeBroad : TreeConifer), FVector(P * M, OverlayZ),
+				AddTree(bBush ? TreeBush : (Stream.FRand() < 0.8f ? TreeBroad : TreeConifer), FVector(ToWorld(P) * M, OverlayZ),
 					bBush ? Stream.FRandRange(0.9f, 1.4f) : Stream.FRandRange(0.9f, 1.4f), bBush ? BushDry : ParkGreen, Stream);
 				++Trees;
 			}
@@ -234,18 +239,19 @@ void AFPGMapBlockout::DressCity(FRandomStream& Stream)
 	{
 		const double LoAcross = AxisIdx == 0 ? Bounds.Min.X : Bounds.Min.Y, HiAcross = AxisIdx == 0 ? Bounds.Max.X : Bounds.Max.Y;
 		const double LoAlong = AxisIdx == 0 ? Bounds.Min.Y : Bounds.Min.X, HiAlong = AxisIdx == 0 ? Bounds.Max.Y : Bounds.Max.X;
-		for (int64 Kl = FMath::FloorToInt64(LoAcross / GridMeters) - 1; LineAt(Kl) <= HiAcross; ++Kl)
+		const int32 OtherAx = 1 - AxisIdx;
+		for (int64 Kl = FMath::FloorToInt64(LoAcross / PitchOf(AxisIdx)) - 1; LineAt(Kl, AxisIdx) <= HiAcross; ++Kl)
 		{
-			if (!IsMajor(Kl) || LineAt(Kl) < LoAcross) { continue; }
-			const double Off = RoadHalfOf(Kl) + (WalkHalfOf(Kl) - RoadHalfOf(Kl)) * 0.5;
+			if (!IsMajor(Kl, AxisIdx) || LineAt(Kl, AxisIdx) < LoAcross) { continue; }
+			const double Off = RoadHalfOf(Kl, AxisIdx) + (WalkHalfOf(Kl, AxisIdx) - RoadHalfOf(Kl, AxisIdx)) * 0.5;
 			for (double S = LoAlong + Stream.FRandRange(0.f, (float)Spacing); S < HiAlong; S += Spacing)
 			{
-				const FAxis Cross = Axis(S);
+				const FAxis Cross = Axis(S, OtherAx);
 				if (Cross.Dist < Cross.WalkHalf + 5.0) { continue; }
 				for (const double Side : { -1.0, 1.0 })
 				{
-					const double Across = LineAt(Kl) + Side * Off;
-					const FVector2D Pm = AxisIdx == 0 ? FVector2D(Across, S) : FVector2D(S, Across);
+					const double Across = LineAt(Kl, AxisIdx) + Side * Off;
+					const FVector2D Pm = ToWorld(AxisIdx == 0 ? FVector2D(Across, S) : FVector2D(S, Across));
 					const FVector2D Px = Data.Frame.ToPx(Pm * M);
 					if (!InCanvas(Px) || SurfaceAt(Px) != ESurface::Urban || IsBlockedForScatter(Px, MetersToPx(4.0))) { continue; }
 					AddTree(TreeBroad, FVector(Pm * M, TopAt(Px)), Stream.FRandRange(0.7f, 0.95f), StreetGreen, Stream);
@@ -257,21 +263,40 @@ void AFPGMapBlockout::DressCity(FRandomStream& Stream)
 	UE_LOG(LogTemp, Log, TEXT("FPG 도심 꾸미기: 공원 %d 블록, 채움 건물 %d, 나무 %d 그루"), Parks, Fill, Trees);
 }
 
+bool AFPGMapBlockout::StyleWallColor(int32 Class, FRandomStream& Stream, FLinearColor& Out) const
+{
+	// 실제 사진 참고 외벽 색 (배치 수를 줄이려고 몇 가지로 고정)
+	// 런던: 런던 스톡 벽돌(누런 갈색) · 붉은 벽돌 · 흰 스투코 / 뉴욕: 브라운스톤 · 붉은 벽돌 · 황갈 벽돌·석회암 / 와이탄: 화강암·석회암
+	static const FLinearColor London[] = { FLinearColor(0.5f, 0.4f, 0.28f), FLinearColor(0.46f, 0.22f, 0.16f), FLinearColor(0.76f, 0.74f, 0.68f), FLinearColor(0.42f, 0.34f, 0.25f) };
+	static const FLinearColor NewYork[] = { FLinearColor(0.32f, 0.2f, 0.15f), FLinearColor(0.44f, 0.22f, 0.16f), FLinearColor(0.58f, 0.48f, 0.36f), FLinearColor(0.66f, 0.62f, 0.54f) };
+	static const FLinearColor Stone[] = { FLinearColor(0.66f, 0.62f, 0.54f), FLinearColor(0.58f, 0.55f, 0.5f), FLinearColor(0.72f, 0.68f, 0.6f) };
+	switch (Class)
+	{
+	case ClassTerrace:    Out = London[Stream.RandRange(0, 3)]; return true;
+	case ClassBrownstone: Out = NewYork[Stream.RandRange(0, 2)]; return true;
+	case ClassDeco:       Out = NewYork[Stream.RandRange(1, 3)]; return true;
+	case ClassClassic:    Out = Stone[Stream.RandRange(0, 2)]; return true;
+	default:              return false;
+	}
+}
+
 bool AFPGMapBlockout::PlaceModelAt(const FBuildingModel& Model, const FVector2D& CenterM, int32 Quarter, double Scale, const FLinearColor& Color)
 {
 	const FVector Ext = Model.Mesh->GetBounds().BoxExtent * Scale / M;   // m
 	const FVector2D HalfM = (Quarter % 2 == 0) ? FVector2D(Ext.X, Ext.Y) : FVector2D(Ext.Y, Ext.X);
+	// CenterM 은 격자 좌표(로컬 m, D-26)
 	const FIntPoint Blk = FPGRoadGrid::Block(CenterM);
 	const FBox2D In = FPGRoadGrid::BlockInterior(Blk).ExpandBy(-1.5);
+	const FVector2D WorldM = FPGRoadGrid::ToWorld(CenterM);
 	const FBox2D Foot(CenterM - HalfM, CenterM + HalfM);
 	if (!In.IsInside(Foot.Min) || !In.IsInside(Foot.Max)) { return false; }
 	const FBox2D Gap = Foot.ExpandBy(2.5);
 	TArray<FBox2D>& Taken = Occupied.FindOrAdd(Blk);
 	for (const FBox2D& T : Taken) { if (T.Intersect(Gap)) { return false; } }
-	if (IsBlockedForScatter(Data.Frame.ToPx(CenterM * M), MetersToPx(HalfM.GetMax()))) { return false; }
+	if (IsBlockedForScatter(Data.Frame.ToPx(WorldM * M), MetersToPx(HalfM.GetMax()))) { return false; }
 	Taken.Add(Gap);
 	TGuardValue<uint8> G(CurrentKind, K(EKind::Facade));
-	AddShape(Model.Mesh, Color, CenterM * M, 0.0, Model.Mesh->GetBounds().BoxExtent * 2.0 * Scale, 90.0 * Quarter);
+	AddShape(Model.Mesh, Color, WorldM * M, 0.0, Model.Mesh->GetBounds().BoxExtent * 2.0 * Scale, 90.0 * Quarter + FPGRoadGrid::Current().AngleDeg);
 	return true;
 }
 
@@ -279,16 +304,20 @@ int32 AFPGMapBlockout::FillBlock(const FIntPoint& Blk, FRandomStream& Stream)
 {
 	if (BuildingModels.Num() == 0) { return 0; }
 	const FBox2D In = FPGRoadGrid::BlockInterior(Blk);
-	const FVector2D CPx = Data.Frame.ToPx(In.GetCenter() * M);
+	const FVector2D CPx = Data.Frame.ToPx(FPGRoadGrid::ToWorld(In.GetCenter()) * M);
 	if (CPx.X < 0.0 || CPx.Y < 0.0 || CPx.X > Data.CanvasPx.X || CPx.Y > Data.CanvasPx.Y) { return 0; }
 	if (SurfaceAt(CPx) != ESurface::Urban) { return 0; }
 
 	TArray<const FBuildingModel*> Shops, Apts;
+	// 가장자리 저층: 런던은 벽돌 테라스, 뉴욕은 브라운스톤 줄집 — 벽을 맞대고 이어짐 (D-26, 실제 사진 참고)
+	const int32 EdgeClass = MapId == TEXT("MAP_LONDON") ? ClassTerrace : (MapId == TEXT("MAP_NEW_YORK") ? ClassBrownstone : ClassShop);
 	for (const FBuildingModel& B : BuildingModels)
 	{
-		if (B.Class == 0) { Shops.Add(&B); }
+		if (B.Class == EdgeClass) { Shops.Add(&B); }
 		if (B.Class == 1) { Apts.Add(&B); }
 	}
+	if (Shops.Num() == 0) { for (const FBuildingModel& B : BuildingModels) { if (B.Class == ClassShop) { Shops.Add(&B); } } }
+	const bool bRow = Shops.Num() > 0 && Shops[0]->Class != ClassShop;
 	// 외벽 색 — 콘크리트·베이지·회백 몇 가지 (배치 수 절약)
 	static const FLinearColor Walls[] = { FLinearColor(0.52f, 0.5f, 0.47f), FLinearColor(0.6f, 0.55f, 0.48f), FLinearColor(0.46f, 0.46f, 0.48f), FLinearColor(0.68f, 0.66f, 0.62f) };
 	int32 Placed = 0;
@@ -317,17 +346,23 @@ int32 AFPGMapBlockout::FillBlock(const FIntPoint& Blk, FRandomStream& Stream)
 		const bool bX = Edge < 2;                         // X 축을 따라가는 변
 		const double Fixed = bX ? (Edge == 0 ? In.Min.Y : In.Max.Y) : (Edge == 2 ? In.Min.X : In.Max.X);
 		const double Lo = bX ? In.Min.X : In.Min.Y, Hi = bX ? In.Max.X : In.Max.Y;
-		for (double T = Lo + Stream.FRandRange(4.f, 14.f); T < Hi - 8.0; T += Stream.FRandRange(22.f, 34.f))
+		double T = Lo + (bRow ? 1.0 : Stream.FRandRange(4.f, 14.f));
+		while (T < Hi - 8.0)
 		{
-			if (Stream.FRand() < 0.25f) { continue; }   // 빈 터·골목
 			const FBuildingModel* S = Shops[Stream.RandRange(0, Shops.Num() - 1)];
-			const double Scale = Stream.FRandRange(0.75f, 1.35f);
-			const int32 Quarter = bX ? 0 : 1;
+			const double Scale = bRow ? Stream.FRandRange(0.92f, 1.05f) : Stream.FRandRange(0.75f, 1.35f);
 			const FVector Ext = S->Mesh->GetBounds().BoxExtent * Scale / M;
+			const double Here = T + (bRow ? Ext.X : 0.0);
+			T += bRow ? Ext.X * 2.0 + 0.4 : Stream.FRandRange(22.f, 34.f);
+			if (Stream.FRand() < (bRow ? 0.08f : 0.25f)) { continue; }   // 빈 터·골목
+			// 줄집은 정면(모델 로컬 +Y — Blender −Y 가 뒤집힘)이 도로를 보게
+			const int32 Quarter = bRow ? (Edge == 0 ? 2 : (Edge == 1 ? 0 : (Edge == 2 ? 1 : 3))) : (bX ? 0 : 1);
 			const double Inset = Ext.Y + 2.5;   // PlaceModelAt 이 인도에서 1.5 m 를 더 띄웁니다
 			const double Sign = (Edge == 0 || Edge == 2) ? 1.0 : -1.0;
-			const FVector2D C = bX ? FVector2D(T, Fixed + Sign * Inset) : FVector2D(Fixed + Sign * Inset, T);
-			Placed += PlaceModelAt(*S, C, Quarter, Scale, Walls[Stream.RandRange(0, 3)]) ? 1 : 0;
+			const FVector2D C = bX ? FVector2D(Here, Fixed + Sign * Inset) : FVector2D(Fixed + Sign * Inset, Here);
+			FLinearColor Wall = Walls[Stream.RandRange(0, 3)];
+			StyleWallColor(S->Class, Stream, Wall);
+			Placed += PlaceModelAt(*S, C, Quarter, Scale, Wall) ? 1 : 0;
 		}
 	}
 	return Placed;
@@ -554,12 +589,25 @@ void AFPGMapBlockout::BuildBridge(const FFPGMapLayoutRow& Row, const TArray<FVec
 
 	if (H > 0.0)
 	{
-		// 현수교 — 주탑 2 기(다리 2 개 + 가로보), 주케이블(포물선), 행어
-		const double FA = 0.3, FB = 0.7;
+		// 다리 양식 (실제 사진 참고, D-26):
+		// - 타워 브리지: 고딕 석탑 2 기가 가깝게, 탑 사이 위쪽 보행 통로 2 줄, 현수 사슬은 바깥 경간에만
+		// - 난푸 대교: 사장교 — H 형 주탑에서 부채꼴 직선 케이블
+		// - 그 밖(브루클린·조지 워싱턴): 현수교 — 주탑 모델(<ID>_Tower)이 있으면 그것으로
+		const bool bTowerBridge = CurrentRowId == TEXT("LDN_TOWER_BRIDGE");
+		const bool bStayed = CurrentRowId == TEXT("SH_NANPU_BRIDGE");
+		const double FA = bTowerBridge ? 0.4 : 0.3, FB = bTowerBridge ? 0.6 : 0.7;
 		const double CableOff = W * 0.5 + 1.0 * M;
+		UStaticMesh* TowerMesh = CurrentRowId.IsNone() ? nullptr : LoadLandmark(CurrentRowId.ToString() + TEXT("_Tower"));
 		for (const double F : { FA, FB })
 		{
 			const FVector2D C = P0 + Dir * Len * F;
+			if (TowerMesh)
+			{
+				const FBoxSphereBounds TB = TowerMesh->GetBounds();
+				const double TS = H / FMath::Max(1.0, TB.Origin.Z + TB.BoxExtent.Z);
+				AddLandmarkModel(TowerMesh, Color, FLinearColor(1.f, 0.82f, 0.55f), FVector(C, 0.0), TS, Yaw);
+				continue;
+			}
 			for (const double S : { -1.0, 1.0 })
 			{
 				AddShape(CubeMesh, Color, C + Nrm * S * CableOff, 0.0, FVector(7.0 * M, 5.0 * M, H), Yaw);
@@ -569,10 +617,43 @@ void AFPGMapBlockout::BuildBridge(const FFPGMapLayoutRow& Row, const TArray<FVec
 				AddShape(CubeMesh, Color, C, H * Hb - 4.0 * M, FVector(5.0 * M, CableOff * 2.0 + 5.0 * M, 4.0 * M), Yaw);
 			}
 		}
+		if (bTowerBridge)
+		{
+			// 위쪽 보행 통로 (하늘색 철골)
+			const FVector2D A = P0 + Dir * Len * FA, Bp = P0 + Dir * Len * FB;
+			for (const double S : { -1.0, 1.0 })
+			{
+				AddShape(CubeMesh, Color, (A + Bp) * 0.5 + Nrm * S * W * 0.28, H * 0.68, FVector(FVector2D::Distance(A, Bp), 3.5 * M, 5.5 * M), Yaw);
+			}
+		}
+		if (bStayed)
+		{
+			// 사장교 부채꼴 케이블 — 탑 위쪽에서 상판으로 곧게
+			for (const double F : { FA, FB })
+			{
+				const FVector2D C = P0 + Dir * Len * F;
+				for (const double S : { -1.0, 1.0 })
+				{
+					for (int32 k = 1; k <= 9; ++k)
+					{
+						for (const double Side : { -1.0, 1.0 })
+						{
+							const FVector Top(C + Nrm * S * CableOff, H * (0.96 - 0.035 * k));
+							const FVector Dk(C + Dir * Side * Len * 0.2 * k / 9.0 + Nrm * S * CableOff, Deck + 1.0 * M);
+							const FVector D = Dk - Top;
+							AddShapeCentered(CubeMesh, Color * 0.9f, (Top + Dk) * 0.5, FVector(D.Size(), 0.5 * M, 0.5 * M), FRotationMatrix::MakeFromX(D).Rotator());
+						}
+					}
+				}
+			}
+			AddLabel(Row.Label, FVector(Mid, Deck + FMath::Max(H, 40.0 * M) + 20.0 * M), FLinearColor::White);
+			return;
+		}
+		const double CableTop = bTowerBridge ? H * 0.7 : H;   // 타워 브리지의 사슬은 보행 통로 높이에서 내려옵니다
 		auto CableZ = [&](double F)
 		{
-			if (F < FA) { return FMath::Lerp(Deck + 2.0 * M, H, F / FA); }
-			if (F > FB) { return FMath::Lerp(H, Deck + 2.0 * M, (F - FB) / (1.0 - FB)); }
+			if (F < FA) { return FMath::Lerp(Deck + 2.0 * M, CableTop, F / FA); }
+			if (F > FB) { return FMath::Lerp(CableTop, Deck + 2.0 * M, (F - FB) / (1.0 - FB)); }
 			const double T = (F - FA) / (FB - FA) * 2.0 - 1.0;
 			return Deck + 4.0 * M + (H - Deck - 4.0 * M) * T * T;
 		};
@@ -582,6 +663,7 @@ void AFPGMapBlockout::BuildBridge(const FFPGMapLayoutRow& Row, const TArray<FVec
 			for (int32 i = 0; i < Segs; ++i)
 			{
 				const double Fa = double(i) / Segs, Fb = double(i + 1) / Segs;
+				if (bTowerBridge && Fb > FA && Fa < FB) { continue; }   // 탑 사이엔 주케이블 없음 (보행 통로가 대신)
 				const FVector A(P0 + Dir * Len * Fa + Nrm * S * CableOff, CableZ(Fa));
 				const FVector B(P0 + Dir * Len * Fb + Nrm * S * CableOff, CableZ(Fb));
 				const FVector D = B - A;
@@ -590,6 +672,7 @@ void AFPGMapBlockout::BuildBridge(const FFPGMapLayoutRow& Row, const TArray<FVec
 			for (double D = 15.0 * M; D < Len - 15.0 * M; D += 15.0 * M)
 			{
 				const double F = D / Len;
+				if (bTowerBridge && F > FA && F < FB) { continue; }   // 가운데는 도개교 — 행어 없음
 				const double Top = CableZ(F);
 				if (Top - Deck < 3.0 * M) { continue; }
 				AddShape(CubeMesh, Color * 0.85f, P0 + Dir * D + Nrm * S * CableOff, Deck, FVector(0.3 * M, 0.3 * M, Top - Deck), Yaw);

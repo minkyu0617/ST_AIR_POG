@@ -275,6 +275,132 @@ def shophouse(name, floors, w, d, rnd):
     return B.to_object(name)
 
 
+
+# ───────── 도시별 양식 (2026-12-03, docs/14 D-26 — 실제 사진 참고) ─────────
+
+def gable_roof(B, cx, cy, z, w, d, h, mat=TRIM):
+    """맞배지붕 — 용마루가 X 방향 (테라스 하우스 슬레이트 지붕)."""
+    x0, x1, y0, y1 = cx - w / 2, cx + w / 2, cy - d / 2, cy + d / 2
+    r0, r1 = Vector((x0, cy, z + h)), Vector((x1, cy, z + h))
+    B.quad(Vector((x0, y0, z)), Vector((x1, y0, z)), r1, r0, mat)
+    B.quad(Vector((x1, y1, z)), Vector((x0, y1, z)), r0, r1, mat)
+    for (x, a, b) in ((x0, Vector((x0, y1, z)), Vector((x0, y0, z))), (x1, Vector((x1, y0, z)), Vector((x1, y1, z)))):
+        vs = [B.bm.verts.new(p) for p in (a, b, Vector((x, cy, z + h)))]
+        f = B.bm.faces.new(vs)
+        f.material_index = FACADE
+
+
+def terrace(name, houses, house_w, floors, rnd, flat=False):
+    """런던 테라스 하우스 (빅토리아·조지 양식) / 뉴욕 브라운스톤 (flat=True).
+    집 여러 채가 벽을 맞대고 한 줄 — 벽돌 외벽, 세로로 긴 창, 1 층 베이 윈도(런던) 또는 계단 현관(뉴욕),
+    슬레이트 맞배지붕과 경계벽 굴뚝(런던) 또는 평지붕 + 처마 코니스(뉴욕). 앞 = −Y."""
+    B = Builder()
+    D, fh = 11.0, 3.2
+    L = houses * house_w
+    H = floors * fh
+    # 앞·뒤 벽 — 집마다 창 2~3 칸
+    B.facade(Vector((-L / 2, -D / 2, 0)), Vector((1, 0, 0)), L, 0, floors, fh, houses * (2 if house_w < 6.5 else 3), 0.55, 0.22, sill=1.0)
+    B.facade(Vector((L / 2, D / 2, 0)), Vector((-1, 0, 0)), L, 0, floors, fh, houses * 2, 0.6, 0.18, sill=1.0)
+    B.facade(Vector((L / 2, -D / 2, 0)), Vector((0, 1, 0)), D, 0, floors, fh, 1, 2.0, 0.1)
+    B.facade(Vector((-L / 2, D / 2, 0)), Vector((0, -1, 0)), D, 0, floors, fh, 1, 2.0, 0.1)
+    for i in range(houses + 1):
+        x = -L / 2 + i * house_w
+        B.box(x, -D / 2 - 0.12, 0, 0.35, 0.3, H, FACADE, top=False)            # 집 경계 기둥선
+    for i in range(houses):
+        x = -L / 2 + (i + 0.5) * house_w
+        if flat:
+            # 브라운스톤 계단 현관 (stoop)
+            B.box(x - house_w * 0.25, -D / 2 - 1.6, 0, 1.8, 3.2, 1.6, FACADE)
+        else:
+            # 1 층 베이 윈도
+            B.box(x - house_w * 0.2, -D / 2 - 0.6, 0, house_w * 0.42, 1.2, fh * 1.0, FACADE)
+            B.box(x - house_w * 0.2, -D / 2 - 1.22, 0.8, house_w * 0.34, 0.05, fh * 0.6, GLASS, top=False)
+        B.slab(x, -D / 2 - 0.15, house_w - 0.4, 0.35, fh - 0.15, 0.18, TRIM)    # 층 띠 (흰 석재 느낌은 Trim 대신 외벽색 변화로)
+    if flat:
+        B.cap(0, 0, L, D, H)
+        B.slab(0, 0, L + 0.4, D + 0.9, H, 0.7, TRIM)                            # 코니스
+        for i in range(houses):
+            if rnd.random() < 0.35:
+                B.box(-L / 2 + (i + 0.5) * house_w, D * 0.2, H + 0.7, 1.2, 1.2, 1.4, TRIM)
+    else:
+        gable_roof(B, 0, 0, H, L, D, 3.8, TRIM)
+        for i in range(houses + 1):
+            x = -L / 2 + i * house_w
+            B.box(x, -1.0, H, 0.9, 2.6, 5.0, FACADE)                             # 경계벽 굴뚝
+            for k in range(3):
+                B.box(x - 0.25 + k * 0.25, -1.6 + k * 0.5, H + 5.0, 0.18, 0.18, 0.7, TRIM)
+    return B.to_object(name)
+
+
+def classic(name, floors, w, d, rnd, crown="dome"):
+    """와이탄 신고전주의 석조 건물 — 거친 돌 기단, 가운데 층 열주, 무거운 코니스, 돔(HSBC) 또는 시계탑(세관).
+    앞 = −Y (강 쪽)."""
+    B = Builder()
+    fh = 4.2
+    base_f = 2
+    B.ring_facade(0, 0, w, d, 0, base_f, fh, 4.5, 0.9, 0.4)
+    B.slab(0, 0, w + 0.8, d + 0.8, base_f * fh - 0.4, 0.5, FACADE)
+    B.ring_facade(0, 0, w, d, base_f * fh, floors - base_f, fh, 3.5, 0.7, 0.35, sill=1.2)
+    H = floors * fh
+    # 정면 열주 (가운데 층)
+    n = max(4, round(w * 0.6 / 3.2))
+    for i in range(n):
+        x = -w * 0.3 + i * (w * 0.6) / (n - 1)
+        B.box(x, -d / 2 - 0.9, base_f * fh, 1.0, 1.0, (floors - base_f - 1) * fh, FACADE)
+    B.slab(0, -d / 2 - 0.6, w * 0.66, 1.8, (floors - 1) * fh, 0.9, FACADE)
+    B.slab(0, 0, w + 1.6, d + 1.6, H, 1.2, FACADE)                               # 코니스
+    B.cap(0, 0, w + 1.6, d + 1.6, H + 1.2)
+    if crown == "dome":
+        z = H + 1.2
+        B.box(0, -d * 0.1, z, w * 0.32, w * 0.32, 4.0, FACADE)
+        res = bmesh.ops.create_uvsphere(B.bm, u_segments=20, v_segments=10, radius=w * 0.16)
+        for v in res["verts"]:
+            v.co = Vector((v.co.x, v.co.y - d * 0.1, max(v.co.z, 0) * 1.1 + z + 4.0))
+        for f in {f for v in res["verts"] for f in v.link_faces}:
+            f.material_index = TRIM
+    else:
+        # 시계탑 (세관 건물)
+        z = H + 1.2
+        tw = min(w, d) * 0.3
+        B.box(0, -d * 0.2, z, tw, tw, 14.0, FACADE)
+        for (dx, dy) in ((0, -tw / 2 - 0.05), (0, tw / 2 + 0.05)):
+            B.box(dx, -d * 0.2 + dy, z + 8.0, tw * 0.6, 0.1, tw * 0.6, GLASS, top=False)   # 시계면
+        B.box(0, -d * 0.2, z + 14.0, tw * 0.7, tw * 0.7, 6.0, FACADE)
+        B.box(0, -d * 0.2, z + 20.0, tw * 0.3, tw * 0.3, 5.0, TRIM)
+    return B.to_object(name)
+
+
+def deco(name, floors, w, d, rnd, setbacks=2):
+    """뉴욕 전쟁 전(1920~30 년대) 벽돌 고층 — 뚫린 창, 웨딩케이크 셋백, 옥상 나무 물탱크."""
+    B = Builder()
+    fh = 3.4
+    z = 0.0
+    cw, cd = w, d
+    segs = [floors - sum(int(floors * 0.18) for _ in range(setbacks))] + [int(floors * 0.18)] * setbacks
+    for i, n in enumerate(segs):
+        B.ring_facade(0, 0, cw, cd, z, n, fh, 2.6, 0.75, 0.2)
+        z += n * fh
+        B.slab(0, 0, cw + 0.5, cd + 0.5, z, 0.5, FACADE)
+        B.cap(0, 0, cw, cd, z + 0.5)
+        if i < len(segs) - 1:
+            cw, cd = cw * 0.8, cd * 0.8
+    z += 0.5
+    rooftop(B, rnd, 0, 0, cw, cd, z)
+    # 나무 물탱크 — 다리 4 개 + 원통 + 원뿔 지붕
+    tx, ty = cw * 0.22, cd * 0.15
+    for (lx, ly) in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+        B.box(tx + lx * 1.3, ty + ly * 1.3, z, 0.25, 0.25, 3.0, TRIM)
+    res = bmesh.ops.create_cone(B.bm, cap_ends=True, segments=12, radius1=2.2, radius2=2.2, depth=4.0,
+                                matrix=__import__("mathutils").Matrix.Translation((tx, ty, z + 5.0)))
+    for f in {f for v in res["verts"] for f in v.link_faces}:
+        f.material_index = FACADE
+    res = bmesh.ops.create_cone(B.bm, cap_ends=True, segments=12, radius1=2.4, radius2=0.1, depth=1.6,
+                                matrix=__import__("mathutils").Matrix.Translation((tx, ty, z + 7.8)))
+    for f in {f for v in res["verts"] for f in v.link_faces}:
+        f.material_index = TRIM
+    return B.to_object(name)
+
+
 # ───────────────────────── 실행 ─────────────────────────
 
 VARIANTS = [
@@ -287,6 +413,14 @@ VARIANTS = [
     ("Office_B", office, dict(floors=32, w=36, d=32, setbacks=2)),
     ("Tower_A", tower, dict(floors=56, size=42)),
     ("Tower_B", tower, dict(floors=88, size=50)),
+    # 도시별 양식 (D-26) — 런던 테라스, 뉴욕 브라운스톤·전쟁 전 벽돌 고층, 상하이 와이탄 석조
+    ("Terrace_A", terrace, dict(houses=8, house_w=6.0, floors=3)),
+    ("Terrace_B", terrace, dict(houses=6, house_w=7.2, floors=4)),
+    ("Brownstone_A", terrace, dict(houses=6, house_w=6.0, floors=4, flat=True)),
+    ("Deco_A", deco, dict(floors=16, w=30, d=26, setbacks=1)),
+    ("Deco_B", deco, dict(floors=26, w=36, d=30, setbacks=2)),
+    ("Classic_A", classic, dict(floors=7, w=40, d=30, crown="dome")),
+    ("Classic_B", classic, dict(floors=8, w=46, d=34, crown="clock")),
 ]
 
 

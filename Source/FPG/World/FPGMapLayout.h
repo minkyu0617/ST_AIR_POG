@@ -42,6 +42,8 @@ namespace FPGMapLayout
 		double TileMeters = 100.0;
 		int32 Seed = 1;
 		TArray<FFPGMapLayoutRow> Rows;
+		/** Rows 와 같은 순서의 행 이름 (CSV 첫 열 Id) — 랜드마크 모델을 데이터 ID 로 찾습니다 (D-26). */
+		TArray<FName> RowIds;
 	};
 
 	/** Config/DataTables/DT_MapLayout.csv */
