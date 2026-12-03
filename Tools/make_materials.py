@@ -112,6 +112,53 @@ def build_surface():
     finish(m, n)
 
 
+# ── M_FPG_Aircraft — 기체 도장. 반광 금속 + 패널 이음매 + 패널마다 다른 톤·거칠기 ──
+# (클리어코트는 파이썬 API 가 CustomData 핀을 열어 주지 않아 못 씁니다 — UE 5.8 확인)
+# 영화 같은 기체 질감 (2026-12-03): 매끈한 단색 판 대신 "정비 흔적이 있는 금속 동체"로 읽히게.
+# 무늬는 기체 로컬 좌표(cm)에 고정 — 기체가 움직여도 이음매가 미끄러지지 않습니다.
+def build_aircraft():
+    n = "M_FPG_Aircraft"
+    m = new_material(n)
+    color = vec(m, "Color", (0.3, 0.32, 0.35, 1), -800, 0)
+    metal = scal(m, "Metallic", 0.35, -800, 150)
+    rough = scal(m, "Roughness", 0.42, -800, 220)
+    spec = scal(m, "Specular", 0.55, -800, 290)
+    emis = vec(m, "Emissive", (0, 0, 0, 1), -800, 380)
+    rim = vec(m, "RimColor", (0, 0, 0, 1), -800, 500)
+    rim_pow = scal(m, "RimPower", 4.0, -800, 620)
+    lp = node(m, unreal.MaterialExpressionLocalPosition, -800, 840)
+    depth = node(m, unreal.MaterialExpressionPixelDepth, -800, 920)
+
+    # 이음매: 동체 길이 방향 140 cm, 폭·높이 방향 95 cm 간격. 멀면(60 m+) 지워서 계단 무늬 방지.
+    panel = HASH + """
+float2 q = float2(P.x / 140.0, (P.y + P.z * 0.6) / 95.0);
+float2 g = abs(frac(q) - 0.5);
+float seam = max(smoothstep(0.482, 0.496, g.x), smoothstep(0.484, 0.497, g.y));
+float fade = saturate(1.0 - D / 6000.0);
+return seam * fade;
+""" + UNHASH
+    seam = custom(m, panel, [("P", lp, ""), ("D", depth, "")], F1, -450, 840)
+    tone = custom(m, HASH + """
+float2 id = floor(float2(P.x / 140.0, (P.y + P.z * 0.6) / 95.0));
+return fpg_h(id);
+""" + UNHASH, [("P", lp, "")], F1, -450, 960)
+
+    base = custom(m, "return C * (0.93 + 0.12 * H) * (1.0 - 0.5 * S);",
+                  [("C", color, ""), ("H", tone, ""), ("S", seam, "")], F3, -200, 0)
+    rgh = custom(m, "return saturate(R + 0.12 * (H - 0.5) + 0.3 * S);",
+                 [("R", rough, ""), ("H", tone, ""), ("S", seam, "")], F1, -200, 220)
+    MEL.connect_material_property(base, "", MP.MP_BASE_COLOR)
+    MEL.connect_material_property(metal, "", MP.MP_METALLIC)
+    MEL.connect_material_property(rgh, "", MP.MP_ROUGHNESS)
+    MEL.connect_material_property(spec, "", MP.MP_SPECULAR)
+
+    fres = node(m, unreal.MaterialExpressionFresnel, -450, 560)
+    MEL.connect_material_expressions(rim_pow, "", fres, "ExponentIn")
+    em = custom(m, "return E + Rm * F;", [("E", emis, ""), ("Rm", rim, ""), ("F", fres, "")], F3, -200, 420)
+    MEL.connect_material_property(em, "", MP.MP_EMISSIVE_COLOR)
+    finish(m, n)
+
+
 # ── M_FPG_Glow — 발광 (엔진 분사·항법등·코인 테두리) ─────────────────────────
 def build_glow():
     n = "M_FPG_Glow"
@@ -144,8 +191,8 @@ def build_glass():
 def build_water():
     n = "M_FPG_Water"
     m = new_material(n)
-    deep = vec(m, "Color", (0.02, 0.09, 0.16, 1), -700, 0)
-    shallow = vec(m, "ShallowColor", (0.05, 0.28, 0.36, 1), -700, 150)
+    deep = vec(m, "Color", (0.015, 0.05, 0.08, 1), -700, 0)
+    shallow = vec(m, "ShallowColor", (0.07, 0.15, 0.19, 1), -700, 150)   # 2026-12-03 채도 낮춤 — 청록 수영장처럼 보였습니다
     wp = node(m, unreal.MaterialExpressionWorldPosition, -700, 300)
     t = node(m, unreal.MaterialExpressionTime, -700, 420)
     fres = node(m, unreal.MaterialExpressionFresnel, -700, 520)
@@ -249,7 +296,7 @@ return W * S * lerp(avg * step(an.z, 0.6), M * lit, fade);
 def main():
     if not EAL.does_directory_exist(PATH):
         EAL.make_directory(PATH)
-    for build in (build_surface, build_glow, build_glass, build_water, build_ground, build_building):
+    for build in (build_surface, build_aircraft, build_glow, build_glass, build_water, build_ground, build_building):
         build()
     unreal.log("FPG materials: all done")
 

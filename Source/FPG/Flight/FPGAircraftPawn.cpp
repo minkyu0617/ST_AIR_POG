@@ -762,9 +762,9 @@ void AFPGAircraftPawn::BuildBody(FName ForAircraft)
 	Body->SetStaticMesh(FPGAircraftBody::GetMesh(ForAircraft));
 	using namespace FPGMaterials;
 	const FLinearColor Base(FColor::FromHex(Sh.Base)), WingC(FColor::FromHex(Sh.Wing)), Acc(FColor::FromHex(Sh.Acc));
-	Body->SetMaterial(FPGAircraftBody::SecBody, MakeSurface(this, Base, FPaint::Paint()));
-	Body->SetMaterial(FPGAircraftBody::SecWing, MakeSurface(this, WingC, FPaint::Paint()));
-	Body->SetMaterial(FPGAircraftBody::SecAccent, MakeSurface(this, Acc, FPaint::Paint()));
+	Body->SetMaterial(FPGAircraftBody::SecBody, MakeSurface(this, Base, FPaint::Jet(), EKind::Aircraft));
+	Body->SetMaterial(FPGAircraftBody::SecWing, MakeSurface(this, WingC, FPaint::Jet(), EKind::Aircraft));
+	Body->SetMaterial(FPGAircraftBody::SecAccent, MakeSurface(this, Acc, FPaint::Jet(), EKind::Aircraft));
 	Body->SetMaterial(FPGAircraftBody::SecCanopy, MakeSurface(this, FLinearColor(0.02f, 0.05f, 0.09f), FPaint::Canopy()));
 	Body->SetMaterial(FPGAircraftBody::SecMetal, MakeSurface(this, FLinearColor(0.06f, 0.06f, 0.065f), FPaint::Metal()));
 	Attach(Body);

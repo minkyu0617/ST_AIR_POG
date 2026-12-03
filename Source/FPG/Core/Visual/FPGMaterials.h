@@ -22,6 +22,7 @@ namespace FPGMaterials
 		Water,      // 하늘을 비추는 물 + 잔물결
 		Ground,     // 얼룩 + 도로 격자
 		Building,   // 층·창문 무늬 + 야간 창문 불빛
+		Aircraft,   // 기체 도장 — 클리어코트 + 패널 이음매 (Surface 와 같은 파라미터, 없으면 Surface)
 	};
 
 	/** 도장 설정 (Surface 전용). 수치는 아트 값이라 CSV 가 아니라 코드에 둡니다 (P5 는 밸런스 수치 대상). */
@@ -36,6 +37,8 @@ namespace FPGMaterials
 
 		static FPaint Matte()   { return FPaint(); }
 		static FPaint Paint()   { FPaint P; P.Metallic = 0.25f; P.Roughness = 0.32f; P.Specular = 0.6f; P.Rim = FLinearColor(0.35f, 0.55f, 0.8f) * 0.35f; P.RimPower = 3.f; return P; }
+		/** 기체 도장 — 반광 금속. 가장자리 빛은 아주 약하게 (강하면 기체가 평평한 발광 판처럼 보였습니다). */
+		static FPaint Jet()     { FPaint P; P.Metallic = 0.45f; P.Roughness = 0.38f; P.Specular = 0.6f; P.Rim = FLinearColor(0.5f, 0.6f, 0.75f) * 0.06f; P.RimPower = 5.f; return P; }
 		static FPaint Metal()   { FPaint P; P.Metallic = 0.9f; P.Roughness = 0.42f; return P; }
 		static FPaint Gold()    { FPaint P; P.Metallic = 1.f; P.Roughness = 0.24f; P.Specular = 0.8f; P.Rim = FLinearColor(1.f, 0.7f, 0.25f) * 0.6f; P.RimPower = 2.5f; return P; }
 		static FPaint Canopy()  { FPaint P; P.Metallic = 0.5f; P.Roughness = 0.06f; P.Specular = 1.f; P.Rim = FLinearColor(0.4f, 0.8f, 1.f) * 0.5f; P.RimPower = 2.f; return P; }
@@ -51,5 +54,5 @@ namespace FPGMaterials
 	FPG_API UMaterialInstanceDynamic* Make(UObject* Outer, EKind Kind, const FLinearColor& Color);
 
 	/** Surface + 도장 설정. */
-	FPG_API UMaterialInstanceDynamic* MakeSurface(UObject* Outer, const FLinearColor& Color, const FPaint& Paint);
+	FPG_API UMaterialInstanceDynamic* MakeSurface(UObject* Outer, const FLinearColor& Color, const FPaint& Paint, EKind Kind = EKind::Surface);
 }

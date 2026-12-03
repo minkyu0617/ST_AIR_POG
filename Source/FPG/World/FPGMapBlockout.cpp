@@ -65,6 +65,29 @@ namespace
 		if (const FMood* Found = Moods.Find(MapId)) { return *Found; }
 		return Moods.FindChecked(TEXT("MAP_SEOUL"));
 	}
+
+	/**
+	 * 영화 색보정 (2026-12-03, docs/14 D-22) — 맵마다 다른 필름 톤.
+	 * 공통 방향: 채도를 살짝 빼고, 그림자는 차갑게(청록), 밝은 곳은 따뜻하게 — 항공 액션 영화의 주황·청록 대비.
+	 * 화이트밸런스(K), 채도, 그림자 색, 하이라이트 색, 대비.
+	 */
+	struct FGrade
+	{
+		float WhiteTemp; float Saturation; FVector4 ShadowGain; FVector4 HighlightGain; float Contrast;
+	};
+
+	const FGrade& GradeFor(FName MapId)
+	{
+		static const TMap<FName, FGrade> Grades = {
+			{ TEXT("MAP_NEW_YORK"), { 7000.f, 0.86f, FVector4(0.9f, 0.98f, 1.1f, 1.f),  FVector4(1.08f, 1.f, 0.88f, 1.f), 1.14f } },
+			{ TEXT("MAP_LONDON"),   { 6300.f, 0.78f, FVector4(0.92f, 1.f, 1.06f, 1.f),  FVector4(1.03f, 1.f, 0.95f, 1.f), 1.1f } },
+			{ TEXT("MAP_SHANGHAI"), { 6000.f, 0.95f, FVector4(0.88f, 0.95f, 1.14f, 1.f), FVector4(1.08f, 0.98f, 0.94f, 1.f), 1.12f } },
+			{ TEXT("MAP_KENYA"),    { 7200.f, 0.84f, FVector4(0.92f, 0.98f, 1.06f, 1.f), FVector4(1.1f, 1.f, 0.86f, 1.f), 1.15f } },
+			{ TEXT("MAP_SEOUL"),    { 6800.f, 0.85f, FVector4(0.9f, 0.98f, 1.08f, 1.f),  FVector4(1.06f, 1.f, 0.9f, 1.f), 1.12f } },
+		};
+		if (const FGrade* Found = Grades.Find(MapId)) { return *Found; }
+		return Grades.FindChecked(TEXT("MAP_SEOUL"));
+	}
 }
 
 AFPGMapBlockout::AFPGMapBlockout()
@@ -89,16 +112,26 @@ AFPGMapBlockout::AFPGMapBlockout()
 	PostProcess->Settings.bOverride_AutoExposureBias = true;
 	PostProcess->Settings.AutoExposureBias = ExposureBias;
 	// 발광(창문·엔진·코인 테두리)이 번지고, 화면 가장자리가 살짝 어두워 시선이 가운데로 모이게.
-	PostProcess->Settings.bOverride_BloomIntensity = true;
-	PostProcess->Settings.BloomIntensity = 0.9f;
-	PostProcess->Settings.bOverride_BloomThreshold = true;
-	PostProcess->Settings.BloomThreshold = 1.2f;
-	PostProcess->Settings.bOverride_VignetteIntensity = true;
-	PostProcess->Settings.VignetteIntensity = 0.35f;
-	PostProcess->Settings.bOverride_ColorSaturation = true;
-	PostProcess->Settings.ColorSaturation = FVector4(1.12f, 1.12f, 1.12f, 1.f);
-	PostProcess->Settings.bOverride_ColorContrast = true;
-	PostProcess->Settings.ColorContrast = FVector4(1.06f, 1.06f, 1.06f, 1.f);
+	// 영화 같은 화면 (2026-12-03, D-22) — 맵별 색은 ApplyGrade 가 덮어씁니다.
+	FPostProcessSettings& S = PostProcess->Settings;
+	S.bOverride_BloomIntensity = true;           S.BloomIntensity = 1.1f;
+	S.bOverride_BloomThreshold = true;           S.BloomThreshold = 1.f;
+	S.bOverride_VignetteIntensity = true;        S.VignetteIntensity = 0.55f;
+	S.bOverride_ColorSaturation = true;          S.ColorSaturation = FVector4(0.86f, 0.86f, 0.86f, 1.f);
+	S.bOverride_ColorContrast = true;            S.ColorContrast = FVector4(1.12f, 1.12f, 1.12f, 1.f);
+	// 필름 톤 곡선 — 어두운 곳은 깊게, 밝은 곳은 부드럽게 넘어가도록
+	S.bOverride_FilmSlope = true;                S.FilmSlope = 0.84f;
+	S.bOverride_FilmToe = true;                  S.FilmToe = 0.58f;
+	S.bOverride_FilmShoulder = true;             S.FilmShoulder = 0.3f;
+	// 렌즈 — 태양 플레어, 가장자리 색수차, 필름 그레인
+	S.bOverride_LensFlareIntensity = true;       S.LensFlareIntensity = 0.55f;
+	S.bOverride_LensFlareBokehSize = true;       S.LensFlareBokehSize = 3.5f;
+	S.bOverride_LensFlareThreshold = true;       S.LensFlareThreshold = 6.f;
+	S.bOverride_SceneFringeIntensity = true;     S.SceneFringeIntensity = 0.45f;
+	S.bOverride_FilmGrainIntensity = true;       S.FilmGrainIntensity = 0.12f;
+	// 속도감 — 화면 가장자리 흐림 (카메라 회전 기준)
+	S.bOverride_MotionBlurAmount = true;         S.MotionBlurAmount = 0.35f;
+	S.bOverride_MotionBlurMax = true;            S.MotionBlurMax = 3.f;
 
 	Fog = CreateDefaultSubobject<UExponentialHeightFogComponent>(TEXT("Fog"));
 	Fog->SetupAttachment(SceneRoot);
@@ -128,7 +161,17 @@ void AFPGMapBlockout::ApplyLocalMood()
 	const FMood& Mood = MoodFor(MapId);
 	WindowStrength = Mood.Window;
 	WindowLitRatio = Mood.LitRatio;
-	if (PostProcess) { PostProcess->Settings.AutoExposureBias = ExposureBias + Mood.ExposureOffset; }
+	if (PostProcess)
+	{
+		FPostProcessSettings& S = PostProcess->Settings;
+		S.AutoExposureBias = ExposureBias + Mood.ExposureOffset;
+		const FGrade& G = GradeFor(MapId);
+		S.bOverride_WhiteTemp = true;            S.WhiteTemp = G.WhiteTemp;
+		S.ColorSaturation = FVector4(G.Saturation, G.Saturation, G.Saturation, 1.f);
+		S.ColorContrast = FVector4(G.Contrast, G.Contrast, G.Contrast, 1.f);
+		S.bOverride_ColorGainShadows = true;     S.ColorGainShadows = G.ShadowGain;
+		S.bOverride_ColorGainHighlights = true;  S.ColorGainHighlights = G.HighlightGain;
+	}
 	if (Fog)
 	{
 		Fog->SetFogDensity(Mood.FogDensity);
@@ -136,6 +179,12 @@ void AFPGMapBlockout::ApplyLocalMood()
 		Fog->SetFogInscatteringColor(Mood.FogColor);
 		Fog->SetDirectionalInscatteringColor(Mood.SunColor * 0.6f);
 		Fog->SetStartDistance(1500.f * 100.f);   // 1.5 km 안은 맑게 — 장애물 인지 거리 (docs/02 §2.4)
+		// 높이 퍼지는 옅은 둘째 안개 — 하늘 아랫단까지 뿌옇게 덮어 하늘/지면 경계선을 지웁니다 (D-21 알려진 문제).
+		Fog->SecondFogData.FogDensity = Mood.FogDensity * 0.28f;
+		Fog->SecondFogData.FogHeightFalloff = 0.03f;
+		Fog->SecondFogData.FogHeightOffset = 0.f;
+		Fog->SetDirectionalInscatteringExponent(6.f);   // 해 쪽 안개가 빛나는 범위 — 역광 실루엣
+		Fog->MarkRenderStateDirty();
 	}
 }
 
@@ -155,6 +204,13 @@ void AFPGMapBlockout::ApplyMood()
 			It->SetActorRotation(FRotator(Mood.SunPitch, Mood.SunYaw, 0.f));
 			L->SetLightColor(Mood.SunColor);
 			L->SetIntensity(Mood.SunLux);
+			// 빛줄기 — 구름·빌딩 사이로 새는 햇살 (영화 같은 역광)
+			L->SetEnableLightShaftBloom(true);
+			L->SetBloomScale(0.1f);
+			L->SetBloomThreshold(8.f);
+			L->SetBloomTint(Mood.SunColor.ToFColor(true));
+			L->bEnableLightShaftOcclusion = true;
+			L->MarkRenderStateDirty();
 		}
 		break;
 	}
@@ -311,13 +367,26 @@ UMaterialInstanceDynamic* AFPGMapBlockout::GetMaterial(const FLinearColor& Color
 	}
 	else
 	{
-		MID = FPGMaterials::Make(this, Kind, Color);
+		FLinearColor Use = Color;
+		if (Kind == EKind::Water)
+		{
+			// 물은 데이터 색보다 어둡고 덜 선명하게 — 하늘 반사가 색을 얹습니다 (2026-12-03, 영화 톤)
+			const float L = Color.GetLuminance();
+			Use = FLinearColor::LerpUsingHSV(FLinearColor(L, L, L), Color, 0.55f) * 0.55f;
+			Use.A = 1.f;
+		}
+		MID = FPGMaterials::Make(this, Kind, Use);
 	}
 	if (!MID) { MID = UMaterialInstanceDynamic::Create(BaseMaterial, this); MID->SetVectorParameterValue(TEXT("Color"), Color); }
 	if (Kind == EKind::Building)
 	{
 		MID->SetScalarParameterValue(TEXT("WindowStrength"), WindowStrength);
 		MID->SetScalarParameterValue(TEXT("LitRatio"), WindowLitRatio);
+	}
+	if (Kind == EKind::Ground && !MoodFor(MapId).bOcean)
+	{
+		// 바다 없는 맵(케냐 사바나)은 도로 격자를 없앱니다 — 격자가 바닥 타일처럼 보였습니다 (2026-12-03 촬영).
+		MID->SetScalarParameterValue(TEXT("GridMeters"), 1.0e7f);
 	}
 	Materials.Add(Key, MID);
 	return MID;

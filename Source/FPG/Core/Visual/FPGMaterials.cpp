@@ -15,6 +15,7 @@ namespace
 		case FPGMaterials::EKind::Water:    return TEXT("/Game/FPG/Materials/M_FPG_Water.M_FPG_Water");
 		case FPGMaterials::EKind::Ground:   return TEXT("/Game/FPG/Materials/M_FPG_Ground.M_FPG_Ground");
 		case FPGMaterials::EKind::Building: return TEXT("/Game/FPG/Materials/M_FPG_Building.M_FPG_Building");
+		case FPGMaterials::EKind::Aircraft: return TEXT("/Game/FPG/Materials/M_FPG_Aircraft.M_FPG_Aircraft");
 		}
 		return nullptr;
 	}
@@ -41,6 +42,7 @@ namespace FPGMaterials
 	UMaterialInterface* Get(EKind Kind)
 	{
 		if (UMaterialInterface* M = LoadQuiet(LibraryPath(Kind))) { return M; }
+		if (Kind == EKind::Aircraft) { return Get(EKind::Surface); }   // 재질 재생성 전이면 기본 도장
 		return LoadQuiet(FallbackPath(Kind));
 	}
 
@@ -58,9 +60,9 @@ namespace FPGMaterials
 		return Mid;
 	}
 
-	UMaterialInstanceDynamic* MakeSurface(UObject* Outer, const FLinearColor& Color, const FPaint& Paint)
+	UMaterialInstanceDynamic* MakeSurface(UObject* Outer, const FLinearColor& Color, const FPaint& Paint, EKind Kind)
 	{
-		UMaterialInstanceDynamic* Mid = Make(Outer, EKind::Surface, Color);
+		UMaterialInstanceDynamic* Mid = Make(Outer, Kind, Color);
 		if (!Mid) { return nullptr; }
 		Mid->SetScalarParameterValue(TEXT("Metallic"), Paint.Metallic);
 		Mid->SetScalarParameterValue(TEXT("Roughness"), Paint.Roughness);
