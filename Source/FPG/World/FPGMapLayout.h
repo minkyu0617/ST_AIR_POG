@@ -21,6 +21,13 @@ namespace FPGMapLayout
 			const double CmPerPx = MetersPerPx * 100.0;
 			return FVector2D(-(Px.Y - OriginPx.Y) * CmPerPx, (Px.X - OriginPx.X) * CmPerPx);
 		}
+
+		/** 월드 cm → 디자인 px (ToWorld 의 역) */
+		FVector2D ToPx(const FVector2D& World) const
+		{
+			const double CmPerPx = MetersPerPx * 100.0;
+			return FVector2D(World.Y / CmPerPx + OriginPx.X, -World.X / CmPerPx + OriginPx.Y);
+		}
 	};
 
 	/** 한 맵의 행 묶음. */

@@ -18,6 +18,12 @@ namespace FPGWorldShapes
 	 */
 	FPG_API UStaticMesh* GetMountain(uint32 Seed);
 
+	/**
+	 * 산 표면 높이 — GetMountain 메시와 같은 공식. X·Y 는 반지름 1 기준(−1~1), 반환은 메시 최고점을 1 로 맞춘 값.
+	 * 숲을 경사면에 심을 때 씁니다 (D-25).
+	 */
+	FPG_API float SampleMountain(uint32 Seed, float X, float Y);
+
 	/** 구름 위 플랫폼의 재질 슬롯 */
 	enum EPlatformSection : int32 { PlatDeck, PlatHull, PlatTrim, PlatCount };
 

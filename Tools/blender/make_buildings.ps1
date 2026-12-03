@@ -26,6 +26,13 @@ New-Item -ItemType Directory -Force $Out | Out-Null
 & $Blender -b --factory-startup -P (Join-Path $PSScriptRoot 'make_buildings.py') -- $Out |
     Select-String -Pattern 'FPG building|Error|Traceback' | ForEach-Object { $_.Line }
 if ($LASTEXITCODE -ne 0) { Write-Host "Blender 실패 (exit $LASTEXITCODE)" -ForegroundColor Red; exit 1 }
+
+# 나무·관목 (D-25)
+$Props = Join-Path $RepoRoot 'SourceArt\Props'
+New-Item -ItemType Directory -Force $Props | Out-Null
+& $Blender -b --factory-startup -P (Join-Path $PSScriptRoot 'make_props.py') -- $Props |
+    Select-String -Pattern 'FPG prop|Error|Traceback' | ForEach-Object { $_.Line }
+if ($LASTEXITCODE -ne 0) { Write-Host "Blender(소품) 실패 (exit $LASTEXITCODE)" -ForegroundColor Red; exit 1 }
 if ($SkipImport) { return }
 
 $Cmd = Join-Path $EngineDir 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe'

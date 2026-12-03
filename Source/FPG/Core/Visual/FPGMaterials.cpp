@@ -18,6 +18,7 @@ namespace
 		case FPGMaterials::EKind::Aircraft: return TEXT("/Game/FPG/Materials/M_FPG_Aircraft.M_FPG_Aircraft");
 		case FPGMaterials::EKind::Terrain:  return TEXT("/Game/FPG/Materials/M_FPG_Terrain.M_FPG_Terrain");
 		case FPGMaterials::EKind::Facade:   return TEXT("/Game/FPG/Materials/M_FPG_Facade.M_FPG_Facade");
+		case FPGMaterials::EKind::Foliage:  return TEXT("/Game/FPG/Materials/M_FPG_Foliage.M_FPG_Foliage");
 		case FPGMaterials::EKind::Window:   return TEXT("/Game/FPG/Materials/M_FPG_Window.M_FPG_Window");
 		}
 		return nullptr;
@@ -45,7 +46,7 @@ namespace FPGMaterials
 	UMaterialInterface* Get(EKind Kind)
 	{
 		if (UMaterialInterface* M = LoadQuiet(LibraryPath(Kind))) { return M; }
-		if (Kind == EKind::Aircraft || Kind == EKind::Facade || Kind == EKind::Window) { return Get(EKind::Surface); }   // 재질 재생성 전이면 기본 도장
+		if (Kind == EKind::Aircraft || Kind == EKind::Facade || Kind == EKind::Window || Kind == EKind::Foliage) { return Get(EKind::Surface); }   // 재질 재생성 전이면 기본 도장
 		return LoadQuiet(FallbackPath(Kind));
 	}
 

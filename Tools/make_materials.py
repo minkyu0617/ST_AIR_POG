@@ -199,7 +199,21 @@ def build_glass():
     finish(m, n)
 
 
-# ── M_FPG_Ground — 지면. 큰 얼룩 + 블록마다 공원(녹지)·어두운 부지 + 가는 아스팔트 도로 (2026-12-03, D-23) ─────────────────────
+# ── M_FPG_Ground — 지면 (2026-12-03 D-25 전면 개편) ─────────────────────────────────────────
+# Urban=1 (도심): 도로 위계 — 골목(폭 11 m)이 GridMeters 마다, 대로(폭 28 m, 중앙선·차선·정지선)가 5 칸마다.
+#   인도, 횡단보도, 블록 안은 포장·주차장. 도로 배치 공식은 C++ FPGRoadGrid 와 같아야 합니다 (건물·가로수가 피해 감).
+# Urban=0 (자연): 풀·마른 풀·맨흙이 섞인 여러 크기의 얼룩 — 바둑판 무늬 없이.
+ROAD_HLSL = """
+float2 p = WP.xy / 100.0;
+float2 t = p / G - 0.5;
+float2 k = floor(t + 0.5);
+float2 d = abs(p - (k + 0.5) * G);
+float2 major = 1.0 - step(0.5, abs(k - 5.0 * floor(k / 5.0)));
+float2 rh = lerp(5.5, 14.0, major);
+float2 wh = rh + lerp(2.5, 4.5, major);
+"""
+
+
 def build_ground():
     n = "M_FPG_Ground"
     m = new_material(n)
@@ -207,27 +221,91 @@ def build_ground():
     wp = node(m, unreal.MaterialExpressionWorldPosition, -700, 150)
     depth = node(m, unreal.MaterialExpressionPixelDepth, -700, 300)
     grid = scal(m, "GridMeters", 160.0, -700, 400)
-    base = custom(m, HASH + """
-float2 p = WP.xy / 100.0;
-float2 c = p / 900.0; float2 i = floor(c); float2 f = frac(c); f = f * f * (3 - 2 * f);
-float v = lerp(lerp(fpg_h(i), fpg_h(i + float2(1, 0)), f.x), lerp(fpg_h(i + float2(0, 1)), fpg_h(i + 1), f.x), f.y);
-float2 c2 = p / 140.0; float2 i2 = floor(c2); float2 f2 = frac(c2); f2 = f2 * f2 * (3 - 2 * f2);
-float v2 = lerp(lerp(fpg_h(i2), fpg_h(i2 + float2(1, 0)), f2.x), lerp(fpg_h(i2 + float2(0, 1)), fpg_h(i2 + 1), f2.x), f2.y);
-float tint = 0.82 + 0.26 * v + 0.10 * v2;
-float2 cell = floor(p / G);
-float2 g = abs(frac(p / G) - 0.5);
-float road = 1 - smoothstep(0.018, 0.03, min(g.x, g.y));
-float fade = saturate(1 - (D - 120000.0) / 250000.0);
-float kind = fpg_h(cell + 31.7);
-float3 lot = C * tint;
-lot = lerp(lot, float3(0.16, 0.24, 0.12) * (0.8 + 0.4 * v2), step(kind, 0.14));
-lot = lerp(lot, lot * 0.72, step(0.14, kind) * step(kind, 0.4));
-lot = lerp(lot, C * tint, 1.0 - fade * 0.85);
-float3 asphalt = float3(0.09, 0.095, 0.1);
-return lerp(lot, asphalt, road * fade * 0.85);
-""" + UNHASH, [("C", color, ""), ("WP", wp, ""), ("D", depth, ""), ("G", grid, "")], F3, -300, 0)
+    urban = scal(m, "Urban", 1.0, -700, 480)
+    base = custom(m, HASH + VNOISE + ROAD_HLSL + """
+// ── 공통 얼룩 ──
+float v1 = fpg_vn(p / 900.0), v2 = fpg_vn(p / 140.0), v3 = fpg_vn(p / 23.0), v4 = fpg_vn(p / 4.0);
+float near = saturate(1 - (D - 60000.0) / 80000.0);
+float mid = saturate(1 - (D - 150000.0) / 300000.0);
+
+// ── 자연 지면 ──
+float dry = smoothstep(0.35, 0.75, v1 * 0.6 + v2 * 0.4);
+float3 grass = C * (0.78 + 0.3 * v2 + 0.18 * v3 * mid + 0.12 * v4 * near);
+float3 straw = float3(0.42, 0.36, 0.22) * (0.8 + 0.3 * v3);
+float L = dot(C, float3(0.3, 0.59, 0.11));
+float3 nat = lerp(grass, lerp(grass, straw * (0.6 + L), 0.55), dry * 0.7);
+float bare = smoothstep(0.72, 0.82, v2 * 0.55 + v3 * 0.45);
+nat = lerp(nat, float3(0.33, 0.26, 0.18) * (0.85 + 0.3 * v4), bare * 0.75);
+nat = lerp(nat, nat * 0.72, smoothstep(0.6, 0.85, fpg_vn(p / 60.0 + 17.0)) * 0.6);   // 덤불 그늘
+
+// ── 도심 ──
+// 블록 = 도로선 사이 (블록 번호 floor(t) — C++ FPGRoadGrid::Block 과 같음)
+float bh = fpg_h(floor(t) + 7.3);
+float3 lot = C * (0.8 + 0.25 * bh) * (0.9 + 0.12 * v3 * mid + 0.08 * v4 * near);
+// 주차장 블록 (어둡고 주차선)
+float park = step(bh, 0.09);
+float2 pf = frac(p / float2(2.6, 5.5));
+float stall = step(pf.x, 0.06) * step(0.2, pf.y) * saturate(1 - (D - 20000.0) / 20000.0);
+lot = lerp(lot, float3(0.13, 0.135, 0.14) * (0.9 + 0.2 * v4) + stall * 0.35, park);
+float3 walk = float3(0.46, 0.45, 0.43) * (0.92 + 0.1 * v4) * (1.0 - 0.12 * step(frac(p.x / 1.5) , 0.04) * near) * (1.0 - 0.12 * step(frac(p.y / 1.5), 0.04) * near);
+float3 asphalt = float3(0.085, 0.09, 0.095) * (0.85 + 0.25 * v3 + 0.12 * v4 * near);
+float inX = step(d.x, rh.x), inY = step(d.y, rh.y);
+float onRoad = max(inX, inY);
+float inter = inX * inY;
+float onWalk = max(step(d.x, wh.x), step(d.y, wh.y)) * (1 - onRoad);
+// 차선: 세로 도로(x 축 거리 d.x) 기준 — along = p.y, 가로 도로는 그 반대
+float3 white = float3(0.75, 0.75, 0.72), yellow = float3(0.8, 0.62, 0.12);
+float mk = 0;
+float3 mkc = white;
+// 세로 도로
+float cxy = inX * (1 - inter);
+float cyx = inY * (1 - inter);
+float yel = cxy * step(abs(d.x - 0.3), 0.14) + cyx * step(abs(d.y - 0.3), 0.14);              // 중앙 황색 복선
+float dashX = cxy * major.x * (step(abs(d.x - 4.6), 0.12) + step(abs(d.x - 9.2), 0.12)) * step(frac(p.y / 12.0), 0.5);
+float dashY = cyx * major.y * (step(abs(d.y - 4.6), 0.12) + step(abs(d.y - 9.2), 0.12)) * step(frac(p.x / 12.0), 0.5);
+float edge = cxy * step(abs(d.x - (rh.x - 0.7)), 0.1) + cyx * step(abs(d.y - (rh.y - 0.7)), 0.1);
+// 횡단보도: 교차로 바로 앞 4 m 띠, 줄무늬는 도로를 가로질러
+float zebraX = inX * step(rh.y + 0.8, d.y) * step(d.y, rh.y + 4.8) * step(frac(d.x / 1.0), 0.5);
+float zebraY = inY * step(rh.x + 0.8, d.x) * step(d.x, rh.x + 4.8) * step(frac(d.y / 1.0), 0.5);
+float stop = inX * step(abs(d.y - (rh.y + 6.0)), 0.25) * step(0.6, d.x) + inY * step(abs(d.x - (rh.x + 6.0)), 0.25) * step(0.6, d.y);
+float3 road = asphalt;
+road = lerp(road, yellow, saturate(yel) * near);
+road = lerp(road, white, saturate(dashX + dashY + edge + zebraX + zebraY + stop) * near * 0.9);
+float3 urb = lot;
+urb = lerp(urb, walk, onWalk);
+urb = lerp(urb, road, onRoad);
+// 멀리서는 도로만 선으로, 블록은 평균색으로
+float3 avg = lerp(C * 0.85, asphalt, 0.18);
+urb = lerp(avg, urb, mid * 0.8 + 0.2 * onRoad);
+
+return lerp(nat, urb, U);
+""" + UNVNOISE + UNHASH, [("C", color, ""), ("WP", wp, ""), ("D", depth, ""), ("G", grid, ""), ("U", urban, "")], F3, -300, 0)
+    rough = custom(m, "return lerp(0.95, 0.88, U);", [("U", urban, "")], F1, -300, 300)
     MEL.connect_material_property(base, "", MP.MP_BASE_COLOR)
-    MEL.connect_material_property(scal(m, "Roughness", 0.92, -300, 300), "", MP.MP_ROUGHNESS)
+    MEL.connect_material_property(rough, "", MP.MP_ROUGHNESS)
+    finish(m, n)
+
+
+# ── M_FPG_Foliage — 나무·관목 (슬롯 0 잎). 나무마다 톤·채도 차, 아래쪽 그늘 (2026-12-03, D-25) ──
+def build_foliage():
+    n = "M_FPG_Foliage"
+    m = new_material(n)
+    color = vec(m, "Color", (0.18, 0.3, 0.12, 1), -700, 0)
+    wp = node(m, unreal.MaterialExpressionWorldPosition, -700, 150)
+    obj = node(m, unreal.MaterialExpressionObjectPositionWS, -700, 250)
+    nws = node(m, unreal.MaterialExpressionVertexNormalWS, -700, 350)
+    base = custom(m, HASH + """
+float h = fpg_h(floor(OP.xy / 100.0));
+float h2 = fpg_h(floor(OP.xy / 100.0) + 3.1);
+float3 c = C * (0.72 + 0.5 * h);
+c = lerp(c, c * float3(1.25, 1.05, 0.7), h2 * 0.5);          // 일부는 노르스름하게
+float up = saturate(N.z * 0.5 + 0.5);
+float hz = saturate((WP.z - OP.z) / 900.0);
+return c * lerp(0.55, 1.1, up * 0.6 + hz * 0.4);
+""" + UNHASH, [("C", color, ""), ("WP", wp, ""), ("OP", obj, ""), ("N", nws, "")], F3, -350, 0)
+    MEL.connect_material_property(base, "", MP.MP_BASE_COLOR)
+    MEL.connect_material_property(custom(m, "return 0.85;", [], F1, -350, 250), "", MP.MP_ROUGHNESS)
+    MEL.connect_material_property(custom(m, "return 0.3;", [], F1, -350, 320), "", MP.MP_SPECULAR)
     finish(m, n)
 
 
@@ -455,7 +533,7 @@ def main():
     if not EAL.does_directory_exist(PATH):
         EAL.make_directory(PATH)
     for build in (build_surface, build_aircraft, build_glow, build_glass, build_water, build_terrain, build_ground, build_building,
-                  build_facade, build_window):
+                  build_facade, build_window, build_foliage):
         build()
     unreal.log("FPG materials: all done")
 

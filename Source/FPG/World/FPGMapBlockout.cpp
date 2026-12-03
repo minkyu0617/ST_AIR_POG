@@ -14,6 +14,7 @@
 #include "Engine/StaticMesh.h"
 #include "Components/StaticMeshComponent.h"
 #include "World/FPGWorldShapes.h"
+#include "World/FPGRoadGrid.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -24,6 +25,7 @@ using namespace FPGMapLayout;
 namespace
 {
 	constexpr double M = 100.0;   // 1 m = 100 cm (D-16)
+	constexpr bool CVarDetailedBridges = true;   // false 면 예전 상자 다리 (비교용)
 
 	FVector2D Dir2D(const FVector2D& From, const FVector2D& To)
 	{
@@ -298,6 +300,11 @@ bool AFPGMapBlockout::Build()
 		// 계속 세웁니다 — 일부가 틀려도 나머지는 날아보며 확인할 수 있어야 합니다.
 	}
 
+	// 지표(물·도심·자연) 지도와 나무 모델 (D-25)
+	CollectSurfaces();
+	LoadTreeMeshes();
+	Occupied.Reset();
+
 	// 산포 회피 정보를 먼저 모읍니다 (건물이 강·경로·랜드마크 위에 서지 않게).
 	for (const FFPGMapLayoutRow& Row : Data.Rows)
 	{
@@ -306,7 +313,7 @@ bool AFPGMapBlockout::Build()
 
 		if (Row.Kind == KindArea && Row.Shape == TEXT("River"))
 		{
-			RiverLines.Add({ Pts, MetersToPx(Row.Width * 0.5 + 40.0) });
+			RiverLines.Add({ Pts, MetersToPx(Row.Width * 0.5 + 95.0) });   // 둔치 공원 + 강변도로 자리 (D-25)
 		}
 		else if (Row.Kind == KindArea && Row.Count > 0)
 		{
@@ -352,6 +359,10 @@ bool AFPGMapBlockout::Build()
 		else if (Row.Kind == KindPoi)      { BuildPoi(Row); }
 		else if (Row.Kind == KindZone)     { BuildZone(Row); }
 	}
+
+	// 도로·공원·가로수 / 초원 나무 (D-25) — 건물·강·산이 다 선 뒤에 빈자리를 채웁니다
+	if (bUrbanMap) { DressCity(Stream); }
+	DressNature(Stream);
 
 	UE_LOG(LogFPGMap, Log, TEXT("%s 블록아웃 완료 — 인스턴스 %d개, 배치 %d종"),
 		*MapId.ToString(), GetInstanceCount(), Batches.Num());
@@ -404,10 +415,12 @@ UMaterialInstanceDynamic* AFPGMapBlockout::GetMaterial(const FLinearColor& Color
 	{
 		MID->SetScalarParameterValue(TEXT("SnowLine"), SnowLineMeters(MapId) * M);
 	}
-	if (Kind == EKind::Ground && !MoodFor(MapId).bOcean)
+	if (Kind == EKind::Ground)
 	{
-		// 바다 없는 맵(케냐 사바나)은 도로 격자를 없앱니다 — 격자가 바닥 타일처럼 보였습니다 (2026-12-03 촬영).
-		MID->SetScalarParameterValue(TEXT("GridMeters"), 1.0e7f);
+		// 도심 = 도로망, 자연(사바나·공원·둔치) = 풀·흙 (D-25). 도로 간격은 FPGRoadGrid 와 같아야 합니다.
+		const bool bRoads = bUrbanMap && SurfaceOfColor(Color, true) == ESurface::Urban;
+		MID->SetScalarParameterValue(TEXT("Urban"), bRoads ? 1.f : 0.f);
+		MID->SetScalarParameterValue(TEXT("GridMeters"), (float)FPGRoadGrid::GridMeters);
 	}
 	Materials.Add(Key, MID);
 	return MID;
@@ -427,6 +440,13 @@ UInstancedStaticMeshComponent* AFPGMapBlockout::GetBatch(UStaticMesh* Mesh, cons
 	ISM->SetMobility(EComponentMobility::Static);
 	ISM->SetStaticMesh(Mesh);
 	ISM->SetMaterial(0, GetMaterial(Color));
+	if (CurrentKind == K(EKind::Foliage) && Mesh->GetStaticMaterials().Num() >= 2)
+	{
+		// 나무: 0 잎 · 1 줄기 (Tools/blender/make_props.py). 충돌 없음 — 수만 그루라 물리 몸체를 만들지 않습니다.
+		TObjectPtr<UMaterialInstanceDynamic>& Bark = Materials.FindOrAdd(TEXT("TreeTrunk"));
+		if (!Bark) { Bark = FPGMaterials::MakeSurface(this, FLinearColor(0.13f, 0.1f, 0.075f), FPGMaterials::FPaint::Matte()); }
+		ISM->SetMaterial(1, Bark);
+	}
 	if (CurrentKind == K(EKind::Facade) && Mesh->GetStaticMaterials().Num() >= 3)
 	{
 		// 건물 모델 슬롯: 0 외벽(맵 색) · 1 유리 · 2 금속 (Tools/blender/make_buildings.py)
@@ -448,7 +468,8 @@ UInstancedStaticMeshComponent* AFPGMapBlockout::GetBatch(UStaticMesh* Mesh, cons
 		}
 		ISM->SetMaterial(2, Trim);
 	}
-	ISM->SetCollisionProfileName((bSolid || bObstacleCollision) ? TEXT("BlockAll") : TEXT("NoCollision"));
+	const bool bCollide = (bSolid || bObstacleCollision) && CurrentKind != K(EKind::Foliage);
+	ISM->SetCollisionProfileName(bCollide ? TEXT("BlockAll") : TEXT("NoCollision"));
 	ISM->SetCastShadow(true);
 	ISM->RegisterComponent();
 	AddInstanceComponent(ISM);
@@ -553,7 +574,8 @@ void AFPGMapBlockout::BuildGround()
 
 	// 윗면이 Z=0 이 되도록 50 m 두께. 바닥은 항상 충돌합니다 (지형 충돌 데미지 대상).
 	{
-		TGuardValue<uint8> G(CurrentKind, K(EKind::Ground));
+		// 바탕이 물색이면(뉴욕 — 섬 사이가 강·만) 실제 물로 (D-25)
+		TGuardValue<uint8> G(CurrentKind, K(BaseSurface == ESurface::Water ? EKind::Water : EKind::Ground));
 		AddShape(CubeMesh, Data.GroundColor, Center, -50.0 * M, FVector(Size.X, Size.Y, 50.0 * M), 0.0, /*bSolid=*/true);
 	}
 
@@ -572,7 +594,8 @@ void AFPGMapBlockout::BuildArea(const FFPGMapLayoutRow& Row, int32 LayerIndex)
 	if (!ParsePoints(Row.Points, Pts)) { return; }
 
 	const FLinearColor Color = ParseColor(Row.Color);
-	TGuardValue<uint8> KindGuard(CurrentKind, K(Row.Shape == TEXT("River") ? EKind::Water : EKind::Ground));
+	const bool bWater = Row.Shape == TEXT("River") || SurfaceOfColor(Color, bUrbanMap) == ESurface::Water;
+	TGuardValue<uint8> KindGuard(CurrentKind, K(bWater ? EKind::Water : EKind::Ground));
 	const double Tile = FMath::Max(1.0, MetersToPx(Data.TileMeters));
 	// 면끼리 Z-파이팅하지 않게 나중 행일수록 살짝 위에 둡니다.
 	const double TopZ = (0.5 + LayerIndex * 0.4) * M;
@@ -621,6 +644,10 @@ void AFPGMapBlockout::BuildArea(const FFPGMapLayoutRow& Row, int32 LayerIndex)
 			}
 		}
 	}
+
+	// 물가 (D-25): 강은 제방·둔치 공원·강변도로, 물 위 땅(뉴욕 섬)은 호안 + 산책로
+	if (Row.Shape == TEXT("River") && bUrbanMap) { BuildRiverBanks(Pts, Row.Width * 0.5); }
+	else if (!bWater && BaseSurface == ESurface::Water && Row.Shape == TEXT("Polygon")) { BuildShoreline(Pts); }
 }
 
 void AFPGMapBlockout::BuildCluster(const FFPGMapLayoutRow& Row, FRandomStream& Stream)
@@ -670,7 +697,12 @@ void AFPGMapBlockout::BuildCluster(const FFPGMapLayoutRow& Row, FRandomStream& S
 		const double Yaw = Stream.FRandRange(0.f, 90.f);
 		if (Mesh == CubeMesh)
 		{
-			AddBuilding(Color, PxToWorld(Px), Foot * M, H * M, Yaw, Stream);
+			if (!AddBuilding(Color, PxToWorld(Px), Foot * M, H * M, Yaw, Stream)) { continue; }   // 도로·공원·다른 건물과 겹침
+		}
+		else if (Mesh == SphereMesh && TreeMeshes.Num() == TreeCount && SurfaceOfColor(Color, false) == ESurface::Natural)
+		{
+			// 초록 구 군집 = 나무 (케냐 아카시아) — 나무 모델로 (D-25)
+			AddTree(bUrbanMap ? TreeBroad : TreeAcacia, FVector(PxToWorld(Px), 0.0), H / 9.0 * Stream.FRandRange(0.8f, 1.2f), Color, Stream);
 		}
 		else
 		{
@@ -698,6 +730,11 @@ void AFPGMapBlockout::BuildLandmark(const FFPGMapLayoutRow& Row)
 
 	if (Row.Shape == TEXT("Bridge") && Pts.Num() >= 2)
 	{
+		if (CVarDetailedBridges)   // 교각·난간·현수교 케이블 (D-25)
+		{
+			BuildBridge(Row, Pts);
+			return;
+		}
 		const FVector2D P1 = PxToWorld(Pts[1]);
 		const FVector2D Dir = Dir2D(P0, P1);
 		const double Len = FVector2D::Distance(P0, P1);
@@ -737,6 +774,7 @@ void AFPGMapBlockout::BuildLandmark(const FFPGMapLayoutRow& Row)
 			AddShape(FPGWorldShapes::GetMountain(GetTypeHash(Row.Label)), Color, P0, Base, FVector(W, W, H), 0.0);
 			MountainPeaks.Add(P0);
 		}
+		DressMountain(GetTypeHash(Row.Label), P0, Base, W, H, Color);   // 경사면 숲 (D-25)
 		if (bObstacleCollision)
 		{
 			TGuardValue<uint8> KindGuard(CurrentKind, ColliderKind);
@@ -769,11 +807,34 @@ void AFPGMapBlockout::BuildWall(const FFPGMapLayoutRow& Row)
 	TArray<FVector2D> Pts;
 	if (!ParsePoints(Row.Points, Pts)) { return; }
 	const FLinearColor Color = ParseColor(Row.Color);
+	// 벽 = 지형 절벽(케냐 대지구대 단층애 등). 판자 같은 상자 대신 길게 늘인 능선 메시를 겹쳐 울퉁불퉁한 벼랑으로 (D-25).
+	// 충돌은 예전 상자가 그대로 맡습니다 (보이지 않게).
+	const uint32 Seed = GetTypeHash(Row.Points);
 	for (int32 i = 0; i + 1 < Pts.Num(); ++i)
 	{
 		const FVector2D A = PxToWorld(Pts[i]), B = PxToWorld(Pts[i + 1]);
-		AddShape(CubeMesh, Color, (A + B) * 0.5, 0.0,
-			FVector(FVector2D::Distance(A, B) + Row.Width * M, Row.Width * M, Row.Height * M), YawOf(Dir2D(A, B)));
+		const double Len = FVector2D::Distance(A, B);
+		const FVector2D Dir = Dir2D(A, B);
+		const double Yaw = YawOf(Dir);
+		{
+			TGuardValue<uint8> KindGuard(CurrentKind, K(EKind::Terrain));
+			// 조각을 촘촘히 겹치고 길게 늘여 봉우리들이 이어진 능선이 되게 (따로 서면 톱니처럼 보였습니다)
+			// 간격 0.7W, 조각 길이 약 8W — 봉우리 사이 골이 높이의 1/10 정도로 얕아져 하나의 벼랑으로 읽힙니다
+			const int32 Pieces = FMath::Max(1, FMath::CeilToInt(Len / (Row.Width * M * 0.7)));
+			for (int32 p = 0; p <= Pieces; ++p)
+			{
+				FRandomStream Rs(int32(Seed + i * 131 + p * 17));
+				const FVector2D C = A + Dir * (Len * p / Pieces) + FVector2D(-Dir.Y, Dir.X) * Rs.FRandRange(-0.3f, 0.3f) * Row.Width * M;
+				AddShape(FPGWorldShapes::GetMountain(Seed + uint32(i * 7 + p) % 6u), Color, C, 0.0,
+					FVector(Row.Width * M * Rs.FRandRange(7.0f, 9.0f), Row.Width * M * Rs.FRandRange(3.0f, 4.0f), Row.Height * M * Rs.FRandRange(0.88f, 1.0f)), Yaw + Rs.FRandRange(-4.f, 4.f));
+			}
+		}
+		if (bObstacleCollision)
+		{
+			TGuardValue<uint8> KindGuard(CurrentKind, ColliderKind);
+			AddShape(CubeMesh, Color, (A + B) * 0.5, 0.0, FVector(Len + Row.Width * M, Row.Width * M, Row.Height * M), Yaw);
+			if (UInstancedStaticMeshComponent* Cb = GetBatch(CubeMesh, Color, false)) { Cb->SetVisibility(false); Cb->SetCastShadow(false); }
+		}
 	}
 	AddLabel(Row.Label, FVector(PxToWorld(Pts[Pts.Num() / 2]), (Row.Height + 40.0) * M), FLinearColor::White);
 }
@@ -852,13 +913,14 @@ void AFPGMapBlockout::BuildPoi(const FFPGMapLayoutRow& Row)
 	AddLabel(FString::Printf(TEXT("%s  %.0fm"), *Row.Label, Row.Altitude), FVector(P, Z + D * 0.6), Color);
 }
 
-void AFPGMapBlockout::AddBuilding(const FLinearColor& RowColor, const FVector2D& Center, double Foot, double H, double Yaw, FRandomStream& Stream)
+bool AFPGMapBlockout::AddBuilding(const FLinearColor& RowColor, const FVector2D& Center, double Foot, double H, double Yaw, FRandomStream& Stream)
 {
 	// 건물 하나를 기단 · 몸체 · 셋백 상층 · 옥상 설비로 조립합니다 (2026-12-03, D-23).
 	// 상자 하나였을 때는 "회색 기둥 숲"으로 보였습니다.
 	// 외장 3종: 원래 색(콘크리트) · 따뜻한 석재 · 유리 커튼월. 유리는 Color.A < 0.5 로 재질에 알립니다.
 	// Blender 모델이 있으면 그것을 씁니다 (D-24). 아래 상자 조합은 모델이 없을 때(재생성 전·테스트)만.
-	if (AddBuildingModel(RowColor, Center, Foot, H, Yaw, Stream)) { return; }
+	bool bPlaced = false;
+	if (AddBuildingModel(RowColor, Center, Foot, H, Yaw, Stream, bPlaced)) { return bPlaced; }
 	const float Pick = Stream.FRand();
 	FLinearColor C = RowColor;
 	if (H > 60.0 * M && Pick < 0.45f)
@@ -889,7 +951,7 @@ void AFPGMapBlockout::AddBuilding(const FLinearColor& RowColor, const FVector2D&
 		{
 			AddShape(CylinderMesh, Mech, Center, H + 5.0 * M, FVector(2.5 * M, 2.5 * M, H * 0.12), 0.0);
 		}
-		return;
+		return true;
 	}
 
 	// 중저층: 몸체 + (가끔) 옆동 + 옥상 설비 1~2개
@@ -906,6 +968,7 @@ void AFPGMapBlockout::AddBuilding(const FLinearColor& RowColor, const FVector2D&
 		AddShape(CubeMesh, FLinearColor(0.3f, 0.31f, 0.32f, 1.f), Center + Off, H,
 			FVector(Foot * Stream.FRandRange(0.15f, 0.3f), FootY * Stream.FRandRange(0.15f, 0.3f), Stream.FRandRange(2.5f, 5.f) * M), Yaw);
 	}
+	return true;
 }
 
 void AFPGMapBlockout::LoadBuildingModels()
@@ -929,8 +992,10 @@ void AFPGMapBlockout::LoadBuildingModels()
 	}
 }
 
-bool AFPGMapBlockout::AddBuildingModel(const FLinearColor& RowColor, const FVector2D& Center, double Foot, double H, double Yaw, FRandomStream& Stream)
+bool AFPGMapBlockout::AddBuildingModel(const FLinearColor& RowColor, const FVector2D& Center, double Foot, double H, double Yaw, FRandomStream& Stream, bool& bOutPlaced)
 {
+	// 반환: 모델 경로로 처리했는지 (false 면 상자 조합으로). bOutPlaced: 실제로 세웠는지 (겹치면 건너뜀)
+	bOutPlaced = false;
 	if (BuildingModels.Num() == 0) { return false; }
 
 	// 높이로 등급 후보를 고르고, 그 안에서 높이가 가장 가까운 모델 (둘이 비슷하면 무작위).
@@ -966,10 +1031,32 @@ bool AFPGMapBlockout::AddBuildingModel(const FLinearColor& RowColor, const FVect
 	else if (Pick < 0.35f)     { C = RowColor * FLinearColor(1.15f, 1.06f, 0.92f); }
 	C = FLinearColor(FMath::Min(C.R, 1.f), FMath::Min(C.G, 1.f), FMath::Min(C.B, 1.f), 1.f);
 
-	// 블록 격자에 맞춰 90° 단위로 돌립니다 (아파트가 나란히 늘어선 단지 느낌)
-	const double UseYaw = Yaw + 90.0 * Stream.RandRange(0, 3);
+	// 도심: 도로 격자에 맞춰 90° 단위로 돌리고 블록 안(인도 안쪽)에 넣습니다 — 건물이 도로 위에 서지 않게 (D-25).
+	FVector2D Where = Center;
+	double UseYaw = Yaw + 90.0 * Stream.RandRange(0, 3);
+	if (bUrbanMap)
+	{
+		const int32 Quarter = Stream.RandRange(0, 3);
+		UseYaw = 90.0 * Quarter;
+		const FVector2D HalfM = (Quarter % 2 == 0) ? FVector2D(Size.X, Size.Y) * 0.5 / M : FVector2D(Size.Y, Size.X) * 0.5 / M;
+		const FVector2D Pm = Center / M;
+		const FIntPoint Blk = FPGRoadGrid::Block(Pm);
+		if (IsParkBlock(Blk)) { return true; }
+		const FBox2D In = FPGRoadGrid::BlockInterior(Blk);
+		const FVector2D Room = In.GetSize() * 0.5 - HalfM - FVector2D(2.0, 2.0);   // 인도에서 2 m 띄움
+		if (Room.X < 0.0 || Room.Y < 0.0) { return true; }   // 블록보다 큼
+		const FVector2D Cm(FMath::Clamp(Pm.X, In.GetCenter().X - Room.X, In.GetCenter().X + Room.X),
+			FMath::Clamp(Pm.Y, In.GetCenter().Y - Room.Y, In.GetCenter().Y + Room.Y));
+		const FBox2D Foot2(Cm - HalfM - FVector2D(3.0, 3.0), Cm + HalfM + FVector2D(3.0, 3.0));   // 건물 사이 6 m
+		TArray<FBox2D>& Taken = Occupied.FindOrAdd(Blk);
+		for (const FBox2D& T : Taken) { if (T.Intersect(Foot2)) { return true; } }
+		Taken.Add(Foot2);
+		Where = Cm * M;
+		if (IsBlockedForScatter(Data.Frame.ToPx(Where), MetersToPx(FMath::Max(HalfM.X, HalfM.Y)))) { return true; }
+	}
 	TGuardValue<uint8> G(CurrentKind, K(EKind::Facade));
-	AddShape(Best->Mesh, C, Center, 0.0, Size, UseYaw);
+	AddShape(Best->Mesh, C, Where, 0.0, Size, UseYaw);
+	bOutPlaced = true;
 	return true;
 }
 

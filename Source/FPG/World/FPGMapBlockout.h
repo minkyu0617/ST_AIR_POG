@@ -128,8 +128,8 @@ private:
 		const FVector& Size, const FRotator& Rotation, bool bSolid = false);
 
 	void AddRing(const FLinearColor& Color, const FVector& Center, double Diameter, double Thickness, double NormalYawDeg);
-	/** 건물 하나 (기단·몸체·셋백·옥상 설비). Foot·H 는 cm. */
-	void AddBuilding(const FLinearColor& RowColor, const FVector2D& Center, double Foot, double H, double Yaw, FRandomStream& Stream);
+	/** 건물 하나 (기단·몸체·셋백·옥상 설비). Foot·H 는 cm. 세웠으면 true (도로·공원·다른 건물과 겹치면 false). */
+	bool AddBuilding(const FLinearColor& RowColor, const FVector2D& Center, double Foot, double H, double Yaw, FRandomStream& Stream);
 	/** 구름 위 부유 플랫폼 + 착륙등·관제탑·추진기·격납 링. DeckCenter = 갑판 윗면 중심 (cm). */
 	void BuildSkyPlatform(const FVector& DeckCenter, double Diameter, const FLinearColor& Accent);
 	/** 보이지 않는 충돌 전용 배치의 재질 종류 표시 */
@@ -167,7 +167,42 @@ private:
 	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMesh>> BuildingModelRefs;
 	void LoadBuildingModels();
 	/** 모델 하나로 건물을 세웁니다. 맞는 모델이 없으면 false. */
-	bool AddBuildingModel(const FLinearColor& RowColor, const FVector2D& Center, double Foot, double H, double Yaw, FRandomStream& Stream);
+	bool AddBuildingModel(const FLinearColor& RowColor, const FVector2D& Center, double Foot, double H, double Yaw, FRandomStream& Stream, bool& bOutPlaced);
+
+	// ── 지형 꾸미기 (2026-12-03, D-25) — FPGMapDressing.cpp ──
+	enum class ESurface : uint8 { Water, Urban, Natural };
+	struct FAreaSurface { TArray<FVector2D> Poly; FVector2D EllipseC = FVector2D::ZeroVector, EllipseR = FVector2D::ZeroVector; double RiverHalfPx = -1.0; ESurface Type = ESurface::Urban; bool Contains(const FVector2D& Px) const; };
+	TArray<FAreaSurface> AreaSurfaces;
+	ESurface BaseSurface = ESurface::Urban;
+	/** 도시 맵 (Box 건물 군집이 있는 맵) — 도로망·가로수·공원 */
+	bool bUrbanMap = false;
+	/** 그 지점의 지표 (나중 Area 행이 위) */
+	ESurface SurfaceAt(const FVector2D& Px) const;
+	static ESurface SurfaceOfColor(const FLinearColor& C, bool bUrban);
+	void CollectSurfaces();
+	/** 공원 블록 (건물 없음, 잔디 + 나무) */
+	bool IsParkBlock(const FIntPoint& Block) const;
+	/** 블록 안 건물 자리 (겹침 방지, m) */
+	TMap<FIntPoint, TArray<FBox2D>> Occupied;
+
+	enum ETree : int32 { TreeBroad, TreeConifer, TreeAcacia, TreeBush, TreeCount };
+	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMesh>> TreeMeshes;
+	void LoadTreeMeshes();
+	/** 나무 하나. Base = 밑동 (cm), Scale = 모델 대비 배율. 모델이 없으면 아무것도 안 합니다. */
+	void AddTree(int32 Type, const FVector& Base, double Scale, const FLinearColor& Color, FRandomStream& Stream);
+	/** 선분 A→B 를 따라 옆으로 Offset(cm) 떨어진 띠 상자 (강변 둔치·도로 등). */
+	void AddStrip(UStaticMesh* Mesh, const FLinearColor& Color, const FVector2D& A, const FVector2D& B, double Offset, double Width, double TopZ, double Thick, double Pitch = 0.0);
+
+	void DressCity(FRandomStream& Stream);
+	/** 블록 채우기 — 가장자리 저층 상가, (서울) 아파트 단지. 큰 건물이 선 뒤 빈자리에. */
+	int32 FillBlock(const FIntPoint& Block, FRandomStream& Stream);
+	/** 모델 하나를 블록 안 지정 위치에 (겹치면 false). CenterM = m, Quarter = 90° 단위 회전. */
+	bool PlaceModelAt(const FBuildingModel& Model, const FVector2D& CenterM, int32 Quarter, double Scale, const FLinearColor& Color);
+	void DressNature(FRandomStream& Stream);
+	void DressMountain(uint32 Seed, const FVector2D& P0, double Base, double W, double H, const FLinearColor& Color);
+	void BuildRiverBanks(const TArray<FVector2D>& PtsPx, double HalfWidthM);
+	void BuildShoreline(const TArray<FVector2D>& PolyPx);
+	void BuildBridge(const FFPGMapLayoutRow& Row, const TArray<FVector2D>& Pts);
 
 	UPROPERTY(Transient) TArray<TObjectPtr<UActorComponent>> Generated;
 	UPROPERTY(Transient) TMap<FString, TObjectPtr<UInstancedStaticMeshComponent>> Batches;

@@ -108,6 +108,23 @@ namespace FPGWorldShapes
 		return Mesh;
 	}
 
+	float SampleMountain(uint32 Seed, float X, float Y)
+	{
+		static TMap<uint32, float> Peak;
+		float* Max = Peak.Find(Seed);
+		if (!Max)
+		{
+			// 메시 바운드와 같은 최고점 — 촘촘히 훑어 찾습니다 (산마다 한 번)
+			float Best = 0.01f;
+			for (int32 i = -60; i <= 60; ++i)
+			{
+				for (int32 j = -60; j <= 60; ++j) { Best = FMath::Max(Best, MountainHeight(i / 60.f, j / 60.f, Seed)); }
+			}
+			Max = &Peak.Add(Seed, Best);
+		}
+		return MountainHeight(X, Y, Seed) / *Max;
+	}
+
 	UStaticMesh* GetPlatform()
 	{
 		static UStaticMesh* Cached = nullptr;

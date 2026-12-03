@@ -9,12 +9,21 @@ import os
 
 import unreal
 
-SRC = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..", "SourceArt", "Buildings"))
-DST = "/Game/FPG/Meshes/Buildings"
+ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..", "SourceArt"))
+# 원본 폴더 → 에셋 폴더 (나무·관목은 D-25)
+FOLDERS = [("Buildings", "/Game/FPG/Meshes/Buildings"), ("Props", "/Game/FPG/Meshes/Props")]
 EAL = unreal.EditorAssetLibrary
 
 
 def main():
+    for sub, dst in FOLDERS:
+        src = os.path.join(ROOT, sub)
+        if os.path.isdir(src):
+            import_folder(src, dst)
+    unreal.log("FPG import: all done")
+
+
+def import_folder(SRC, DST):
     files = sorted(f for f in os.listdir(SRC) if f.lower().endswith(".fbx"))
     tasks = []
     for f in files:
@@ -47,6 +56,14 @@ def main():
         nanite = mesh.get_editor_property("nanite_settings")
         nanite.set_editor_property("enabled", True)
         mesh.set_editor_property("nanite_settings", nanite)
+        if DST.endswith("Buildings"):
+            # 장애물 충돌(bObstacleCollision)용 단순 상자 충돌 — 나무는 충돌 없음
+            try:
+                sub = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem) or unreal.EditorStaticMeshLibrary
+                sub.remove_collisions(mesh)
+                sub.add_simple_collisions(mesh, unreal.ScriptCollisionShapeType.BOX)
+            except Exception as e:
+                unreal.log_warning(f"FPG import: {name} 충돌 추가 실패 ({e})")
         mats = mesh.get_editor_property("static_materials")
         unreal.log(f"FPG import: {name} slots={[str(m.material_slot_name) for m in mats]} bounds={mesh.get_bounds().box_extent}")
         EAL.save_asset(path, only_if_is_dirty=False)
@@ -56,7 +73,6 @@ def main():
         obj = EAL.load_asset(a)
         if isinstance(obj, (unreal.MaterialInterface, unreal.Texture)):
             EAL.delete_asset(a)
-    unreal.log("FPG import: all done")
 
 
 main()
