@@ -236,13 +236,15 @@ MAP_ENDLESS,MAP_ENDLESS_NAME,/Game/Maps/E1_Endless,SingleEndurance,0,0,1,1,/Game
 
 ```csv
 # DT_Mode.csv — 모드 규칙 자체를 데이터화
-Id,GameModeClass,Lives,RespawnDelay,InvulnDuration,TimeLimitSec,SuddenDeathAtSec,HardCutSec,TeamCountMin,TeamCountMax,AllowFriendlyFire,ScoreTable
-SingleEndurance,/Script/FPG.SingleEnduranceGameMode,1,0,0,0,0,0,0,0,false,
-SpeedSolo,/Script/FPG.SpeedRaceGameMode,-1,5.0,3.0,480,0,480,0,0,false,
-SpeedTeam,/Script/FPG.SpeedRaceGameMode,-1,5.0,3.0,480,0,480,2,5,false,10;8;6;5;4;3;2;1
-BattleFFA,/Script/FPG.BattleGameMode,3,8.0,3.0,360,360,480,0,0,false,
-BattleTeam,/Script/FPG.BattleGameMode,-1,8.0,3.0,360,360,480,2,5,false,
+Id,GameModeClass,Lives,RespawnDelay,InvulnDuration,TimeLimitSec,SuddenDeathAtSec,HardCutSec,TeamCountMin,TeamCountMax,AllowFriendlyFire,ScoreTable,CountdownSec
+SingleEndurance,/Script/FPG.SingleEnduranceGameMode,1,0,0,0,0,0,0,0,false,,3
+SpeedSolo,/Script/FPG.SpeedRaceGameMode,-1,5.0,3.0,480,0,480,0,0,false,,3
+SpeedTeam,/Script/FPG.SpeedRaceGameMode,-1,5.0,3.0,480,0,480,2,5,false,10;8;6;5;4;3;2;1,3
+BattleFFA,/Script/FPG.BattleGameMode,3,8.0,3.0,360,360,480,0,0,false,,3
+BattleTeam,/Script/FPG.BattleGameMode,-1,8.0,3.0,360,360,480,2,5,false,,3
 ```
+
+> `CountdownSec` (2026-12-04, D-30) — 출발 전 3·2·1 카운트다운 초. 0 이면 바로 출발.
 
 > **모드 규칙을 데이터로 뺀 이유**: "부활 시간을 8초에서 6초로" 같은 조정이 출시 후 수십 번 발생합니다. `Lives=-1`은 무제한(팀 공유 풀 사용)을 뜻합니다.
 
@@ -353,6 +355,8 @@ struct FFPGSaveData
 | 클라우드 | Steam Cloud 동기화 (설정 + 진행도) |
 | **버전 관리** | `SaveVersion` 불일치 시 마이그레이션 함수 순차 적용 |
 | 손상 대응 | 파싱 실패 시 백업 슬롯 → 실패 시 초기화 후 알림 |
+
+> **현재 구현 (2026-12-04, D-30)**: 위 구조체 대신 `UFPGProfileSave`(SaveGame 슬롯 `FPGProfile`) 하나에 프로필·설정·진행도를 둡니다. `SaveVersion` 2 — 총 XP(`TotalXP`, 레벨은 곡선에서 계산)·`SkyCoin`·`MatchesPlayed`·`Wins`·`TotalKills`·`LastWinDate`(UTC)·`bTutorialDone`·`bAskedPractice` 추가. 해금은 목록을 저장하지 않고 레벨과 `UnlockLevel` 로 계산합니다.
 
 > **`SaveVersion`을 처음부터 넣으십시오.** 나중에 필드를 추가할 때 이게 없으면 기존 유저의 세이브가 전부 깨지고, 출시 후에 그 일이 벌어지면 되돌릴 방법이 없습니다.
 

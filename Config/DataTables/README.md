@@ -16,9 +16,9 @@
 | `DT_Module.csv` | 부품 6종 | [07](../../docs/07_progression_economy.md) |
 | `DT_Poi.csv` | 상점 POI 3종 | [05](../../docs/05_map_poi_minimap.md) |
 | `DT_Map.csv` | 맵 8종 | [05](../../docs/05_map_poi_minimap.md) |
-| `DT_Mode.csv` | 모드 규칙 5종 | [04](../../docs/04_game_modes.md) |
+| `DT_Mode.csv` | 모드 규칙 5종 (출발 카운트다운 `CountdownSec` 포함) | [04](../../docs/04_game_modes.md) |
 | `DT_Economy.csv` | 세션 크레딧 획득량 | [07](../../docs/07_progression_economy.md) |
-| `DT_Progression.csv` | XP 획득량 | [07](../../docs/07_progression_economy.md) |
+| `DT_Progression.csv` | XP 획득량 · 판당 Sky Coin (`SKYCOIN_MATCH_MIN/MAX`) | [07](../../docs/07_progression_economy.md) |
 | `DT_LevelCurve.csv` | 레벨 곡선 30행 (총 88,340 XP) | [07](../../docs/07_progression_economy.md), [14 D-14](../../docs/14_open_questions.md) |
 | `DT_ItemDropRate.csv` | 역전 보정 드롭률 | [06 §6.4](../../docs/06_combat_items.md) |
 | `DT_Enemy.csv` | 싱글 적기 4종 | [04](../../docs/04_game_modes.md) |
