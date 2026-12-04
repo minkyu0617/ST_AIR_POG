@@ -7,6 +7,18 @@
 #include "Modes/FPGFrontEndGameMode.h"
 #include "Items/FPGItemPhotoBooth.h"
 #include "Items/FPGItemVisuals.h"
+#include "Gameplay/FPGMatchDirector.h"
+#include "Gameplay/FPGMatchFlow.h"
+#include "UI/FPGLoadingScreen.h"
+#include "UI/FPGMatchScreens.h"
+#include "UI/FPGTutorialWidget.h"
+
+#include "Containers/Ticker.h"
+#include "Engine/GameInstance.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Paths.h"
+#include "UnrealClient.h"
 
 #include "CanvasItem.h"
 #include "Engine/Canvas.h"
@@ -38,6 +50,171 @@ void AFPGHUD::BeginPlay()
 		{
 			HudWidget->SetMinimapNorthUp(Profiles->GetProfile()->Settings.bMinimapNorthUp);
 		}
+	}
+
+	// 경기 흐름 화면 (docs/09 §9.1) — 카운트다운 · 튜토리얼 · 결과
+	if (UFPGMatchFlowSubsystem* Flow = UFPGMatchFlowSubsystem::Get(this))
+	{
+		Flow->OnCountdownStarted.AddUObject(this, &AFPGHUD::ShowCountdown);
+		Flow->OnPlaying.AddUObject(this, &AFPGHUD::ShowTutorialIfNeeded);
+		Flow->OnFinished.AddUObject(this, &AFPGHUD::ShowResults);
+	}
+
+#if !UE_BUILD_SHIPPING
+	if (FParse::Param(FCommandLine::Get(), TEXT("FPGFlowShot"))) { FPGFlowShot(); }
+#endif
+}
+
+void AFPGHUD::SetUiFocus(UUserWidget* Focus)
+{
+	APlayerController* PC = GetOwningPlayerController();
+	if (!PC) { return; }
+	if (Focus)
+	{
+		FInputModeUIOnly Mode;
+		Mode.SetWidgetToFocus(Focus->TakeWidget());
+		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		PC->SetInputMode(Mode);
+		PC->SetShowMouseCursor(true);
+	}
+	else
+	{
+		PC->SetInputMode(FInputModeGameOnly());
+		PC->SetShowMouseCursor(false);
+	}
+}
+
+void AFPGHUD::ShowCountdown()
+{
+	APlayerController* PC = GetOwningPlayerController();
+	if (CountdownWidget || !PC) { return; }
+	CountdownWidget = CreateWidget<UFPGCountdownWidget>(PC, UFPGCountdownWidget::StaticClass(), TEXT("FPGCountdown"));
+	if (CountdownWidget) { CountdownWidget->AddToViewport(20); }
+}
+
+void AFPGHUD::ShowTutorialIfNeeded()
+{
+	APlayerController* PC = GetOwningPlayerController();
+	const UFPGProfileSubsystem* Profiles = UFPGProfileSubsystem::Get(this);
+	if (TutorialWidget || !PC || !Profiles) { return; }
+	const bool bForce = FParse::Param(FCommandLine::Get(), TEXT("FPGFlowShot"));
+	if (!bForce && (Profiles->GetProfile()->bTutorialDone || FParse::Param(FCommandLine::Get(), TEXT("FPGMatchTest")))) { return; }
+
+	TutorialWidget = CreateWidget<UFPGTutorialWidget>(PC, UFPGTutorialWidget::StaticClass(), TEXT("FPGTutorial"));
+	if (TutorialWidget)
+	{
+		TutorialWidget->bBattle = AFPGMatchDirector::Get(GetWorld()) != nullptr;
+		TutorialWidget->AddToViewport(15);
+	}
+}
+
+void AFPGHUD::ShowResults()
+{
+	APlayerController* PC = GetOwningPlayerController();
+	if (ResultsWidget || !PC) { return; }
+	if (PauseWidget) { PauseWidget->RemoveFromParent(); PauseWidget = nullptr; }
+	if (TutorialWidget) { TutorialWidget->RemoveFromParent(); TutorialWidget = nullptr; }
+	if (HudWidget) { HudWidget->SetVisibility(ESlateVisibility::Collapsed); }
+
+	ResultsWidget = CreateWidget<UFPGResultsWidget>(PC, UFPGResultsWidget::StaticClass(), TEXT("FPGResults"));
+	if (ResultsWidget)
+	{
+		ResultsWidget->AddToViewport(60);
+		SetUiFocus(ResultsWidget);
+	}
+	// 끝난 판 뒤에서 봇이 계속 싸우지 않게 멈춥니다. 자동 테스트는 종료 타이머(월드 시간)가 돌아야 해서 예외.
+	if (!FParse::Param(FCommandLine::Get(), TEXT("FPGMatchTest")))
+	{
+		UGameplayStatics::SetGamePaused(this, true);
+	}
+}
+
+void AFPGHUD::TogglePauseMenu()
+{
+	APlayerController* PC = GetOwningPlayerController();
+	if (!PC || ResultsWidget) { return; }
+	const UGameInstance* GI = GetGameInstance();
+	const UFPGLoadingScreenSubsystem* Loading = GI ? GI->GetSubsystem<UFPGLoadingScreenSubsystem>() : nullptr;
+	if (Loading && Loading->IsActive()) { return; }
+
+	if (PauseWidget)
+	{
+		PauseWidget->RemoveFromParent();
+		PauseWidget = nullptr;
+		if (HudWidget) { HudWidget->SetVisibility(ESlateVisibility::HitTestInvisible); }
+		if (TutorialWidget) { TutorialWidget->SetVisibility(ESlateVisibility::HitTestInvisible); }
+		// M3: 멀티에서는 SetGamePaused 를 부르지 않습니다 (메뉴만 닫힘).
+		UGameplayStatics::SetGamePaused(this, false);
+		SetUiFocus(nullptr);
+		return;
+	}
+
+	PauseWidget = CreateWidget<UFPGPauseWidget>(PC, UFPGPauseWidget::StaticClass(), TEXT("FPGPause"));
+	if (!PauseWidget) { return; }
+	TWeakObjectPtr<AFPGHUD> WeakThis(this);
+	PauseWidget->OnResume = [WeakThis]() { if (WeakThis.IsValid()) { WeakThis->TogglePauseMenu(); } };
+	PauseWidget->AddToViewport(50);
+	// 메뉴 뒤를 깨끗하게 — HUD·튜토리얼은 잠시 숨깁니다.
+	if (HudWidget) { HudWidget->SetVisibility(ESlateVisibility::Collapsed); }
+	if (TutorialWidget) { TutorialWidget->SetVisibility(ESlateVisibility::Collapsed); }
+	UGameplayStatics::SetGamePaused(this, true);
+	SetUiFocus(PauseWidget);
+}
+
+// ── 개발용 촬영: 카운트다운 → 튜토리얼 → 일시정지 3쪽 → 결과 ─────────────
+// 월드가 멈춘 동안에도 진행해야 하므로 코어 틱(FTSTicker)으로 돌립니다.
+
+void AFPGHUD::FPGFlowShot()
+{
+	FlowShotStep = 0;
+	TWeakObjectPtr<AFPGHUD> WeakThis(this);
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis](float)
+	{
+		if (!WeakThis.IsValid()) { return false; }
+		WeakThis->TakeFlowShot();
+		return WeakThis.IsValid() && WeakThis->FlowShotStep >= 0;
+	}), 0.25f);
+}
+
+void AFPGHUD::TakeFlowShot()
+{
+	UWorld* World = GetWorld();
+	UFPGMatchFlowSubsystem* Flow = UFPGMatchFlowSubsystem::Get(this);
+	if (!World || !Flow) { return; }
+
+	static double WaitUntil = 0.0;
+	const double Now = FPlatformTime::Seconds();
+	if (Now < WaitUntil) { return; }
+
+	auto Shot = [](const TCHAR* Name)
+	{
+		const FString Path = FPaths::Combine(FPaths::ScreenShotDir(), FString::Printf(TEXT("FPG_Flow_%s.png"), Name));
+		FScreenshotRequest::RequestScreenshot(Path, /*bShowUI=*/true, /*bAddFilenameSuffix=*/false);
+		UE_LOG(LogTemp, Display, TEXT("FPGFlowShot: %s"), *Path);
+	};
+	auto Wait = [Now](double Sec) { WaitUntil = Now + Sec; };
+
+	switch (FlowShotStep)
+	{
+	case 0: if (Flow->GetPhase() == EFPGMatchPhase::Countdown && Flow->GetCountdownRemaining() < 2.2f) { Shot(TEXT("1_countdown")); ++FlowShotStep; } break;
+	case 1: if (Flow->GetPhase() == EFPGMatchPhase::Playing) { Wait(2.0); ++FlowShotStep; } break;
+	case 2: if (TutorialWidget) { TutorialWidget->JumpToStep(2); } Wait(0.6); ++FlowShotStep; break;
+	case 3: Shot(TEXT("2_tutorial")); Wait(0.5); ++FlowShotStep; break;
+	case 4: TogglePauseMenu(); Wait(1.0); ++FlowShotStep; break;
+	case 5: Shot(TEXT("3_pause")); Wait(0.5); ++FlowShotStep; break;
+	case 6: if (PauseWidget) { PauseWidget->ShowPage(1); } Wait(0.6); ++FlowShotStep; break;
+	case 7: Shot(TEXT("4_pause_settings")); Wait(0.5); ++FlowShotStep; break;
+	case 8: if (PauseWidget) { PauseWidget->ShowPage(2); } Wait(0.6); ++FlowShotStep; break;
+	case 9: Shot(TEXT("5_pause_controls")); Wait(0.5); ++FlowShotStep; break;
+	case 10: TogglePauseMenu(); Wait(6.0); ++FlowShotStep; break;
+	case 11:
+		if (AFPGMatchDirector* D = AFPGMatchDirector::Get(World)) { D->DevEndMatch(); }
+		Wait(1.5); ++FlowShotStep; break;
+	case 12: Shot(TEXT("6_results")); Wait(1.5); ++FlowShotStep; break;
+	default:
+		FlowShotStep = -1;
+		if (FParse::Param(FCommandLine::Get(), TEXT("FPGFlowShot"))) { FPlatformMisc::RequestExit(false, TEXT("FPGFlowShot")); }
+		break;
 	}
 }
 

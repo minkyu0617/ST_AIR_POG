@@ -4,6 +4,7 @@
 #include "UI/FPGMenuWidget.h"
 
 #include "Blueprint/UserWidget.h"
+#include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "GameFramework/HUD.h"
 #include "Kismet/GameplayStatics.h"
@@ -18,6 +19,13 @@ namespace
 	const TCHAR* const HomeGameModePath = TEXT("/Script/FPG.FPGFrontEndGameMode");
 }
 
+UFPGGameFlowSubsystem* UFPGGameFlowSubsystem::Get(const UObject* WorldContext)
+{
+	const UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+	const UGameInstance* GI = World ? World->GetGameInstance() : nullptr;
+	return GI ? GI->GetSubsystem<UFPGGameFlowSubsystem>() : nullptr;
+}
+
 AFPGFrontEndGameMode::AFPGFrontEndGameMode()
 {
 	DefaultPawnClass = nullptr;
@@ -25,10 +33,12 @@ AFPGFrontEndGameMode::AFPGFrontEndGameMode()
 	HUDClass = AHUD::StaticClass();
 }
 
-void AFPGFrontEndGameMode::OpenHome(const UObject* WorldContext)
+void AFPGFrontEndGameMode::OpenHome(const UObject* WorldContext, bool bToLobby)
 {
+	// 일시정지 메뉴·결과 화면에서 오면 게임이 멈춰 있습니다. 레벨이 바뀌면 풀리지만 먼저 풀어 둡니다.
+	UGameplayStatics::SetGamePaused(WorldContext, false);
 	UGameplayStatics::OpenLevel(WorldContext, FName(PlayLevel), /*bAbsolute=*/true,
-		FString::Printf(TEXT("game=%s"), HomeGameModePath));
+		FString::Printf(TEXT("game=%s%s"), HomeGameModePath, bToLobby ? TEXT("?FPGHomePage=Lobby") : TEXT("")));
 }
 
 void AFPGFrontEndGameMode::LaunchMatch(const UObject* WorldContext)
@@ -38,6 +48,7 @@ void AFPGFrontEndGameMode::LaunchMatch(const UObject* WorldContext)
 	{
 		Options += Profiles->BuildPlayUrlOptions();
 	}
+	UGameplayStatics::SetGamePaused(WorldContext, false);
 	// 입력 모드는 뷰포트에 남아 레벨 이동 뒤에도 유지됩니다. UI 전용 그대로 넘어가면 비행 키가 먹지 않습니다.
 	if (APlayerController* PC = UGameplayStatics::GetPlayerController(WorldContext, 0))
 	{

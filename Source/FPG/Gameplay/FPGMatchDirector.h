@@ -40,6 +40,11 @@ public:
 	int32 GetAliveCount() const;
 	int32 GetLivesLeft(const AFPGAircraftPawn* Pawn) const;
 	bool IsLabRunning() const { return bLabRunning; }
+	/** 개발용 — 지금 상태로 경기를 끝냅니다 (결과 화면 촬영 `-FPGFlowShot`). */
+	void DevEndMatch() { EndMatch(TEXT("개발용 종료")); }
+
+	/** 카운트다운이 끝나 경기가 진행 중인가. */
+	bool IsRunning() const { return bRunning; }
 	const FString& GetBanner() const { return Banner; }
 
 private:
@@ -51,10 +56,15 @@ private:
 		int32 Deaths = 0;
 		float DiedAt = -1.f;
 		bool bEliminated = false;
+		FLinearColor Color = FLinearColor::White;
 	};
 
 	AFPGAircraftPawn* SpawnBot(int32 Index, const FVector& Location, const FRotator& Rotation);
-	void Register(AFPGAircraftPawn* Pawn);
+	void Register(AFPGAircraftPawn* Pawn, const FLinearColor& Color);
+	/** 카운트다운이 끝났을 때 — 대기를 풀고 시계를 시작합니다. */
+	void Go();
+	/** 경기 결과 → 결과 화면 + 보상 (UFPGMatchFlowSubsystem). */
+	void PublishResult(const FString& Reason, const TArray<FEntry>& Sorted);
 	void HandleDeath(AFPGAircraftPawn* Victim, AActor* Killer);
 	void Respawn(AFPGAircraftPawn* Pawn);
 	FVector RandomSafePoint(FRotator& OutRotation);
@@ -82,6 +92,7 @@ private:
 	float StartTime = 0.f;
 	float TimeLimit = 360.f;
 	float RespawnDelay = 8.f;
+	float CountdownSec = 3.f;
 	int32 StartLives = 3;
 	bool bRunning = false;
 	bool bTestMode = false;

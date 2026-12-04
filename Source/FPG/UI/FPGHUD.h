@@ -10,6 +10,10 @@
 #include "FPGHUD.generated.h"
 
 class UFPGHudWidget;
+class UFPGCountdownWidget;
+class UFPGPauseWidget;
+class UFPGResultsWidget;
+class UFPGTutorialWidget;
 
 UCLASS()
 class FPG_API AFPGHUD : public AFPGDebugHUD
@@ -20,6 +24,14 @@ public:
 	AFPGHUD();
 
 	UFPGHudWidget* GetHudWidget() const { return HudWidget; }
+
+	/** ESC — 일시정지 메뉴 (docs/09 §9.1). 로딩 중·결과 화면에서는 무시합니다. */
+	void TogglePauseMenu();
+	bool IsPauseMenuOpen() const { return PauseWidget != nullptr; }
+
+	/** `FPGFlowShot` — 카운트다운·일시정지(3쪽)·결과 화면을 차례로 촬영 (명령줄 `-FPGFlowShot`). */
+	UFUNCTION(Exec)
+	void FPGFlowShot();
 
 	/** `FPGToggleHud` — 촬영·디버깅용으로 인게임 HUD 를 숨깁니다. */
 	UFUNCTION(Exec)
@@ -57,6 +69,21 @@ protected:
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UFPGHudWidget> HudWidget;
+
+	UPROPERTY(Transient) TObjectPtr<UFPGCountdownWidget> CountdownWidget;
+	UPROPERTY(Transient) TObjectPtr<UFPGPauseWidget> PauseWidget;
+	UPROPERTY(Transient) TObjectPtr<UFPGResultsWidget> ResultsWidget;
+	UPROPERTY(Transient) TObjectPtr<UFPGTutorialWidget> TutorialWidget;
+
+	void ShowCountdown();
+	void ShowResults();
+	void ShowTutorialIfNeeded();
+	void SetUiFocus(class UUserWidget* Focus);
+
+	// 개발용 촬영
+	int32 FlowShotStep = 0;
+	FTimerHandle FlowShotTimer;
+	void TakeFlowShot();
 
 	bool bShowThumbs = false;
 };

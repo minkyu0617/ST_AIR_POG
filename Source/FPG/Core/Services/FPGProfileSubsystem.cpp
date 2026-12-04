@@ -1,6 +1,10 @@
 #include "Core/Services/FPGProfileSubsystem.h"
 
+#include "Core/Services/FPGDataRegistry.h"
+#include "Core/Types/FPGDataRowTypes.h"
+
 #include "AudioDevice.h"
+#include "Misc/DateTime.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -39,7 +43,8 @@ UFPGProfileSubsystem* UFPGProfileSubsystem::Get(const UObject* WorldContext)
 
 void UFPGProfileSubsystem::Migrate(UFPGProfileSave& InOut) const
 {
-	// v1 이 첫 버전입니다. 필드를 추가하면 여기서 이전 버전 값을 채우십시오.
+	// v1 → v2: 진행도·온보딩 필드 추가. 기본값(0·false)이 곧 올바른 이전 값입니다.
+	//   단, v1 사용자는 이미 홈 화면을 써 본 사람이므로 "조작 연습" 질문은 그대로 묻습니다.
 	if (InOut.SaveVersion < UFPGProfileSave::CurrentVersion)
 	{
 		InOut.SaveVersion = UFPGProfileSave::CurrentVersion;
@@ -119,7 +124,105 @@ void UFPGProfileSubsystem::SetLoadoutModule(FName AircraftId, int32 SlotIndex, F
 FString UFPGProfileSubsystem::BuildPlayUrlOptions() const
 {
 	if (!Profile) { return FString(); }
+	// 잠긴 기체(옛 세이브·레벨 곡선 변경)는 기본 기체로 출격합니다 (docs/07 §7.2).
+	const FName Aircraft = IsAircraftUnlocked(Profile->AircraftId) ? Profile->AircraftId : FName(TEXT("AIRCRAFT_FALCON"));
 	return FString::Printf(TEXT("?FPGPlayMode=%s?FPGPlayMap=%s?FPGPlayAircraft=%s?FPGPlayBots=%d"),
 		*Profile->LastModeId.ToString(), *Profile->LastMapId.ToString(),
-		*Profile->AircraftId.ToString(), FMath::Max(1, Profile->BotCount));
+		*Aircraft.ToString(), FMath::Max(1, Profile->BotCount));
+}
+
+// ─────────────────────────────────────────────────────────────
+// 진행도
+// ─────────────────────────────────────────────────────────────
+
+namespace
+{
+	const UFPGDataRegistry* RegistryOf(const UGameInstanceSubsystem* Self)
+	{
+		const UGameInstance* GI = Self ? Self->GetGameInstance() : nullptr;
+		return GI ? GI->GetSubsystem<UFPGDataRegistry>() : nullptr;
+	}
+}
+
+int32 UFPGProfileSubsystem::GetLevel() const
+{
+	const UFPGDataRegistry* Reg = RegistryOf(this);
+	return Profile && Reg ? FPGProgression::LevelForXp(Reg->GetLevelCurve(), Profile->TotalXP) : 1;
+}
+
+float UFPGProfileSubsystem::GetLevelProgress(int64& OutInto, int64& OutNeed) const
+{
+	OutInto = 0;
+	OutNeed = 0;
+	const UFPGDataRegistry* Reg = RegistryOf(this);
+	return Profile && Reg ? FPGProgression::LevelProgress(Reg->GetLevelCurve(), Profile->TotalXP, OutInto, OutNeed) : 0.f;
+}
+
+int32 UFPGProfileSubsystem::GetUnlockLevel(FName AircraftId) const
+{
+	const UFPGDataRegistry* Reg = RegistryOf(this);
+	const FFPGAircraftRow* Row = Reg ? Reg->FindAircraft(AircraftId) : nullptr;
+	// 프리미엄 기체는 경기 중 마켓 전용 (docs/07 §7.8) — 해금 대상이 아닙니다.
+	return (Row && Row->Tier != TEXT("Premium")) ? FMath::Max(0, Row->UnlockLevel) : 0;
+}
+
+bool UFPGProfileSubsystem::IsAircraftUnlocked(FName AircraftId) const
+{
+	return GetLevel() >= GetUnlockLevel(AircraftId);
+}
+
+bool UFPGProfileSubsystem::IsModuleUnlocked(FName ModuleId) const
+{
+	if (ModuleId.IsNone()) { return true; }
+	const UFPGDataRegistry* Reg = RegistryOf(this);
+	const FFPGModuleRow* Row = Reg ? Reg->FindModule(ModuleId) : nullptr;
+	return !Row || GetLevel() >= Row->UnlockLevel;
+}
+
+FFPGMatchRewards UFPGProfileSubsystem::GrantMatchRewards(const FFPGRewardInput& InInput, bool bCommit)
+{
+	FFPGMatchRewards R;
+	const UFPGDataRegistry* Reg = RegistryOf(this);
+	if (!Profile) { return R; }
+
+	FFPGRewardInput Input = InInput;
+	const FString Today = FDateTime::UtcNow().ToString(TEXT("%Y-%m-%d"));
+	Input.bFirstWinToday = Profile->LastWinDate != Today;
+
+	R = FPGProgression::ComputeRewards(FFPGRewardTable::FromRegistry(Reg), Input);
+	const TArray<int64> Curve = Reg ? Reg->GetLevelCurve() : TArray<int64>();
+	R.XpBefore = Profile->TotalXP;
+	R.XpAfter = Profile->TotalXP + R.TotalXp;
+	FPGProgression::ApplyLevels(Curve, R);
+
+	// 새로 해금된 것 — UnlockLevel 이 (이전 레벨, 새 레벨] 안
+	if (Reg && R.LevelAfter > R.LevelBefore)
+	{
+		for (const FName Id : Reg->GetAircraftIds())
+		{
+			const int32 L = GetUnlockLevel(Id);
+			if (L > R.LevelBefore && L <= R.LevelAfter) { R.UnlockedAircraft.Add(Id); }
+		}
+		for (const FName Id : Reg->GetModuleIds())
+		{
+			const FFPGModuleRow* Row = Reg->FindModule(Id);
+			if (Row && Row->UnlockLevel > R.LevelBefore && Row->UnlockLevel <= R.LevelAfter) { R.UnlockedModules.Add(Id); }
+		}
+	}
+
+	if (Input.bCompleted && bCommit)
+	{
+		Profile->TotalXP = R.XpAfter;
+		Profile->SkyCoin += R.SkyCoin;
+		Profile->MatchesPlayed += 1;
+		Profile->TotalKills += FMath::Max(0, Input.Kills);
+		if (Input.Rank == 1 && Input.NumPlayers > 1)
+		{
+			Profile->Wins += 1;
+			Profile->LastWinDate = Today;
+		}
+		Save();
+	}
+	UE_LOG(LogFPGProfile, Log, TEXT("경기 보상: +%d XP (Lv.%d → Lv.%d), +%d Sky Coin"), R.TotalXp, R.LevelBefore, R.LevelAfter, R.SkyCoin);
+	return R;
 }

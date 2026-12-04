@@ -13,9 +13,29 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/PlayerController.h"
+#include "Subsystems/GameInstanceSubsystem.h"
 #include "FPGFrontEndGameMode.generated.h"
 
 class UFPGMenuWidget;
+class UFPGTitleWidget;
+
+/**
+ * 프로세스 동안 유지되는 화면 흐름 표시 (레벨이 바뀌어도 남음).
+ *   - 타이틀은 부팅 후 한 번만 (경기에서 돌아올 때는 바로 홈)
+ *   - 로비에서 출격했으면 결과 화면의 "로비로"가 로비로 돌아감
+ */
+UCLASS()
+class FPG_API UFPGGameFlowSubsystem : public UGameInstanceSubsystem
+{
+	GENERATED_BODY()
+
+public:
+	static UFPGGameFlowSubsystem* Get(const UObject* WorldContext);
+
+	bool bTitleSeen = false;
+	/** 마지막 출격이 멀티 로비에서 시작됐는가. */
+	bool bLaunchedFromLobby = false;
+};
 
 UCLASS()
 class FPG_API AFPGFrontEndGameMode : public AGameModeBase
@@ -28,8 +48,8 @@ public:
 	/** 경기 레벨. 아직 저장된 레벨이 없어 템플릿을 씁니다 (FPG.md §1 "레벨 저장"). */
 	static constexpr const TCHAR* PlayLevel = TEXT("/Engine/Maps/Templates/Template_Default");
 
-	/** 홈 화면으로 돌아갑니다 (어느 레벨에서든). */
-	static void OpenHome(const UObject* WorldContext);
+	/** 홈 화면으로 돌아갑니다 (어느 레벨에서든). bToLobby 면 타이틀을 건너뛰고 멀티 로비를 엽니다. */
+	static void OpenHome(const UObject* WorldContext, bool bToLobby = false);
 
 	/** 프로필의 출격 설정으로 경기 레벨을 엽니다. */
 	static void LaunchMatch(const UObject* WorldContext);

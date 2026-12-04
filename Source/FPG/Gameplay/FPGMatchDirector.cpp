@@ -7,7 +7,9 @@
 #include "Gameplay/FPGCombatActors.h"
 #include "Gameplay/FPGItemRules.h"
 #include "Gameplay/FPGLoadoutComponent.h"
+#include "Gameplay/FPGMatchFlow.h"
 #include "Gameplay/FPGMatchStats.h"
+#include "Core/Services/FPGProfileSubsystem.h"
 #include "Gameplay/FPGPickupField.h"
 #include "Combat/FPGHealthComponent.h"
 #include "Core/Services/FPGDataRegistry.h"
@@ -22,6 +24,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
 #include "TimerManager.h"
 #include "UnrealClient.h"
@@ -74,6 +77,7 @@ void AFPGMatchDirector::StartMatch(AFPGAircraftPawn* InPlayer, int32 BotCount, f
 			StartLives = Mode->Lives > 0 ? Mode->Lives : 3;
 			RespawnDelay = Mode->RespawnDelay;
 			TimeLimit = Mode->TimeLimitSec > 0.f ? Mode->TimeLimitSec : 360.f;
+			CountdownSec = Mode->CountdownSec;
 		}
 	}
 	if (TimeLimitOverride > 0.f) { TimeLimit = TimeLimitOverride; }
@@ -96,7 +100,7 @@ void AFPGMatchDirector::StartMatch(AFPGAircraftPawn* InPlayer, int32 BotCount, f
 		else { LabOrigin = Map->GetMapCenter() + FVector(0, 0, 3500.0 * M); }
 	}
 
-	Register(InPlayer);
+	Register(InPlayer, FPGItemVisuals::Hex(TEXT("5CC8FF")));
 
 	if (bTest && bRunLab) { BeginLab(); }
 	else { BeginBattle(); }
@@ -115,12 +119,13 @@ AFPGAircraftPawn* AFPGMatchDirector::SpawnBot(int32 Index, const FVector& Locati
 	return Bot;
 }
 
-void AFPGMatchDirector::Register(AFPGAircraftPawn* Pawn)
+void AFPGMatchDirector::Register(AFPGAircraftPawn* Pawn, const FLinearColor& Color)
 {
 	if (!Pawn || !Pawn->GetHealth()) { return; }
 	FEntry& E = Entries.AddDefaulted_GetRef();
 	E.Pawn = Pawn;
 	E.Lives = StartLives;
+	E.Color = Color;
 	TWeakObjectPtr<AFPGAircraftPawn> Weak = Pawn;
 	Pawn->GetHealth()->OnDeath.AddWeakLambda(this, [this, Weak](AActor* Killer)
 	{
@@ -307,12 +312,62 @@ void AFPGMatchDirector::EndMatch(const FString& Reason)
 	}
 	UE_LOG(LogFPGDirector, Display, TEXT("%s\n%s"), *Banner, *Extra);
 
+	PublishResult(Reason, Sorted);
+
 	if (bTestMode)
 	{
 		ViewPlayer();
 		Step(1.0f, [this]() { Shot(TEXT("END"), true); });
 		Step(2.0f, []() { FPlatformMisc::RequestExit(false, TEXT("FPGMatchTest")); });
 	}
+}
+
+void AFPGMatchDirector::PublishResult(const FString& Reason, const TArray<FEntry>& Sorted)
+{
+	FFPGMatchResult R;
+	R.Reason = Reason;
+	R.DurationSec = GetWorld()->GetTimeSeconds() - StartTime;
+	R.MapId = FName(*MapId);
+	R.ModeId = TEXT("BattleFFA");
+
+	const UFPGProfileSubsystem* Profiles = UFPGProfileSubsystem::Get(this);
+	const FString Callsign = Profiles ? Profiles->GetProfile()->PilotName : FString();
+	int32 PlayerKills = 0;
+	for (int32 i = 0; i < Sorted.Num(); ++i)
+	{
+		const FEntry& E = Sorted[i];
+		const AFPGAircraftPawn* P = E.Pawn.Get();
+		FFPGResultRow Row;
+		Row.bIsPlayer = P && P == Player.Get();
+		Row.Name = (Row.bIsPlayer && !Callsign.IsEmpty()) ? Callsign : UFPGMatchStats::NameOf(P);
+		Row.AircraftId = P ? P->GetAircraftId() : NAME_None;
+		Row.Kills = E.Kills;
+		Row.Deaths = E.Deaths;
+		Row.LivesLeft = FMath::Max(E.Lives, 0);
+		Row.Credits = (P && P->GetLoadout()) ? P->GetLoadout()->GetCredits() : 0;
+		Row.bEliminated = E.bEliminated;
+		Row.Color = E.Color;
+		if (Row.bIsPlayer) { R.PlayerRank = i + 1; PlayerKills = E.Kills; }
+		R.Rows.Add(MoveTemp(Row));
+	}
+
+	// 보상 (docs/07 §7.4~7.5) — 서버가 결과를 보고 지급합니다 (P3). 자동 테스트는 세이브를 건드리지 않습니다.
+	if (!bTestMode && R.PlayerRank > 0)
+	{
+		if (UFPGProfileSubsystem* Prof = UFPGProfileSubsystem::Get(this))
+		{
+			FFPGRewardInput In;
+			In.Rank = R.PlayerRank;
+			In.NumPlayers = Sorted.Num();
+			In.Kills = PlayerKills;
+			In.bCompleted = true;
+			// 개발용 촬영(-FPGFlowShot)은 화면만 확인하고 세이브는 건드리지 않습니다.
+			R.Rewards = Prof->GrantMatchRewards(In, !FParse::Param(FCommandLine::Get(), TEXT("FPGFlowShot")));
+			R.bHasRewards = true;
+		}
+	}
+
+	if (UFPGMatchFlowSubsystem* Flow = UFPGMatchFlowSubsystem::Get(this)) { Flow->FinishMatch(MoveTemp(R)); }
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -348,7 +403,7 @@ void AFPGMatchDirector::BeginBattle()
 		const FVector Loc = Start + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * 1500.f * M + FVector(0, 0, 200.f * M);
 		if (AFPGAircraftPawn* Bot = SpawnBot(i, Loc, P->GetActorRotation()))
 		{
-			Register(Bot);
+			Register(Bot, BotColors[i % UE_ARRAY_COUNT(BotColors)]);
 			// 시작 기체 — 기본 등급 2종 번갈아 (마켓·랜덤박스로 올라가게)
 			Bot->ChangeAircraft(i % 2 == 0 ? FName(TEXT("AIRCRAFT_DART")) : FName(TEXT("AIRCRAFT_FALCON")));
 			// 테스트: 처음 35 초는 파밍·쇼핑만 (아이템을 갖춘 뒤 교전이 일어나게)
@@ -386,10 +441,29 @@ void AFPGMatchDirector::BeginBattle()
 		});
 	}
 
-	StartTime = World->GetTimeSeconds();
+	Banner = FString::Printf(TEXT("전투 개인전 — 봇 %d · 목숨 %d · %.0f초"), BotsToSpawn, StartLives, TimeLimit);
+
+	// 경기 전 카운트다운 (docs/09 §9.1) — 모두 제자리에서 기다렸다가 같이 출발합니다.
+	// 자동 테스트는 기존 시간표를 지키려고 바로 시작합니다.
+	UFPGMatchFlowSubsystem* Flow = UFPGMatchFlowSubsystem::Get(this);
+	if (!bTestMode && Flow && CountdownSec > 0.f)
+	{
+		for (const FEntry& E : Entries) { if (AFPGAircraftPawn* Q = E.Pawn.Get()) { Q->SetPreMatchHold(true); } }
+		Flow->BeginCountdown(CountdownSec,
+			FText::Format(NSLOCTEXT("FPGMatch", "CountdownSub", "전투 · 개인전 — 상대 {0}기 · 목숨 {1}"), FText::AsNumber(BotsToSpawn), FText::AsNumber(StartLives)),
+			[WeakThis = TWeakObjectPtr<AFPGMatchDirector>(this)]() { if (WeakThis.IsValid()) { WeakThis->Go(); } });
+		return;
+	}
+	if (Flow) { Flow->MarkPlaying(); }
+	Go();
+}
+
+void AFPGMatchDirector::Go()
+{
+	for (const FEntry& E : Entries) { if (AFPGAircraftPawn* Q = E.Pawn.Get()) { Q->SetPreMatchHold(false); } }
+	StartTime = GetWorld()->GetTimeSeconds();
 	NextPilotShot = StartTime + 6.f;
 	bRunning = true;
-	Banner = FString::Printf(TEXT("전투 개인전 — 봇 %d · 목숨 %d · %.0f초"), BotsToSpawn, StartLives, TimeLimit);
 	if (UFPGMatchStats* S = UFPGMatchStats::Get(this)) { S->Record(EFPGMatchEvent::Info, nullptr, nullptr, NAME_None, 0.f, Banner); }
 }
 
@@ -618,7 +692,7 @@ void AFPGMatchDirector::BeginLab()
 	if (AFPGAircraftPawn* D = Dummy.Get())
 	{
 		D->GetBotPilot()->SetEnabled(false);   // 표적은 움직이지 않습니다
-		Register(D);
+		Register(D, FLinearColor(0.85f, 0.85f, 0.9f));
 	}
 	LabPose(P, LabOrigin, FRotator::ZeroRotator);
 

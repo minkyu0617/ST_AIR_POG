@@ -117,6 +117,8 @@ bool UFPGDataRegistry::LoadFromDirectory(const FString& Directory, TArray<FStrin
 	DropRateTable = LoadTable(Directory, TEXT("DT_ItemDropRate"), FFPGItemDropRateRow::StaticStruct(), OutProblems);
 	PoiTable      = LoadTable(Directory, TEXT("DT_Poi"),      FFPGPoiRow::StaticStruct(),      OutProblems);
 	ModeTable     = LoadTable(Directory, TEXT("DT_Mode"),     FFPGModeRow::StaticStruct(),     OutProblems);
+	ProgressionTable = LoadTable(Directory, TEXT("DT_Progression"), FFPGValueRow::StaticStruct(), OutProblems);
+	LevelCurveTable  = LoadTable(Directory, TEXT("DT_LevelCurve"),  FFPGLevelCurveRow::StaticStruct(), OutProblems);
 
 	// DT_Map·DT_Enemy·DT_LevelCurve 는 아직 읽지 않습니다. 그 값을 쓰는 시스템
 	// (맵 선택·적기·진행도)을 만들 때 여기에 한 줄씩 추가하십시오.
@@ -198,6 +200,27 @@ const FFPGPoiRow* UFPGDataRegistry::FindPoiByType(FName Type) const
 		if (Row && Row->Type == Type) { return Row; }
 	}
 	return nullptr;
+}
+
+float UFPGDataRegistry::GetProgressionValue(FName Key, float Fallback) const
+{
+	return FindValue(ProgressionTable, Key, Fallback, TEXT("GetProgressionValue"));
+}
+
+TArray<int64> UFPGDataRegistry::GetLevelCurve() const
+{
+	TArray<int64> Out;
+	if (!LevelCurveTable) { return Out; }
+	TArray<TPair<int32, int64>> Rows;
+	for (const TPair<FName, uint8*>& It : LevelCurveTable->GetRowMap())
+	{
+		const FFPGLevelCurveRow* Row = reinterpret_cast<const FFPGLevelCurveRow*>(It.Value);
+		const int32 Level = FCString::Atoi(*It.Key.ToString());
+		if (Row && Level > 0) { Rows.Emplace(Level, Row->CumulativeXP); }
+	}
+	Rows.Sort([](const TPair<int32, int64>& A, const TPair<int32, int64>& B) { return A.Key < B.Key; });
+	for (const TPair<int32, int64>& R : Rows) { Out.Add(R.Value); }
+	return Out;
 }
 
 const FFPGModeRow* UFPGDataRegistry::FindMode(FName Id) const

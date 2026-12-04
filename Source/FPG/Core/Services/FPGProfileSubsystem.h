@@ -11,6 +11,7 @@
 #include "CoreMinimal.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "Core/Services/FPGProfileSave.h"
+#include "Core/Services/FPGProgression.h"
 #include "FPGProfileSubsystem.generated.h"
 
 UCLASS()
@@ -43,7 +44,24 @@ public:
 	/** 홈 → 경기 URL 옵션 — "?FPGPlayMode=BattleFFA?FPGPlayMap=MAP_SEOUL?FPGPlayAircraft=...?FPGPlayBots=3" */
 	FString BuildPlayUrlOptions() const;
 
-	static constexpr int32 ModuleSlotCount = 2;   // docs/07 §7.3 — 기체당 부품 슬롯 2개 (설계 규칙)
+	static constexpr int32 ModuleSlotCount = 2;
+
+	// ── 진행도 (docs/07 §7.4~7.5) ──
+	/** 현재 레벨 (DT_LevelCurve). */
+	int32 GetLevel() const;
+	/** 현재 레벨 안 진행률 0~1 — OutInto/OutNeed 는 "다음 레벨까지 n XP" 표시용. */
+	float GetLevelProgress(int64& OutInto, int64& OutNeed) const;
+	/** DT_Aircraft · DT_Module 의 UnlockLevel 이하인가. 프리미엄·기본(0) 은 항상 true. */
+	bool IsAircraftUnlocked(FName AircraftId) const;
+	bool IsModuleUnlocked(FName ModuleId) const;
+	int32 GetUnlockLevel(FName AircraftId) const;
+
+	/**
+	 * 경기 보상 지급 — 프로필을 바꾸는 유일한 진행도 경로 (P3). 저장까지 합니다.
+	 * 호출자는 경기 결과를 가진 서버(AFPGMatchDirector)입니다.
+	 * bCommit=false 면 계산만 하고 세이브를 바꾸지 않습니다 (개발용 촬영).
+	 */
+	FFPGMatchRewards GrantMatchRewards(const FFPGRewardInput& Input, bool bCommit = true);   // docs/07 §7.3 — 기체당 부품 슬롯 2개 (설계 규칙)
 
 private:
 	void Migrate(UFPGProfileSave& InOut) const;

@@ -6,8 +6,9 @@
 //
 // 🔴 docs/17 §17.9 — SaveVersion 은 반드시 첫 필드. 필드를 추가하면 버전을 올리고
 //    UFPGProfileSubsystem::Migrate 에 단계를 더하십시오.
-// 🔴 P3 — 진행도(레벨·XP·Sky Coin·해금)는 아직 없습니다. 생기면 이 파일이 아니라
-//    서버 권한 경로로 바뀌는 값인지 먼저 확인하십시오. 여기 있는 값은 전부 "취향"입니다.
+// 🔴 P3 — 진행도(XP·Sky Coin)는 v2 에서 추가됐습니다 (docs/17 §17.9). 값을 바꾸는 곳은
+//    UFPGProfileSubsystem::GrantMatchRewards 하나뿐이고, 그 입력은 매치 진행자(서버)가 만듭니다.
+//    UI 가 이 값을 직접 쓰면 안 됩니다. M3 멀티에서는 서버가 계산한 보상을 받아 넣는 형태로 바뀝니다.
 
 #pragma once
 
@@ -52,7 +53,7 @@ class FPG_API UFPGProfileSave : public USaveGame
 	GENERATED_BODY()
 
 public:
-	static constexpr int32 CurrentVersion = 1;
+	static constexpr int32 CurrentVersion = 2;
 
 	/** 반드시 첫 필드 (docs/17 §17.9). */
 	UPROPERTY() int32 SaveVersion = CurrentVersion;
@@ -71,4 +72,20 @@ public:
 	UPROPERTY() int32 BotCount = 3;
 
 	UPROPERTY() FFPGUserSettings Settings;
+
+	// ── v2: 진행도 (docs/07 §7.4~7.5, docs/17 §17.9) ──
+	/** 누적 XP. 레벨은 DT_LevelCurve 로 계산합니다 (저장하지 않음 — 곡선을 고치면 레벨이 따라감). */
+	UPROPERTY() int64 TotalXP = 0;
+	UPROPERTY() int64 SkyCoin = 0;
+	UPROPERTY() int32 MatchesPlayed = 0;
+	UPROPERTY() int32 Wins = 0;
+	UPROPERTY() int32 TotalKills = 0;
+	/** 일일 첫 승리 판정용 — 마지막 승리 날짜 (UTC, yyyy-mm-dd). */
+	UPROPERTY() FString LastWinDate;
+
+	// ── v2: 온보딩 (docs/09 §9.7) ──
+	/** 인게임 튜토리얼을 끝냈거나 건너뛰었는가. 환경 설정 → 조작에서 다시 켭니다. */
+	UPROPERTY() bool bTutorialDone = false;
+	/** 첫 출격 때 "조작 연습" 여부를 이미 물었는가. */
+	UPROPERTY() bool bAskedPractice = false;
 };

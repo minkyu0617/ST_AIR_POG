@@ -215,6 +215,21 @@ struct FFPGModeRow : public FTableRowBase
 	UPROPERTY(EditAnywhere) int32 TeamCountMax = 0;
 	UPROPERTY(EditAnywhere) bool AllowFriendlyFire = false;
 	UPROPERTY(EditAnywhere) FString ScoreTable;
+	/** 경기 전 카운트다운 (docs/09 §9.1 "3초 카운트다운"). 0 이면 바로 시작. */
+	UPROPERTY(EditAnywhere) float CountdownSec = 0.f;
+};
+
+/**
+ * DT_LevelCurve.csv — 레벨 곡선 (docs/07 §7.4, D-14). 행 이름 = Level.
+ * CumulativeXP = 그 레벨에 "도달"하는 데 필요한 누적 XP (L1 = 0).
+ */
+USTRUCT(BlueprintType)
+struct FFPGLevelCurveRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere) int32 RequiredXP = 0;
+	UPROPERTY(EditAnywhere) int32 CumulativeXP = 0;
 };
 
 /**

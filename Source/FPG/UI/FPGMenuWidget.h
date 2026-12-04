@@ -84,6 +84,10 @@ private:
 	UWidget* BuildGraphicsTab();
 	UWidget* BuildSoundTab();
 	UWidget* BuildControlsTab();
+	UWidget* BuildPracticeModal();
+
+	/** 출격. bAskPractice 면 첫 출격에 "조작 연습" 여부를 먼저 묻습니다 (docs/09 §9.7). */
+	void Launch(bool bAskPractice);
 
 	// ── 부품 ──
 	enum class EButtonKind : uint8 { Normal, Primary };
@@ -147,4 +151,5 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UWidgetSwitcher> PilotSwitcher;
 	UPROPERTY(Transient) TObjectPtr<UWidgetSwitcher> EnvSwitcher;
 	UPROPERTY(Transient) TObjectPtr<UEditableTextBox> CallsignBox;
+	UPROPERTY(Transient) TObjectPtr<UWidget> PracticeModal;
 };

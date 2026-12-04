@@ -39,6 +39,15 @@ public:
 	/** DT_Economy — 크레딧·코인·랜덤박스 수치 (docs/07, docs/06 §6.4). */
 	float GetEconomyValue(FName Key, float Fallback) const;
 
+	/** DT_Progression — 경기 보상 XP · Sky Coin (docs/07 §7.4~7.5). */
+	float GetProgressionValue(FName Key, float Fallback) const;
+
+	/**
+	 * DT_LevelCurve 의 누적 XP — [0] = L1(0), [1] = L2 도달 누적, ... 레벨 순.
+	 * 비어 있으면 빈 배열 (진행도는 레벨 1 고정으로 표시됩니다).
+	 */
+	TArray<int64> GetLevelCurve() const;
+
 	/** DT_CombatTuning — 아이템 효과·봇 조종 세부 수치 (docs/06 §6.9). DT_Item 에 열이 없는 값. */
 	float GetCombatValue(FName Key, float Fallback) const;
 
@@ -107,4 +116,6 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UDataTable> DropRateTable;
 	UPROPERTY(Transient) TObjectPtr<UDataTable> PoiTable;
 	UPROPERTY(Transient) TObjectPtr<UDataTable> ModeTable;
+	UPROPERTY(Transient) TObjectPtr<UDataTable> ProgressionTable;
+	UPROPERTY(Transient) TObjectPtr<UDataTable> LevelCurveTable;
 };

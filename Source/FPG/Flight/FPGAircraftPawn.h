@@ -77,6 +77,13 @@ public:
 	/** 시뮬레이션 정지 (아이템 실험실 테스트). 입력·아이템은 계속 처리. */
 	void SetFrozen(bool bInFrozen) { bFrozen = bInFrozen; }
 
+	/** 경기 전 대기 (카운트다운) — 비행·발사·아이템 입력을 모두 막습니다. 서버. */
+	void SetPreMatchHold(bool bInHold) { bPreMatchHold = bInHold; }
+	bool IsInPreMatchHold() const { return bPreMatchHold; }
+
+	/** 마지막 프레임의 입력 플래그 (EFPGInputFlags) — 튜토리얼이 "해 봤는지" 확인하는 데 씁니다. */
+	uint8 GetLastInputFlags() const { return LastInputFlags; }
+
 	// 아이템 효과가 비행 상태를 건드릴 때 — 서버 (P3)
 	void ApplySpin(float YawDeg);
 	void ScaleSpeed(float Mult);
@@ -199,6 +206,8 @@ private:
 
 	bool bIsBot = false;
 	bool bFrozen = false;
+	bool bPreMatchHold = false;
+	uint8 LastInputFlags = 0;
 	bool bPrevFire = false;
 
 	/** 아이템·입력 처리 (시뮬레이션 직전). */

@@ -5,6 +5,7 @@
 #include "Combat/FPGHealthComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/Services/FPGDataRegistry.h"
+#include "Core/Types/FPGDataRowTypes.h"
 #include "Engine/GameInstance.h"
 #include "Flight/FlightMovementComponent.h"
 #include "GameFramework/GameModeBase.h"
@@ -26,6 +27,7 @@
 #include "Gameplay/FPGLoadoutComponent.h"
 #include "Gameplay/FPGPickupField.h"
 #include "Gameplay/FPGMatchDirector.h"
+#include "Gameplay/FPGMatchFlow.h"
 #include "Gameplay/FPGMatchStats.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Items/FPGItemModel.h"
@@ -227,13 +229,28 @@ void AFPGAircraftPawn::StartAfterLoading(bool bFromCommandLineMap)
 	// 홈 화면 출격 — 전투 모드면 로딩이 끝난 뒤 봇과 경기를 시작합니다 (`?FPGPlayMode=BattleFFA?FPGPlayBots=3`).
 	if (const AGameModeBase* GM = GetWorld() ? GetWorld()->GetAuthGameMode() : nullptr)
 	{
-		if (UGameplayStatics::ParseOption(GM->OptionsString, TEXT("FPGPlayMode")).StartsWith(TEXT("Battle")))
+		const FString PlayMode = UGameplayStatics::ParseOption(GM->OptionsString, TEXT("FPGPlayMode"));
+		if (PlayMode.StartsWith(TEXT("Battle")))
 		{
+			// 매치 진행자가 봇을 세우고 카운트다운(DT_Mode.CountdownSec)을 돌립니다.
 			const int32 Bots = FMath::Max(1, UGameplayStatics::GetIntOption(GM->OptionsString, TEXT("FPGPlayBots"), 3));
 			UE_LOG(LogTemp, Log, TEXT("FPG: 홈 화면 출격 — 전투 개인전, 기체 %s, 봇 %d기"), *AircraftId.ToString(), Bots);
-			FTimerHandle H;
-			GetWorldTimerManager().SetTimer(H, FTimerDelegate::CreateWeakLambda(this, [this, Bots]() { FPGStartMatch(Bots); }),
-				2.0f, false);
+			FPGStartMatch(Bots);
+		}
+		else if (!PlayMode.IsEmpty())
+		{
+			// 거리 도전(자유 비행) — 경기 규칙은 없지만 출발은 똑같이 카운트다운으로 (docs/09 §9.1).
+			const UFPGDataRegistry* Reg = GetGameInstance() ? GetGameInstance()->GetSubsystem<UFPGDataRegistry>() : nullptr;
+			const FFPGModeRow* Mode = Reg ? Reg->FindMode(FName(*PlayMode)) : nullptr;
+			if (UFPGMatchFlowSubsystem* Flow = UFPGMatchFlowSubsystem::Get(this); Flow && Mode && Mode->CountdownSec > 0.f)
+			{
+				SetPreMatchHold(true);
+				Flow->BeginCountdown(Mode->CountdownSec, NSLOCTEXT("FPGMatch", "CountdownFree", "거리 도전 — 자유 비행"),
+					[WeakThis = TWeakObjectPtr<AFPGAircraftPawn>(this)]()
+					{
+						if (WeakThis.IsValid()) { WeakThis->SetPreMatchHold(false); }
+					});
+			}
 		}
 	}
 #if !UE_BUILD_SHIPPING
@@ -605,6 +622,15 @@ void AFPGAircraftPawn::Tick(float DeltaSeconds)
 	// 격추된 기체는 아무것도 하지 않습니다 (부활은 매치 진행자가).
 	if (Health && Health->IsDead())
 	{
+		return;
+	}
+
+	LastInputFlags = Move.InputFlags;
+
+	// 경기 전 카운트다운 — 제자리 대기 (UFPGMatchFlowSubsystem). 상태 표시만 갱신합니다.
+	if (bPreMatchHold)
+	{
+		UpdateStatusVisuals();
 		return;
 	}
 
