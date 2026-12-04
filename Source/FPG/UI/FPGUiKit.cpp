@@ -14,6 +14,8 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Internationalization/StringTableRegistry.h"
+#include "Misc/Paths.h"
 
 #define LOCTEXT_NAMESPACE "FPGUi"
 
@@ -165,6 +167,17 @@ namespace FPGUi
 	{
 		const int32 Sec = FMath::Max(0, FMath::RoundToInt(Seconds));
 		return FText::FromString(FString::Printf(TEXT("%d:%02d"), Sec / 60, Sec % 60));
+	}
+
+	FText Str(const TCHAR* Key)
+	{
+		if (!FStringTableRegistry::Get().FindStringTable(StringTableId).IsValid())
+		{
+			// LOCTABLE_FROMFILE_GAME 과 같음 — 경로는 Content/ 기준.
+			FStringTableRegistry::Get().Internal_LocTableFromFile(StringTableId, StringTableId,
+				TEXT("Strings/FPGStrings.csv"), FPaths::ProjectContentDir());
+		}
+		return FText::FromStringTable(StringTableId, Key);
 	}
 }
 

@@ -1,0 +1,4 @@
+Key,SourceString,Comment
+GAME_TITLE,"Legend of the Air Force","게임 제목. 코드·에셋 경로·데이터 ID 에는 넣지 않습니다 (CLAUDE.md). 바꿀 곳은 이 줄 하나 + 스토어 자산."
+GAME_TAGLINE,"구름 위 아케이드 비행","타이틀·홈 화면 부제"
+PRESS_ANY_KEY,"아무 키나 누르세요","타이틀 화면 안내"

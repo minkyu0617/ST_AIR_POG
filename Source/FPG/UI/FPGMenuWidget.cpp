@@ -6,6 +6,8 @@
 #include "Core/Services/FPGProfileSubsystem.h"
 #include "Flight/FPGInputHandler.h"
 #include "Modes/FPGFrontEndGameMode.h"
+#include "Net/FPGRoomSubsystem.h"
+#include "UI/FPGLobbyWidget.h"
 #include "World/FPGMapLayout.h"
 
 #include "Blueprint/WidgetTree.h"
@@ -427,6 +429,8 @@ void UFPGMenuWidget::BuildTree()
 		PageSwitcher->AddChild(BuildPlayPage());
 		PageSwitcher->AddChild(BuildPilotPage());
 		PageSwitcher->AddChild(BuildEnvPage());
+		Lobby = CreateWidget<UFPGLobbyWidget>(this, UFPGLobbyWidget::StaticClass());
+		PageSwitcher->AddChild(Lobby);
 		UCanvasPanelSlot* S = Root->AddChildToCanvas(MakeGlass(T, PageSwitcher, FMargin(40.f, 32.f, 40.f, 36.f), Select()));
 		S->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
 		S->SetOffsets(FMargin(ContentLeft, Edge, Edge, Edge));
@@ -627,14 +631,18 @@ UWidget* UFPGMenuWidget::BuildNav()
 	UWidgetTree* T = WidgetTree;
 	UVerticalBox* V = T->ConstructWidget<UVerticalBox>();
 
-	// 게임 제목은 미정입니다(FPG.md). 제목이 정해지면 문자열 테이블에서 이 문구만 바꿉니다 — 코드·ID 에 넣지 마십시오.
-	V->AddChildToVerticalBox(MakeText(T, LOCTEXT("Wordmark", "FPG"), Numeric(96.f), Ink()));
-	V->AddChildToVerticalBox(MakeText(T, LOCTEXT("Tagline", "구름 위 아케이드 비행"), Font(22.f, "Medium"), Record()))
-		->SetPadding(FMargin(4.f, -6.f, 0.f, 40.f));
+	// 게임 제목은 문자열 테이블(Content/Strings/FPGStrings.csv GAME_TITLE)에서만 읽습니다 — 코드·ID 에 넣지 마십시오.
+	UTextBlock* Wordmark = MakeText(T, GameTitle(), Numeric(46.f), Ink());
+	Wordmark->SetAutoWrapText(true);
+	Wordmark->SetLineHeightPercentage(0.9f);
+	V->AddChildToVerticalBox(Wordmark);
+	V->AddChildToVerticalBox(MakeText(T, Str(TEXT("GAME_TAGLINE")), Font(22.f, "Medium"), Record()))
+		->SetPadding(FMargin(4.f, 4.f, 0.f, 36.f));
 
 	struct FNav { FText Label; FText Hint; EPage Page; };
 	const FNav Items[] = {
 		{ LOCTEXT("Nav_Play", "출격"),       LOCTEXT("NavHint_Play", "모드 · 맵 선택"),         EPage::Play },
+		{ LOCTEXT("Nav_Lobby", "멀티플레이"), LOCTEXT("NavHint_Lobby", "방 목록 · 방 로비"),     EPage::Lobby },
 		{ LOCTEXT("Nav_Pilot", "개인 설정"), LOCTEXT("NavHint_Pilot", "프로필 · 기체 · 로드아웃"), EPage::Pilot },
 		{ LOCTEXT("Nav_Env", "환경 설정"),   LOCTEXT("NavHint_Env", "그래픽 · 사운드 · 조작"),   EPage::Env },
 	};
@@ -1372,9 +1380,25 @@ FReply UFPGMenuWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEv
 
 void UFPGMenuWidget::ShowPageForCapture(int32 Index)
 {
+	if (PracticeModal) { PracticeModal->SetVisibility(ESlateVisibility::Collapsed); }
 	if (Index <= 0)      { Page = EPage::Play; }
 	else if (Index <= 3) { Page = EPage::Pilot; PilotTab = Index - 1; }
-	else                 { Page = EPage::Env; EnvTab = FMath::Clamp(Index - 4, 0, 2); }
+	else if (Index <= 6) { Page = EPage::Env; EnvTab = FMath::Clamp(Index - 4, 0, 2); }
+	else if (Index == 7) { Page = EPage::Lobby; if (UFPGRoomSubsystem* R = UFPGRoomSubsystem::Get(this)) { R->LeaveRoom(); } }
+	else if (Index == 8) { Page = EPage::Lobby; if (Lobby) { Lobby->CreateRoom(); Lobby->DemoChangeMap(); } }
+	else
+	{
+		if (UFPGRoomSubsystem* R = UFPGRoomSubsystem::Get(this)) { R->LeaveRoom(); }
+		Page = EPage::Play;
+		if (PracticeModal) { PracticeModal->SetVisibility(ESlateVisibility::Visible); }
+	}
+	Refresh();
+}
+
+void UFPGMenuWidget::OpenLobby()
+{
+	Page = EPage::Lobby;
+	if (UFPGRoomSubsystem* R = UFPGRoomSubsystem::Get(this)) { R->ReturnToRoom(); }
 	Refresh();
 }
 

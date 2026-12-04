@@ -25,6 +25,7 @@ class UTextBlock;
 class UWidgetSwitcher;
 class UFPGProfileSubsystem;
 class UFPGDataRegistry;
+class UFPGLobbyWidget;
 
 /** 람다를 받는 버튼 — 버튼마다 UFUNCTION 을 따로 만들지 않기 위해 씁니다. */
 UCLASS()
@@ -60,10 +61,14 @@ class FPG_API UFPGMenuWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
-	enum class EPage : uint8 { Play, Pilot, Env };
+	enum class EPage : uint8 { Play, Pilot, Env, Lobby };
 
-	/** 자동 촬영용 — 0 출격 · 1~3 개인 설정(프로필·기체·로드아웃) · 4~6 환경 설정(그래픽·사운드·조작). */
+	/** 자동 촬영용 — 0 출격 · 1~3 개인 설정(프로필·기체·로드아웃) · 4~6 환경 설정(그래픽·사운드·조작)
+	 *  · 7 멀티 방 목록 · 8 방 로비(맵 변경 토스트) · 9 첫 출격 "조작 연습" 선택창. */
 	void ShowPageForCapture(int32 Index);
+
+	/** 멀티 페이지로 (경기 결과의 "로비로"). 방이 있으면 방 로비로 돌아갑니다. */
+	void OpenLobby();
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
@@ -152,4 +157,5 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UWidgetSwitcher> EnvSwitcher;
 	UPROPERTY(Transient) TObjectPtr<UEditableTextBox> CallsignBox;
 	UPROPERTY(Transient) TObjectPtr<UWidget> PracticeModal;
+	UPROPERTY(Transient) TObjectPtr<UFPGLobbyWidget> Lobby;
 };

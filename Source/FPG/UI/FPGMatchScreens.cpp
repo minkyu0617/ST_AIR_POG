@@ -179,7 +179,7 @@ UWidget* UFPGPauseWidget::BuildMain()
 	auto Add = [&](UWidget* W) { V->AddChildToVerticalBox(W)->SetPadding(FMargin(0.f, 0.f, 0.f, 12.f)); };
 
 	Add(MakeTextButton(LOCTEXT("Resume", "계속하기"), [this]() { if (OnResume) { OnResume(); } }, EButtonKind::Primary, 30.f));
-	Add(MakeTextButton(LOCTEXT("Restart", "다시 시작"), [this]() { AFPGFrontEndGameMode::LaunchMatch(this); }));
+	Add(MakeTextButton(LOCTEXT("Restart", "다시 시작"), [this]() { AFPGFrontEndGameMode::Relaunch(this); }));
 	Add(MakeTextButton(LOCTEXT("Settings", "설정"), [this]() { ShowPage(1); }));
 	Add(MakeTextButton(LOCTEXT("Controls", "조작법"), [this]() { ShowPage(2); }));
 
@@ -522,7 +522,7 @@ void UFPGResultsWidget::Rematch()
 {
 	if (bLeaving) { return; }
 	bLeaving = true;
-	AFPGFrontEndGameMode::LaunchMatch(this);
+	AFPGFrontEndGameMode::Relaunch(this);
 }
 
 FReply UFPGResultsWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)

@@ -18,6 +18,7 @@
 
 class UFPGMenuWidget;
 class UFPGTitleWidget;
+class UFPGLobbyWidget;
 
 /**
  * 프로세스 동안 유지되는 화면 흐름 표시 (레벨이 바뀌어도 남음).
@@ -35,6 +36,8 @@ public:
 	bool bTitleSeen = false;
 	/** 마지막 출격이 멀티 로비에서 시작됐는가. */
 	bool bLaunchedFromLobby = false;
+	/** 마지막 출격 URL 옵션 — 결과 화면 "다시 하기"가 같은 설정으로 다시 엽니다 (로비 출격 포함). */
+	FString LastLaunchOptions;
 };
 
 UCLASS()
@@ -53,6 +56,16 @@ public:
 
 	/** 프로필의 출격 설정으로 경기 레벨을 엽니다. */
 	static void LaunchMatch(const UObject* WorldContext);
+
+	/** 방 로비에서 출격 — 모드·맵·봇 수는 방 설정, 기체는 프로필. */
+	static void LaunchMatchWith(const UObject* WorldContext, FName ModeId, FName MapId, int32 Bots);
+
+	/** 마지막 출격을 같은 설정으로 다시 (없으면 LaunchMatch). */
+	static void Relaunch(const UObject* WorldContext);
+
+private:
+	static void OpenMatch(const UObject* WorldContext, const FString& Options);
+public:
 };
 
 UCLASS()
@@ -75,6 +88,13 @@ protected:
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UFPGMenuWidget> Menu;
+
+	/** 부팅 후 첫 홈 화면에만 있습니다. 사라지면 nullptr. */
+	UPROPERTY(Transient)
+	TObjectPtr<UFPGTitleWidget> Title;
+
+	void FocusMenu();
+	void DismissTitle();
 
 	int32 ShotStep = 0;
 	FTimerHandle ShotTimer;

@@ -62,6 +62,14 @@ namespace FPGUi
 	FText AircraftName(FName Id);
 	/** 125 초 → "2:05". */
 	FText Clock(float Seconds);
+
+	// ── 문자열 테이블 (Content/Strings/FPGStrings.csv) ──
+	/** 표 ID. 부팅 스플래시 모듈(FPGStartup)도 같은 ID 로 같은 파일을 읽습니다. */
+	inline const TCHAR* const StringTableId = TEXT("FPGStrings");
+	/** 키 하나 — 표가 아직 등록 안 됐으면 여기서 등록합니다. 키가 없으면 키 이름이 그대로 보입니다. */
+	FText Str(const TCHAR* Key);
+	/** 게임 제목. 🔒 제목은 문자열 테이블에만 둡니다 — 코드·경로·데이터 ID 금지 (CLAUDE.md). */
+	inline FText GameTitle() { return Str(TEXT("GAME_TITLE")); }
 }
 
 UCLASS(Abstract)
