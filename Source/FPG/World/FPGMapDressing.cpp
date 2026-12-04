@@ -280,7 +280,17 @@ bool AFPGMapBlockout::StyleWallColor(int32 Class, FRandomStream& Stream, FLinear
 	}
 }
 
-bool AFPGMapBlockout::PlaceModelAt(const FBuildingModel& Model, const FVector2D& CenterM, int32 Quarter, double Scale, const FLinearColor& Color)
+bool AFPGMapBlockout::IsOccupied(const FIntPoint& Blk, const FVector2D& LocalM, double RadiusM) const
+{
+	if (const TArray<FBox2D>* Taken = Occupied.Find(Blk))
+	{
+		const FBox2D Probe(LocalM - FVector2D(RadiusM), LocalM + FVector2D(RadiusM));
+		for (const FBox2D& T : *Taken) { if (T.Intersect(Probe)) { return true; } }
+	}
+	return false;
+}
+
+bool AFPGMapBlockout::PlaceModelAt(const FBuildingModel& Model, const FVector2D& CenterM, int32 Quarter, double Scale, const FLinearColor& Color, double GapM)
 {
 	const FVector Ext = Model.Mesh->GetBounds().BoxExtent * Scale / M;   // m
 	const FVector2D HalfM = (Quarter % 2 == 0) ? FVector2D(Ext.X, Ext.Y) : FVector2D(Ext.Y, Ext.X);
@@ -290,7 +300,7 @@ bool AFPGMapBlockout::PlaceModelAt(const FBuildingModel& Model, const FVector2D&
 	const FVector2D WorldM = FPGRoadGrid::ToWorld(CenterM);
 	const FBox2D Foot(CenterM - HalfM, CenterM + HalfM);
 	if (!In.IsInside(Foot.Min) || !In.IsInside(Foot.Max)) { return false; }
-	const FBox2D Gap = Foot.ExpandBy(2.5);
+	const FBox2D Gap = Foot.ExpandBy(GapM);   // 줄집은 벽을 맞대도록 작게 (예전 2.5 m 면 하나 건너 하나씩 빠졌습니다)
 	TArray<FBox2D>& Taken = Occupied.FindOrAdd(Blk);
 	for (const FBox2D& T : Taken) { if (T.Intersect(Gap)) { return false; } }
 	if (IsBlockedForScatter(Data.Frame.ToPx(WorldM * M), MetersToPx(HalfM.GetMax()))) { return false; }
@@ -336,6 +346,14 @@ int32 AFPGMapBlockout::FillBlock(const FIntPoint& Blk, FRandomStream& Stream)
 			const FVector2D C = bAlongX ? FVector2D(T, In.GetCenter().Y + Stream.FRandRange(-8.f, 8.f)) : FVector2D(In.GetCenter().X + Stream.FRandRange(-8.f, 8.f), T);
 			Placed += PlaceModelAt(*A, C, Quarter, Stream.FRandRange(0.85f, 1.1f), White) ? 1 : 0;
 		}
+		// 동 사이 단지 조경 (실제 단지 사진: 동 사이 나무·놀이터)
+		const double OverlayZ = (0.5 + AreaSurfaces.Num() * 0.4 + 0.15) * M;
+		for (int32 i = 0; i < 40; ++i)
+		{
+			const FVector2D P(Stream.FRandRange(In.Min.X + 4.0, In.Max.X - 4.0), Stream.FRandRange(In.Min.Y + 4.0, In.Max.Y - 4.0));
+			if (IsOccupied(Blk, P, 2.0) || IsBlockedForScatter(Data.Frame.ToPx(FPGRoadGrid::ToWorld(P) * M), MetersToPx(4.0))) { continue; }
+			AddTree(Stream.FRand() < 0.7f ? TreeBroad : TreeConifer, FVector(FPGRoadGrid::ToWorld(P) * M, OverlayZ), Stream.FRandRange(0.7f, 1.05f), ParkGreen, Stream);
+		}
 		return Placed;
 	}
 
@@ -345,7 +363,8 @@ int32 AFPGMapBlockout::FillBlock(const FIntPoint& Blk, FRandomStream& Stream)
 	{
 		const bool bX = Edge < 2;                         // X 축을 따라가는 변
 		const double Fixed = bX ? (Edge == 0 ? In.Min.Y : In.Max.Y) : (Edge == 2 ? In.Min.X : In.Max.X);
-		const double Lo = bX ? In.Min.X : In.Min.Y, Hi = bX ? In.Max.X : In.Max.Y;
+		// 줄집: X 변이 모서리까지, Y 변은 모서리 줄집 깊이만큼 비켜서 시작 (겹쳐서 빠지지 않게)
+		const double Lo = (bX ? In.Min.X : In.Min.Y) + (bRow && !bX ? 13.0 : 0.0), Hi = (bX ? In.Max.X : In.Max.Y) - (bRow && !bX ? 13.0 : 0.0);
 		double T = Lo + (bRow ? 1.0 : Stream.FRandRange(4.f, 14.f));
 		while (T < Hi - 8.0)
 		{
@@ -353,8 +372,8 @@ int32 AFPGMapBlockout::FillBlock(const FIntPoint& Blk, FRandomStream& Stream)
 			const double Scale = bRow ? Stream.FRandRange(0.92f, 1.05f) : Stream.FRandRange(0.75f, 1.35f);
 			const FVector Ext = S->Mesh->GetBounds().BoxExtent * Scale / M;
 			const double Here = T + (bRow ? Ext.X : 0.0);
-			T += bRow ? Ext.X * 2.0 + 0.4 : Stream.FRandRange(22.f, 34.f);
-			if (Stream.FRand() < (bRow ? 0.08f : 0.25f)) { continue; }   // 빈 터·골목
+			T += bRow ? Ext.X * 2.0 + 0.4 : Stream.FRandRange(16.f, 24.f);
+			if (Stream.FRand() < (bRow ? 0.04f : 0.1f)) { continue; }   // 빈 터·골목
 			// 줄집은 정면(모델 로컬 +Y — Blender −Y 가 뒤집힘)이 도로를 보게
 			const int32 Quarter = bRow ? (Edge == 0 ? 2 : (Edge == 1 ? 0 : (Edge == 2 ? 1 : 3))) : (bX ? 0 : 1);
 			const double Inset = Ext.Y + 2.5;   // PlaceModelAt 이 인도에서 1.5 m 를 더 띄웁니다
@@ -362,7 +381,66 @@ int32 AFPGMapBlockout::FillBlock(const FIntPoint& Blk, FRandomStream& Stream)
 			const FVector2D C = bX ? FVector2D(Here, Fixed + Sign * Inset) : FVector2D(Fixed + Sign * Inset, Here);
 			FLinearColor Wall = Walls[Stream.RandRange(0, 3)];
 			StyleWallColor(S->Class, Stream, Wall);
-			Placed += PlaceModelAt(*S, C, Quarter, Scale, Wall) ? 1 : 0;
+			Placed += PlaceModelAt(*S, C, Quarter, Scale, Wall, bRow ? 0.2 : 1.5) ? 1 : 0;
+		}
+	}
+	return Placed + FillBlockInterior(Blk, bRow, Stream);
+}
+
+int32 AFPGMapBlockout::FillBlockInterior(const FIntPoint& Blk, bool bRowEdges, FRandomStream& Stream)
+{
+	// 실제 사진 기준 블록 안쪽:
+	//  런던 — 줄집 뒤 길쭉한 뒷마당(잔디·정원수) + 군데군데 맨션 블록
+	//  뉴욕 — 블록이 꽉 참: 브라운스톤과 벽돌 고층(아르데코)
+	//  서울·상하이 — 다가구·빌라(저층)가 빼곡, 사이사이 아파트·작은 오피스, 빈 곳은 나무
+	const bool bLondon = MapId == TEXT("MAP_LONDON"), bNY = MapId == TEXT("MAP_NEW_YORK");
+	TArray<const FBuildingModel*> Inner;
+	for (const FBuildingModel& B : BuildingModels)
+	{
+		const bool bWant = bLondon ? (B.Class == ClassClassic)
+			: bNY ? (B.Class == ClassBrownstone || B.Class == ClassDeco)
+			: (B.Class == ClassShop || B.Class == ClassApt || (B.Class == ClassOffice && B.Height < 70.0));
+		if (bWant) { Inner.Add(&B); }
+	}
+	const FBox2D In = FPGRoadGrid::BlockInterior(Blk);
+	const FBox2D Core = In.ExpandBy(bRowEdges ? -15.0 : -12.0);
+	if (Core.GetSize().X < 8.0 || Core.GetSize().Y < 8.0) { return 0; }
+	const double OverlayZ = (0.5 + AreaSurfaces.Num() * 0.4 + 0.15) * M;
+	static const FLinearColor Walls[] = { FLinearColor(0.52f, 0.5f, 0.47f), FLinearColor(0.6f, 0.55f, 0.48f), FLinearColor(0.46f, 0.46f, 0.48f), FLinearColor(0.68f, 0.66f, 0.62f), FLinearColor(0.56f, 0.42f, 0.34f) };
+	if (bLondon)
+	{
+		TGuardValue<uint8> G(CurrentKind, K(EKind::Ground));
+		AddShape(CubeMesh, Lawn, FPGRoadGrid::ToWorld(Core.GetCenter()) * M, OverlayZ - 0.3 * M,
+			FVector(Core.GetSize().X * M, Core.GetSize().Y * M, 0.3 * M), FPGRoadGrid::Current().AngleDeg);
+	}
+	int32 Placed = 0;
+	const double Step = bLondon ? 30.0 : 22.0;
+	for (double X = Core.Min.X + Step * 0.5; X < Core.Max.X; X += Step)
+	{
+		for (double Y = Core.Min.Y + Step * 0.5; Y < Core.Max.Y; Y += Step)
+		{
+			const FVector2D C(X + Stream.FRandRange(-3.f, 3.f), Y + Stream.FRandRange(-3.f, 3.f));
+			bool bBuilt = false;
+			if (Inner.Num() > 0 && Stream.FRand() < (bLondon ? 0.25f : 0.9f))
+			{
+				for (int32 Try = 0; Try < 3 && !bBuilt; ++Try)
+				{
+					const FBuildingModel* Mdl = Inner[Stream.RandRange(0, Inner.Num() - 1)];
+					FLinearColor Wall = Walls[Stream.RandRange(0, 4)];
+					StyleWallColor(Mdl->Class, Stream, Wall);
+					bBuilt = PlaceModelAt(*Mdl, C, Stream.RandRange(0, 3), Stream.FRandRange(0.75f, 1.1f), Wall, 1.5);
+				}
+			}
+			if (bBuilt) { ++Placed; continue; }
+			// 못 지은 자리는 정원수 몇 그루 (맨땅 대신)
+			const int32 NT = bLondon ? Stream.RandRange(2, 4) : Stream.RandRange(1, 2);
+			for (int32 t = 0; t < NT; ++t)
+			{
+				const FVector2D P = C + FVector2D(Stream.FRandRange(-Step * 0.4f, Step * 0.4f), Stream.FRandRange(-Step * 0.4f, Step * 0.4f));
+				if (!Core.IsInside(P) || IsOccupied(Blk, P, 3.0)) { continue; }
+				if (IsBlockedForScatter(Data.Frame.ToPx(FPGRoadGrid::ToWorld(P) * M), MetersToPx(4.0))) { continue; }   // 랜드마크(경복궁 등) 안은 비움
+				AddTree(Stream.FRand() < 0.8f ? TreeBroad : TreeConifer, FVector(FPGRoadGrid::ToWorld(P) * M, OverlayZ), Stream.FRandRange(0.7f, 1.15f), ParkGreen, Stream);
+			}
 		}
 	}
 	return Placed;
@@ -389,8 +467,9 @@ void AFPGMapBlockout::DressNature(FRandomStream& Stream)
 	{
 		// 사바나: 아카시아는 띄엄띄엄 군락, 덤불은 더 촘촘히. 잡음으로 성긴 곳·빽빽한 곳을 나눕니다.
 		const double AreaM2 = Data.CanvasPx.X * Data.CanvasPx.Y * FMath::Square(Data.Frame.MetersPerPx);
-		const int32 NAcacia = FMath::Min(14000, int32(AreaM2 / 7000.0));
-		const int32 NBush = FMath::Min(26000, int32(AreaM2 / 3500.0));
+		// 2026-12-04: 사바나가 비어 보여 밀도를 올림 (마사이마라 사진 — 아카시아가 듬성듬성 이어지고 덤불이 깔림)
+		const int32 NAcacia = FMath::Min(30000, int32(AreaM2 / 3200.0));
+		const int32 NBush = FMath::Min(70000, int32(AreaM2 / 1300.0));
 		int32 Placed = 0;
 		for (int32 i = 0; i < (NAcacia + NBush) * 3 && Placed < NAcacia + NBush; ++i)
 		{
@@ -404,7 +483,31 @@ void AFPGMapBlockout::DressNature(FRandomStream& Stream)
 				bTree ? Stream.FRandRange(0.8f, 1.5f) : Stream.FRandRange(0.8f, 1.6f), bTree ? SavannaOlive : BushDry, Stream);
 			++Placed;
 		}
-		UE_LOG(LogTemp, Log, TEXT("FPG 자연 꾸미기: 나무·덤불 %d"), Placed);
+		// 코피 (화강암 바위 언덕) — 사바나에 드문드문 솟은 둥근 바위 무더기 (세렝게티·마사이마라 사진)
+		int32 Kopjes = 0;
+		const FLinearColor Granite(0.36f, 0.31f, 0.25f), Granite2(0.42f, 0.37f, 0.3f);
+		const int32 NKopje = FMath::Clamp(int32(AreaM2 / 400000.0), 20, 400);
+		for (int32 i = 0; i < NKopje * 4 && Kopjes < NKopje; ++i)
+		{
+			const FVector2D Px(Stream.FRandRange(0.f, (float)Data.CanvasPx.X), Stream.FRandRange(0.f, (float)Data.CanvasPx.Y));
+			if (SurfaceAt(Px) != ESurface::Natural || IsBlockedForScatter(Px, MetersToPx(40.0))) { continue; }
+			const FVector2D Pm = PxToWorld(Px) / M;
+			const int32 NB = Stream.RandRange(4, 11);
+			TGuardValue<uint8> G(CurrentKind, K(EKind::Terrain));
+			for (int32 b = 0; b < NB; ++b)
+			{
+				const double R = Stream.FRandRange(4.f, 16.f) * (b == 0 ? 1.6 : 1.0);
+				const FVector2D Off(Stream.FRandRange(-22.f, 22.f), Stream.FRandRange(-22.f, 22.f));
+				AddShape(SphereMesh, Stream.FRand() < 0.5f ? Granite : Granite2, (Pm + Off * (b == 0 ? 0.2 : 1.0)) * M, TopAt(Px) - R * 0.35 * M,
+					FVector(R * 2.0, R * Stream.FRandRange(1.4f, 2.0f), R * Stream.FRandRange(0.9f, 1.4f)) * M, Stream.FRandRange(0.f, 360.f));
+			}
+			for (int32 t = 0; t < 3; ++t)
+			{
+				AddTree(TreeAcacia, FVector((Pm + FVector2D(Stream.FRandRange(-30.f, 30.f), Stream.FRandRange(-30.f, 30.f))) * M, TopAt(Px)), Stream.FRandRange(0.8f, 1.3f), SavannaOlive, Stream);
+			}
+			++Kopjes;
+		}
+		UE_LOG(LogTemp, Log, TEXT("FPG 자연 꾸미기: 나무·덤불 %d, 바위 언덕 %d"), Placed, Kopjes);
 		return;
 	}
 

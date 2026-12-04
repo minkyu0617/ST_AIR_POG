@@ -485,6 +485,24 @@ UInstancedStaticMeshComponent* AFPGMapBlockout::GetBatch(UStaticMesh* Mesh, cons
 				TGuardValue<uint8> G(CurrentKind, K(EKind::Terrain));
 				Mat = GetMaterial(Name.StartsWith(TEXT("Accent")) ? LandmarkAccent : Color);
 			}
+			else if (const FLinearColor* Paint = [&Name]() -> const FLinearColor*
+				{
+					// 실제 사진 색 (2026-12-04): 금박·단청 붉은색·흰 칠·납/철 지붕·개구부 그늘·단청 초록
+					static const FLinearColor Gold(0.78f, 0.58f, 0.24f), Red(0.5f, 0.1f, 0.07f), White(0.86f, 0.86f, 0.84f),
+						Lead(0.28f, 0.31f, 0.32f), Dark(0.035f, 0.035f, 0.04f), Green(0.16f, 0.44f, 0.38f);
+					if (Name.StartsWith(TEXT("Gold")))  { return &Gold; }
+					if (Name.StartsWith(TEXT("Red")))   { return &Red; }
+					if (Name.StartsWith(TEXT("White"))) { return &White; }
+					if (Name.StartsWith(TEXT("Lead")))  { return &Lead; }
+					if (Name.StartsWith(TEXT("Dark")))  { return &Dark; }
+					if (Name.StartsWith(TEXT("Green"))) { return &Green; }
+					return nullptr;
+				}())
+			{
+				const bool bMetal = Name.StartsWith(TEXT("Gold")) || Name.StartsWith(TEXT("Lead"));
+				TGuardValue<uint8> G(CurrentKind, K(bMetal ? EKind::Surface : EKind::Facade));
+				Mat = GetMaterial(*Paint);
+			}
 			else if (Name.StartsWith(TEXT("Glass")))
 			{
 				// 건물 색이 살짝 비치는 반사 유리 (63 빌딩 금빛, 상하이 타워 청록 등)

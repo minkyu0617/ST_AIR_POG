@@ -217,7 +217,10 @@ private:
 	/** 블록 채우기 — 가장자리 저층 상가, (서울) 아파트 단지. 큰 건물이 선 뒤 빈자리에. */
 	int32 FillBlock(const FIntPoint& Block, FRandomStream& Stream);
 	/** 모델 하나를 블록 안 지정 위치에 (겹치면 false). CenterM = m, Quarter = 90° 단위 회전. */
-	bool PlaceModelAt(const FBuildingModel& Model, const FVector2D& CenterM, int32 Quarter, double Scale, const FLinearColor& Color);
+	bool PlaceModelAt(const FBuildingModel& Model, const FVector2D& CenterM, int32 Quarter, double Scale, const FLinearColor& Color, double GapM = 2.5);
+	/** 블록 안쪽 채우기 (2026-12-04) — 가장자리만 채우면 블록 가운데가 맨땅으로 비어 보였습니다 */
+	int32 FillBlockInterior(const FIntPoint& Block, bool bRowEdges, FRandomStream& Stream);
+	bool IsOccupied(const FIntPoint& Block, const FVector2D& LocalM, double RadiusM) const;
 	void DressNature(FRandomStream& Stream);
 	void DressMountain(uint32 Seed, const FVector2D& P0, double Base, double W, double H, const FLinearColor& Color);
 	void BuildRiverBanks(const TArray<FVector2D>& PtsPx, double HalfWidthM);

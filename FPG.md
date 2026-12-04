@@ -168,6 +168,8 @@
 - [x] ~~랜드마크 모델 · 맵별 건물 양식 · 도로 방향~~ → 2026-12-03 (D-26). 랜드마크는 `Tools/blender/make_landmarks.py` (`make_buildings.ps1` 가 같이 실행). 촬영은 맵당 최대 10장(`7_landmark1~4` 추가). 뉴욕 맵 ID 는 `MAP_NEW_YORK`
 - [ ] ⚠️ **실존 건물 외관 사용 — 출시 전 법률 확인** (D-26 외부 확인)
 - [ ] 랜드마크 충돌을 모델 모양으로 할지 — 플레이테스트 후 (D-26 미결정)
+- [x] ~~랜드마크 원본 재현 2차 · 블록 안쪽 채우기 · 케냐 밀도~~ → 2026-12-04 (D-26 2차). 모델 하나씩 보기: `blender -b --factory-startup -P Tools/blender/preview_landmarks.py -- <폴더> [ID,...]`
+- [ ] **서울 채움 건물 13 만 — 저사양 프레임 측정** (D-26 2차). 느리면 `FillBlockInterior` 의 Step 을 키움
 - [ ] 건물 사진 텍스처 (CC0)
 - [x] ~~지형 개선 (도로망·공원·가로수·강변·다리·산림·사바나)~~ → 2026-12-03 (D-25). 도로 공식은 `FPGRoadGrid.h` 와 `Tools/make_materials.py` ROAD_HLSL 두 곳 — 같이 고칠 것. 촬영은 맵당 6장(6_street 추가)
 - [ ] **서울 인스턴스 16.6만 개 — 저사양 프레임 측정** (D-25). 느리면 나무·상가 밀도부터 줄임
