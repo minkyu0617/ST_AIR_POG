@@ -50,6 +50,7 @@
 | **M1 진행** | 🟡 비행 코어 · 아이템전(16종) · 봇 전투 · 코인/상점 · 기체 교체 · HUD · 실존 맵 5종 블록아웃 · 시작 로딩 화면 · 홈 화면(메인 메뉴) · **경기 흐름 전 단계** — 부팅 스플래시 · 타이틀 · 멀티 방 로비(오프라인) · 출발 카운트다운 · 일시정지 · 결과/다시 하기 · 보상/레벨 · 첫 출격 튜토리얼 (D-30, 2026-12-04 기준) |
 | 코드 | 🟡 아이템전 한 판이 자동 테스트로 끝까지 돕니다 (`Tools/run_match.ps1`). 레이스 모드·POI 는 아직 |
 | 에셋 | 🟡 **프로그래머 아트** — 재질 8종(지형·기체 포함)은 `Tools/make_materials.ps1` 로 생성, 기체·코인·산·구름 위 플랫폼은 코드 절차 메시, 건물 8종·나무 4종은 Blender 스크립트 모델, 도로·공원·가로수·강변·다리·산림은 코드 배치, 실존 랜드마크 19종·도시별 건물 양식·도로 방향은 사진 참고 (D-21, D-23~D-26) |
+| 효과음 | 🟡 **1차 세트 44종 원본 확보** (2026-12-04, D-31) — `SourceArt/Audio/SFX/` (ElevenLabs 생성). Unreal 임포트·3D 감쇠 연결은 아직 → [18](docs/18_sfx_assets.md) |
 | ⚠️ 레벨 | **저장된 레벨이 없습니다** — `Untitled` 상태로 작업 중. 테스트 재개 시 `Content/Maps/`에 저장할 것 |
 | Steam 등록 | ❌ 안 함 |
 | 상표 검색 | ❌ 미확인 — 제목 확정 시 필요 (M4 전) |
@@ -189,6 +190,11 @@
 - [ ] ⚠️ `Config/DefaultGame.ini` 의 `DirectoriesToAlwaysStageAsUFS` 경로 확인 — 엔진 규칙상 Content 기준 경로라 `Config/DataTables` 가 실제로 패키징되는지 첫 패키징 때 확인. `Content/Strings` 도 같은 방식으로 추가함
 - ⚠️ 헤더(.h)를 바꾼 뒤 빌드했는데 게임이 FPG 모듈 안에서 이상하게 죽으면 `Intermediate/Build/Win64/x64/UnrealEditor/Development/FPG` 를 지우고 다시 빌드 (2026-12-03 실제 발생)
 
+- [x] ~~효과음 1차 세트 (엔진·무기·경보·피격 4종·원거리 레이어·UI)~~ → 2026-12-04 (D-31). 원본 `SourceArt/Audio/SFX/`, 목록·규칙 [18](docs/18_sfx_assets.md). 다시 생성은 `BS_STUDIO/AI_BGM` 의 `tools/sfx_drafts.py`
+- [ ] **효과음 Unreal 임포트** — `Content/Audio/SFX/` 로 임포트 + `World/` 에 Sound Attenuation(거리 감쇠·로우패스·근/원거리 크로스페이드) 연결 (D-31)
+- [ ] 효과음 빠진 것 — 엔진 low·high 레이어(11 §11.5 는 5단), 풍절음, 아이템 16종 효과음, 조종사 음성(캐릭터 결정 후) (D-31 미결정)
+- [ ] ⚠️ ElevenLabs 상업 이용 조건 확인 — 생성 당시 플랜·현행 약관 (D-31 외부 확인)
+
 ### 게임 제목 (M4 전까지, 개발과 병행)
 - [x] ~~후보 3종 검토~~ → 2026-12-04 사용자가 **`Legend of the Air Force`** 로 결정 (D-07). 아래 검증은 이 제목으로 진행
 - [ ] **5중 검증**: ① Steam ② 타 플랫폼 게임 ③ 회사·법인명 ④ 도메인 ⑤ 상표 DB
@@ -264,6 +270,10 @@
 > 🔴 **GitHub Actions는 C++ 테스트를 돌리지 못합니다.** 호스티드 러너에 언리얼 엔진이 없어서입니다(약 43GB + 라이선스).
 > CI가 초록불이어도 **`SimulateMove()` 결정론은 검증되지 않은 상태**입니다. 로컬 실행이 유일한 방어선입니다.
 > 해소하려면 엔진이 설치된 자체 호스팅 러너가 필요합니다 (M2 이후 검토).
+
+### 게임을 `-game`으로 직접 띄울 때는 `-LiveCoding=false`
+자동 촬영·테스트용으로 `UnrealEditor.exe FPG.uproject ... -game`을 직접 실행할 때는 **반드시 `-LiveCoding=false`를 붙이십시오** (`Tools/*.ps1`에는 이미 들어 있음).
+붙이지 않으면 시작 직후 맵을 세우는 도중(`AddShapeCentered` ← `AddTree` ← `DressMountain`) 가끔 `EXCEPTION_ACCESS_VIOLATION`으로 죽습니다. 덤프상 정상 코드(`__security_check_cookie`·`__GSHandlerCheck_EH4`)를 **실행하다 실행 권한 위반**이 난 것이라 게임 코드 버그가 아니라, 시작 시 백그라운드에서 모듈을 붙이는 Live Coding과의 충돌로 판단했습니다 (D-29, 근거는 그쪽에).
 
 ### 밸런스 튜닝 방법 (재컴파일 불필요)
 `Config/DataTables/*.csv`를 고치고 게임을 다시 실행하면 됩니다. `UFPGDataRegistry`가 시작 시 읽습니다.
