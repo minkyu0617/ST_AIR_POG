@@ -31,7 +31,7 @@ foreach ($Map in $Maps) {
     Write-Host "=== $Map ===" -ForegroundColor Cyan
     Get-ChildItem $ShotDir -Filter "FPG_LOADING_${Map}_*" -ErrorAction SilentlyContinue | Remove-Item
 
-    $Args = @("`"$UProject`"", $Level, '-game', '-windowed', '-ResX=1600', '-ResY=900',
+    $Args = @("`"$UProject`"", $Level, '-game', '-LiveCoding=false', '-windowed', '-ResX=1600', '-ResY=900',
               "-FPGMap=$Map", '-FPGLoadingShot', '-nosplash', "-log=FPGLoadingShot_$Map.log")
     $Proc = Start-Process -FilePath $Exe -ArgumentList $Args -PassThru
     if (-not $Proc.WaitForExit($TimeoutSec * 1000)) {

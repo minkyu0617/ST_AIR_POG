@@ -311,6 +311,15 @@ UBT가 생성한 `.vsconfig`의 요구 컴포넌트(`Component.Unreal.Ide`, `Com
 
 ---
 
+### D-29. `-game` 실행 시작 직후 맵 생성 중 크래시 → 자동 실행은 Live Coding 끄기 🟡 **잠정 적용 · 재발 시 재검토**
+| | |
+|---|---|
+| **문제** | `-game`으로 띄운 자동 실행(FlowShot·AutoShot·MatchTest)이 가끔 시작 직후(프레임 0~4) 맵 생성 중 `EXCEPTION_ACCESS_VIOLATION`으로 죽음. 콜스택 `AddShapeCentered` ← `AddShape` ← `AddTree` ← `DressMountain` ← `BuildLandmark` ← `Build` ← `FPGLoadMap`. 2026-12-03 3건, 12-04 1건 (`Saved/Crashes`). |
+| **분석** | 미니덤프 예외 레코드 4건 모두 `C0000005`, 매개변수 0 = **8 (실행 위반)**, 오류 주소 = RIP. 즉 `AddShapeCentered`가 함수 끝에서 **정상적으로 호출한** CRT 함수 `__security_check_cookie`(또는 `__GSHandlerCheck_EH4`)의 첫 명령을 실행하는 순간 그 코드 페이지가 실행 불가 상태였음. 잘못된 포인터·스택 오염이면 정상 함수 진입점에 정확히 떨어질 수 없고, 프로젝트 코드에는 페이지 보호를 바꾸는 코드가 없음. 4건 모두 Live Coding이 `FPGEditor` 대상으로 모듈을 붙인 직후(수 초 내) 발생, 경기 중에는 0건. 같은 코드가 다시 실행하면 통과함(타이밍 의존). |
+| **결정** | `Tools/*.ps1`의 `-game` 실행에 **`-LiveCoding=false`** 추가 (2026-12-04). 엔진 `LiveCodingModule.cpp`가 이 인자를 보면 자동 시작을 하지 않음. 에디터에서 쓰는 Live Coding 설정은 그대로. |
+| **근거** | 원인 단정은 못 함 — Live Coding(Live++) 내부 동작을 문서로 확인하지 못했고, 재현율이 낮아 끈/켠 상태 비교로 확정하기 어려움. 비용 없는 회피책이라 먼저 적용. **`-LiveCoding=false`로도 같은 크래시가 나면 이 가설은 틀린 것**이니 덤프와 함께 다시 조사. |
+| **영향 문서** | FPG.md "개발 중 반드시 알아야 할 것" |
+
 ### D-27. 게임 시작 로딩 화면 🟡 **잠정 적용 · 아트·문자열 테이블 확정 시 재검토**
 | | |
 |---|---|

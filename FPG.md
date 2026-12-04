@@ -261,6 +261,10 @@
 > CI가 초록불이어도 **`SimulateMove()` 결정론은 검증되지 않은 상태**입니다. 로컬 실행이 유일한 방어선입니다.
 > 해소하려면 엔진이 설치된 자체 호스팅 러너가 필요합니다 (M2 이후 검토).
 
+### 게임을 `-game`으로 직접 띄울 때는 `-LiveCoding=false`
+자동 촬영·테스트용으로 `UnrealEditor.exe FPG.uproject ... -game`을 직접 실행할 때는 **반드시 `-LiveCoding=false`를 붙이십시오** (`Tools/*.ps1`에는 이미 들어 있음).
+붙이지 않으면 시작 직후 맵을 세우는 도중(`AddShapeCentered` ← `AddTree` ← `DressMountain`) 가끔 `EXCEPTION_ACCESS_VIOLATION`으로 죽습니다. 덤프상 정상 코드(`__security_check_cookie`·`__GSHandlerCheck_EH4`)를 **실행하다 실행 권한 위반**이 난 것이라 게임 코드 버그가 아니라, 시작 시 백그라운드에서 모듈을 붙이는 Live Coding과의 충돌로 판단했습니다 (D-29, 근거는 그쪽에).
+
 ### 밸런스 튜닝 방법 (재컴파일 불필요)
 `Config/DataTables/*.csv`를 고치고 게임을 다시 실행하면 됩니다. `UFPGDataRegistry`가 시작 시 읽습니다.
 - 비행 손맛 → `DT_Flight.csv` (기체 공통) · `DT_Aircraft.csv` (기체별)
