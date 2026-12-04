@@ -1,0 +1,150 @@
+// FPG — 홈 화면(메인 메뉴) (docs/09 §9.1).
+//
+// 페이지
+//   출격      — 모드 선택(DT_Mode) · 맵 선택(DT_MapLayout Meta 행) · 봇 수 → 경기 레벨로 이동
+//   개인 설정 — 프로필(콜사인) · 기체(DT_Aircraft, 격납고 기체) · 로드아웃(DT_Module 부품 2칸)
+//   환경 설정 — 그래픽(UGameUserSettings) · 사운드 · 조작
+//
+// 인게임 HUD(UFPGHudWidget)와 같은 방식으로 .uasset 없이 C++ 로 위젯 트리를 만들고,
+// 색·폰트는 FPGHudStyle.h 토큰을 그대로 씁니다. 배경 하늘은 UFPGMenuBackdrop 이 벡터로 그립니다.
+//
+// 🔴 P5 — 모드 규칙·기체 스탯·부품 효과는 전부 CSV 에서 읽어 "보여주기만" 합니다.
+// 🔴 P8 — 기체 스탯은 합계 100 을 그대로 표시합니다. 해금·구매로 스탯이 바뀌지 않습니다.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Blueprint/UserWidget.h"
+#include "Components/Button.h"
+#include "FPGMenuWidget.generated.h"
+
+class UBorder;
+class UEditableTextBox;
+class UProgressBar;
+class UTextBlock;
+class UWidgetSwitcher;
+class UFPGProfileSubsystem;
+class UFPGDataRegistry;
+
+/** 람다를 받는 버튼 — 버튼마다 UFUNCTION 을 따로 만들지 않기 위해 씁니다. */
+UCLASS()
+class FPG_API UFPGMenuButton : public UButton
+{
+	GENERATED_BODY()
+
+public:
+	void Bind(TFunction<void()> InOnClick);
+
+private:
+	UFUNCTION()
+	void HandleClicked();
+
+	TFunction<void()> OnClickFn;
+};
+
+/** 홈 화면 배경 — 구름 위 새벽 하늘. 자식이 없고 NativePaint 로만 그립니다. */
+UCLASS()
+class FPG_API UFPGMenuBackdrop : public UUserWidget
+{
+	GENERATED_BODY()
+
+protected:
+	virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry,
+		const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements,
+		int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+};
+
+UCLASS()
+class FPG_API UFPGMenuWidget : public UUserWidget
+{
+	GENERATED_BODY()
+
+public:
+	enum class EPage : uint8 { Play, Pilot, Env };
+
+	/** 자동 촬영용 — 0 출격 · 1~3 개인 설정(프로필·기체·로드아웃) · 4~6 환경 설정(그래픽·사운드·조작). */
+	void ShowPageForCapture(int32 Index);
+
+protected:
+	virtual TSharedRef<SWidget> RebuildWidget() override;
+	virtual void NativeConstruct() override;
+	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+
+private:
+	// ── 트리 구성 ──
+	void BuildTree();
+	UWidget* BuildNav();
+	UWidget* BuildPilotCard();
+	UWidget* BuildPlayPage();
+	UWidget* BuildPilotPage();
+	UWidget* BuildEnvPage();
+	UWidget* BuildProfileTab();
+	UWidget* BuildAircraftTab();
+	UWidget* BuildLoadoutTab();
+	UWidget* BuildGraphicsTab();
+	UWidget* BuildSoundTab();
+	UWidget* BuildControlsTab();
+
+	// ── 부품 ──
+	enum class EButtonKind : uint8 { Normal, Primary };
+	UFPGMenuButton* MakeButton(UWidget* Content, TFunction<void()> OnClick,
+		TFunction<bool()> IsSelected = nullptr, TFunction<bool()> IsEnabled = nullptr,
+		EButtonKind Kind = EButtonKind::Normal, const FMargin& ContentPadding = FMargin(18.f, 12.f));
+	UTextBlock* MakeDynText(TFunction<FText()> Getter, const struct FSlateFontInfo& Font, const FLinearColor& Color);
+	UProgressBar* MakeDynBar(TFunction<float()> Getter, const FLinearColor& Fill, float Height);
+	UWidget* MakeTabs(const TArray<FText>& Labels, int32* Index);
+	/** 라벨 · ‹ 값 › · (선택) 막대 · (선택) 설명 — 모든 설정 줄의 공통 형태. */
+	UWidget* MakeStepperRow(const FText& Label, TFunction<FText()> Value, TFunction<void(int32)> OnStep,
+		TFunction<float()> Bar = nullptr, TFunction<FText()> Note = nullptr);
+	UWidget* MakeHeader(const FText& Title, const FText& Sub);
+	UWidget* MakeSectionLabel(const FText& Label);
+
+	UFUNCTION()
+	void HandleCallsignCommitted(const FText& Text, ETextCommit::Type Method);
+
+	// ── 상태 ──
+	void Refresh();
+	/** 프로필 저장 + 런타임 적용 + 화면 갱신. 값을 바꾸는 모든 버튼이 마지막에 부릅니다. */
+	void Commit();
+	void GoBack();
+
+	UFPGProfileSubsystem* Profiles() const;
+	const UFPGDataRegistry* Registry() const;
+
+	/** 지금 빌드에서 실제로 시작할 수 있는 모드인가 (나머지는 "준비 중"·"멀티 M3"). */
+	static bool IsModePlayable(FName ModeId);
+	static bool IsBattleMode(FName ModeId);
+
+	TArray<FName> ModeIds;
+	TArray<FName> MapIds;
+	TArray<FString> MapLabels;
+	TArray<FLinearColor> MapColors;
+	TArray<FName> HangarAircraft;
+	TArray<FName> ModuleIds;
+	TArray<FIntPoint> Resolutions;
+
+	EPage Page = EPage::Play;
+	int32 PilotTab = 1;
+	int32 EnvTab = 0;
+	/** 기체 탭에서 들여다보는 기체 (탑승 전 미리보기). */
+	FName InspectAircraft;
+
+	struct FDynText { UTextBlock* Widget = nullptr; TFunction<FText()> Get; };
+	struct FDynBar { UProgressBar* Widget = nullptr; TFunction<float()> Get; };
+	struct FSelectable
+	{
+		UFPGMenuButton* Button = nullptr;
+		TFunction<bool()> IsSelected;
+		TFunction<bool()> IsEnabled;
+		EButtonKind Kind = EButtonKind::Normal;
+		int8 LastState = -1;
+	};
+	TArray<FDynText> DynTexts;
+	TArray<FDynBar> DynBars;
+	TArray<FSelectable> Selectables;
+
+	UPROPERTY(Transient) TObjectPtr<UWidgetSwitcher> PageSwitcher;
+	UPROPERTY(Transient) TObjectPtr<UWidgetSwitcher> PilotSwitcher;
+	UPROPERTY(Transient) TObjectPtr<UWidgetSwitcher> EnvSwitcher;
+	UPROPERTY(Transient) TObjectPtr<UEditableTextBox> CallsignBox;
+};

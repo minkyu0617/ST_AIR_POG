@@ -210,6 +210,16 @@ TArray<FName> UFPGDataRegistry::GetAircraftIds() const
 	return AircraftTable ? AircraftTable->GetRowNames() : TArray<FName>();
 }
 
+TArray<FName> UFPGDataRegistry::GetModeIds() const
+{
+	return ModeTable ? ModeTable->GetRowNames() : TArray<FName>();
+}
+
+TArray<FName> UFPGDataRegistry::GetModuleIds() const
+{
+	return ModuleTable ? ModuleTable->GetRowNames() : TArray<FName>();
+}
+
 TArray<FName> UFPGDataRegistry::GetItemIds() const
 {
 	return ItemTable ? ItemTable->GetRowNames() : TArray<FName>();

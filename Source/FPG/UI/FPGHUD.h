@@ -40,6 +40,10 @@ public:
 	UFUNCTION(Exec)
 	void FPGDemoItems();
 
+	/** `FPGHome` — 경기를 끝내고 홈 화면(메인 메뉴)으로 돌아갑니다. */
+	UFUNCTION(Exec)
+	void FPGHome();
+
 	/** `FPGShowThumbs` — 사진 부스 썸네일 전체를 격자로 표시 (렌더 확인용). */
 	UFUNCTION(Exec)
 	void FPGShowThumbs();

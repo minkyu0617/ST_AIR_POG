@@ -7,8 +7,10 @@
 #include "Core/Services/FPGDataRegistry.h"
 #include "Engine/GameInstance.h"
 #include "Flight/FlightMovementComponent.h"
+#include "GameFramework/GameModeBase.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
+#include "Kismet/GameplayStatics.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Camera/CameraActor.h"
 #include "EngineUtils.h"
@@ -108,6 +110,20 @@ void AFPGAircraftPawn::BeginPlay()
 	}
 	if (BotPilot) { BotPilot->SetEnabled(bIsBot); }
 
+	// 홈 화면 출격 옵션 — 맵 URL `?FPGPlayAircraft=AIRCRAFT_DART` (AFPGFrontEndGameMode::LaunchMatch).
+	// 서버(GameMode)의 옵션만 봅니다. 기체 ID 는 DT_Aircraft 에 있을 때만 받습니다.
+	const AGameModeBase* LaunchGM = GetWorld() ? GetWorld()->GetAuthGameMode() : nullptr;
+	const FString LaunchOptions = LaunchGM ? LaunchGM->OptionsString : FString();
+	if (!bIsBot && LaunchGM)
+	{
+		const FString Wanted = UGameplayStatics::ParseOption(LaunchOptions, TEXT("FPGPlayAircraft"));
+		const UFPGDataRegistry* Reg = GetGameInstance() ? GetGameInstance()->GetSubsystem<UFPGDataRegistry>() : nullptr;
+		if (!Wanted.IsEmpty() && Reg && Reg->FindAircraft(FName(*Wanted)))
+		{
+			AircraftId = FName(*Wanted);
+		}
+	}
+
 	// PlayerStart의 pitch/roll을 무시하고 항상 수평 비행 자세로 시작합니다.
 	// 그대로 두면 스폰 지점의 회전을 물려받는데, PlayerStart가 아래를 보는
 	// 각도로 놓여 있으면 카메라도 그대로 아래를 보게 됩니다 — "이동 중인지
@@ -186,6 +202,8 @@ void AFPGAircraftPawn::BeginPlay()
 	// 전투 자동 테스트는 맵이 없으면 상하이에서 돕니다.
 	if (!bCmdMap && FParse::Param(FCommandLine::Get(), TEXT("FPGMatchTest"))) { CmdMap = TEXT("MAP_SHANGHAI"); }
 #endif
+	// 홈 화면 출격 (AFPGFrontEndGameMode::LaunchMatch) — 명령줄 맵이 없으면 URL `?FPGPlayMap=` 을 씁니다.
+	if (CmdMap.IsEmpty()) { CmdMap = UGameplayStatics::ParseOption(LaunchOptions, TEXT("FPGPlayMap")); }
 
 	// 게임 시작 로딩 화면 (UI/FPGLoadingScreen) — 화면을 덮고 일시정지한 채 맵을 세우고 셰이더를 기다립니다.
 	// 자동 테스트 시퀀스는 로딩이 끝난 뒤에 시작해야 타이머 시각이 기존과 같습니다.
@@ -205,6 +223,19 @@ void AFPGAircraftPawn::BeginPlay()
 void AFPGAircraftPawn::StartAfterLoading(bool bFromCommandLineMap)
 {
 	(void)bFromCommandLineMap;   // Shipping 에서는 아래가 전부 빠집니다
+
+	// 홈 화면 출격 — 전투 모드면 로딩이 끝난 뒤 봇과 경기를 시작합니다 (`?FPGPlayMode=BattleFFA?FPGPlayBots=3`).
+	if (const AGameModeBase* GM = GetWorld() ? GetWorld()->GetAuthGameMode() : nullptr)
+	{
+		if (UGameplayStatics::ParseOption(GM->OptionsString, TEXT("FPGPlayMode")).StartsWith(TEXT("Battle")))
+		{
+			const int32 Bots = FMath::Max(1, UGameplayStatics::GetIntOption(GM->OptionsString, TEXT("FPGPlayBots"), 3));
+			UE_LOG(LogTemp, Log, TEXT("FPG: 홈 화면 출격 — 전투 개인전, 기체 %s, 봇 %d기"), *AircraftId.ToString(), Bots);
+			FTimerHandle H;
+			GetWorldTimerManager().SetTimer(H, FTimerDelegate::CreateWeakLambda(this, [this, Bots]() { FPGStartMatch(Bots); }),
+				2.0f, false);
+		}
+	}
 #if !UE_BUILD_SHIPPING
 	if (bFromCommandLineMap && FParse::Param(FCommandLine::Get(), TEXT("FPGAutoShot")) && !FParse::Param(FCommandLine::Get(), TEXT("FPGItemTest")))
 	{

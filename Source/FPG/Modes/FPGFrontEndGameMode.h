@@ -1,0 +1,62 @@
+// FPG — 홈 화면(메인 메뉴) 전용 GameMode · PlayerController (docs/09 §9.1 "메인 메뉴").
+//
+// 진입 경로
+//   - 일반 실행: Config/DefaultEngine.ini 의 GameDefaultMap + LocalMapOptions(`?game=Home`).
+//     명령줄에 맵을 주지 않았을 때만 붙으므로 Tools/*.ps1 자동 테스트(맵을 직접 지정)는 영향이 없습니다.
+//   - 경기 → 홈 복귀: `FPGHome` 콘솔 명령 (AFPGFrontEndGameMode::OpenHome).
+//
+// 기체(폰)를 만들지 않습니다. 화면 전체를 UFPGMenuWidget 이 그립니다.
+// 시작 로딩 화면(다른 작업)이 끝나면 이 맵이 첫 화면으로 뜹니다 — 서로 코드 의존은 없습니다.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/GameModeBase.h"
+#include "GameFramework/PlayerController.h"
+#include "FPGFrontEndGameMode.generated.h"
+
+class UFPGMenuWidget;
+
+UCLASS()
+class FPG_API AFPGFrontEndGameMode : public AGameModeBase
+{
+	GENERATED_BODY()
+
+public:
+	AFPGFrontEndGameMode();
+
+	/** 경기 레벨. 아직 저장된 레벨이 없어 템플릿을 씁니다 (FPG.md §1 "레벨 저장"). */
+	static constexpr const TCHAR* PlayLevel = TEXT("/Engine/Maps/Templates/Template_Default");
+
+	/** 홈 화면으로 돌아갑니다 (어느 레벨에서든). */
+	static void OpenHome(const UObject* WorldContext);
+
+	/** 프로필의 출격 설정으로 경기 레벨을 엽니다. */
+	static void LaunchMatch(const UObject* WorldContext);
+};
+
+UCLASS()
+class FPG_API AFPGFrontEndPlayerController : public APlayerController
+{
+	GENERATED_BODY()
+
+public:
+	AFPGFrontEndPlayerController();
+
+	UFPGMenuWidget* GetMenu() const { return Menu; }
+
+	/** `FPGMenuShot` — 홈 화면 각 페이지를 차례로 촬영하고 종료 (명령줄 `-FPGMenuShot` 과 같음). */
+	UFUNCTION(Exec)
+	void FPGMenuShot();
+
+protected:
+	virtual void BeginPlay() override;
+
+private:
+	UPROPERTY(Transient)
+	TObjectPtr<UFPGMenuWidget> Menu;
+
+	int32 ShotStep = 0;
+	FTimerHandle ShotTimer;
+	void TakeNextShot();
+};

@@ -51,6 +51,10 @@ public:
 	TArray<FName> GetItemIds() const;
 	/** DT_Aircraft 의 모든 행 ID. */
 	TArray<FName> GetAircraftIds() const;
+	/** DT_Mode 의 모든 행 ID — 홈 화면 모드 선택 (docs/04). */
+	TArray<FName> GetModeIds() const;
+	/** DT_Module 의 모든 행 ID — 홈 화면 로드아웃 (docs/07 §7.3). */
+	TArray<FName> GetModuleIds() const;
 
 	/** DT_Health를 읽어 손상 상태 효과 수치를 만듭니다. 값이 없으면 인자의 기존 값 유지. */
 	void BuildHealthTuning(struct FFPGHealthTuning& Out) const;

@@ -1,0 +1,1403 @@
+#include "UI/FPGMenuWidget.h"
+
+#include "UI/FPGHudStyle.h"
+#include "Core/Services/FPGDataRegistry.h"
+#include "Core/Services/FPGProfileSubsystem.h"
+#include "Flight/FPGInputHandler.h"
+#include "Modes/FPGFrontEndGameMode.h"
+#include "World/FPGMapLayout.h"
+
+#include "Blueprint/WidgetTree.h"
+#include "Brushes/SlateColorBrush.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
+#include "Components/BackgroundBlur.h"
+#include "Components/Border.h"
+#include "Components/ButtonSlot.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
+#include "Components/EditableTextBox.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
+#include "Components/Image.h"
+#include "Components/ProgressBar.h"
+#include "Components/SizeBox.h"
+#include "Components/Spacer.h"
+#include "Components/TextBlock.h"
+#include "Components/UniformGridPanel.h"
+#include "Components/UniformGridSlot.h"
+#include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
+#include "Components/WidgetSwitcher.h"
+#include "Engine/Engine.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
+#include "GameFramework/GameUserSettings.h"
+#include "GameFramework/PlayerController.h"
+#include "Kismet/KismetSystemLibrary.h"
+#include "Rendering/DrawElements.h"
+#include "Styling/CoreStyle.h"
+
+#define LOCTEXT_NAMESPACE "FPGMenu"
+
+using namespace FPGHud;
+
+namespace
+{
+	using namespace FPGHud;
+
+	// ── 레이아웃 (1080p 기준 px — UMG DPI 커브가 해상도에 맞춥니다) ──
+	constexpr float Edge = 64.f;
+	constexpr float NavWidth = 360.f;
+	constexpr float ContentLeft = Edge + NavWidth + 40.f;
+	constexpr float Radius = 12.f;
+	/** 스탯 막대 눈금 — 단일 스탯 최대치(현재 38)보다 약간 크게. 표시 전용 (P5 대상 아님). */
+	constexpr float StatBarScale = 40.f;
+
+	FLinearColor TextOnPrimary() { return Hex(TEXT("0B1A2C")); }
+
+	FSlateBrush RoundedBrush(const FLinearColor& Fill, float R,
+		const FLinearColor& Outline = FLinearColor::Transparent, float OutlineWidth = 0.f)
+	{
+		FSlateRoundedBoxBrush Brush(Fill, R);
+		Brush.OutlineSettings.Color = FSlateColor(Outline);
+		Brush.OutlineSettings.Width = OutlineWidth;
+		return Brush;
+	}
+
+	// HUD(FPGHudWidget.cpp)와 같은 텍스트 규칙 — 얕은 그림자로 밝은 하늘 위에서도 읽히게.
+	UTextBlock* MakeText(UWidgetTree* Tree, const FText& Text, const FSlateFontInfo& Font, const FLinearColor& Color)
+	{
+		UTextBlock* W = Tree->ConstructWidget<UTextBlock>();
+		W->SetText(Text);
+		W->SetFont(Font);
+		W->SetColorAndOpacity(FSlateColor(Color));
+		W->SetShadowOffset(FVector2D(0.f, 1.5f));
+		W->SetShadowColorAndOpacity(Hex(TEXT("000814"), 0.45f));
+		return W;
+	}
+
+	USizeBox* Sized(UWidgetTree* Tree, UWidget* Content, float Width, float Height)
+	{
+		USizeBox* S = Tree->ConstructWidget<USizeBox>();
+		if (Width > 0.f)  { S->SetWidthOverride(Width); }
+		if (Height > 0.f) { S->SetHeightOverride(Height); }
+		S->SetContent(Content);
+		return S;
+	}
+
+	UBorder* MakePlate(UWidgetTree* Tree, UWidget* Content, const FMargin& Padding,
+		const FLinearColor& Fill = Plate(), float R = Radius, const FLinearColor& Outline = PlateEdge(), float OutlineWidth = 1.f)
+	{
+		UBorder* B = Tree->ConstructWidget<UBorder>();
+		B->SetBrush(RoundedBrush(Fill, R, Outline, OutlineWidth));
+		B->SetPadding(Padding);
+		B->SetContent(Content);
+		return B;
+	}
+
+	/** HUD 의 유리 패널과 같은 모양 — 뒤를 흐리고 위쪽에 짧은 강조선. */
+	UWidget* MakeGlass(UWidgetTree* Tree, UWidget* Content, const FMargin& Padding, const FLinearColor& Accent, float R = 18.f)
+	{
+		UVerticalBox* V = Tree->ConstructWidget<UVerticalBox>();
+		if (Accent.A > 0.f)
+		{
+			UImage* Bar = Tree->ConstructWidget<UImage>();
+			Bar->SetBrush(RoundedBrush(Accent, 1.5f));
+			UVerticalBoxSlot* BS = V->AddChildToVerticalBox(Sized(Tree, Bar, 48.f, 3.f));
+			BS->SetHorizontalAlignment(HAlign_Left);
+			BS->SetPadding(FMargin(0.f, 0.f, 0.f, 12.f));
+		}
+		UVerticalBoxSlot* CS = V->AddChildToVerticalBox(Content);
+		CS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+
+		UBorder* B = Tree->ConstructWidget<UBorder>();
+		B->SetBrush(RoundedBrush(Hex(TEXT("061222"), 0.58f), R, Hex(TEXT("FFFFFF"), 0.16f), 1.f));
+		B->SetPadding(Padding);
+		B->SetContent(V);
+
+		UBackgroundBlur* Blur = Tree->ConstructWidget<UBackgroundBlur>();
+		Blur->SetBlurStrength(8.f);
+		Blur->SetCornerRadius(FVector4(R, R, R, R));
+		Blur->SetPadding(FMargin(0.f));
+		Blur->SetContent(B);
+		return Blur;
+	}
+
+	UBorder* MakeKeycap(UWidgetTree* Tree, const FText& Label)
+	{
+		UTextBlock* T = MakeText(Tree, Label, Font(20.f, "Bold"), Ink());
+		UBorder* B = MakePlate(Tree, T, FMargin(10.f, 2.f), Plate(), 6.f, Hex(TEXT("FFFFFF"), 0.8f), 1.5f);
+		B->SetHorizontalAlignment(HAlign_Center);
+		return B;
+	}
+
+	FButtonStyle MakeButtonStyle(bool bSelected, int32 Kind /*0 normal 1 primary*/)
+	{
+		FButtonStyle S;
+		if (Kind == 1)
+		{
+			S.SetNormal(RoundedBrush(Select(), Radius));
+			S.SetHovered(RoundedBrush(Hex(TEXT("FFD36E")), Radius, Hex(TEXT("FFFFFF"), 0.9f), 2.f));
+			S.SetPressed(RoundedBrush(Hex(TEXT("E0A52A")), Radius));
+			S.SetDisabled(RoundedBrush(Hex(TEXT("5A6472"), 0.55f), Radius));
+		}
+		else if (bSelected)
+		{
+			S.SetNormal(RoundedBrush(Hex(TEXT("FFC23D"), 0.16f), Radius, Select(), 2.f));
+			S.SetHovered(RoundedBrush(Hex(TEXT("FFC23D"), 0.26f), Radius, Select(), 2.f));
+			S.SetPressed(RoundedBrush(Hex(TEXT("FFC23D"), 0.34f), Radius, Select(), 2.f));
+			S.SetDisabled(RoundedBrush(Hex(TEXT("FFC23D"), 0.08f), Radius, Hex(TEXT("FFC23D"), 0.4f), 2.f));
+		}
+		else
+		{
+			S.SetNormal(RoundedBrush(Hex(TEXT("0A1A2E"), 0.55f), Radius, PlateEdge(), 1.f));
+			S.SetHovered(RoundedBrush(Hex(TEXT("1B3A5C"), 0.78f), Radius, Hex(TEXT("FFFFFF"), 0.42f), 1.f));
+			S.SetPressed(RoundedBrush(Hex(TEXT("0B2440"), 0.92f), Radius, Hex(TEXT("FFFFFF"), 0.42f), 1.f));
+			S.SetDisabled(RoundedBrush(Hex(TEXT("0A1A2E"), 0.32f), Radius, Hex(TEXT("FFFFFF"), 0.06f), 1.f));
+		}
+		S.SetNormalPadding(FMargin(0.f));
+		S.SetPressedPadding(FMargin(0.f));
+		return S;
+	}
+
+	// ── 표시 문자열 (UI 문구 — 밸런스 값 아님) ─────────────────
+	// TODO(M2): 문자열 테이블(docs/09 §9.8)로 옮깁니다. 지금은 LOCTEXT 로 수집만 됩니다.
+
+	FText ModeName(FName Id)
+	{
+		if (Id == TEXT("SingleEndurance")) { return LOCTEXT("Mode_SingleEndurance", "거리 도전"); }
+		if (Id == TEXT("SpeedSolo"))       { return LOCTEXT("Mode_SpeedSolo", "스피드 · 개인전"); }
+		if (Id == TEXT("SpeedTeam"))       { return LOCTEXT("Mode_SpeedTeam", "스피드 · 팀전"); }
+		if (Id == TEXT("BattleFFA"))       { return LOCTEXT("Mode_BattleFFA", "전투 · 개인전"); }
+		if (Id == TEXT("BattleTeam"))      { return LOCTEXT("Mode_BattleTeam", "전투 · 팀전"); }
+		return FText::FromName(Id);
+	}
+
+	FText ModeDesc(FName Id)
+	{
+		// FPG.md §2 "모드 3종"
+		if (Id == TEXT("SingleEndurance")) { return LOCTEXT("ModeDesc_Endurance", "가장 멀리. 끝없이 어려워지는 하늘에서 기록에 도전합니다."); }
+		if (Id.ToString().StartsWith(TEXT("Speed"))) { return LOCTEXT("ModeDesc_Speed", "가장 먼저 도착. 상점 POI 에 들를지가 승부를 가릅니다."); }
+		if (Id.ToString().StartsWith(TEXT("Battle"))) { return LOCTEXT("ModeDesc_Battle", "최후 생존. 코인으로 무기를 사고 상대를 떨어뜨리십시오."); }
+		return FText::GetEmpty();
+	}
+
+	FText ModeCategory(FName Id, const FFPGModeRow* Row)
+	{
+		const bool bTeam = Row && Row->TeamCountMax > 0;
+		if (Id == TEXT("SingleEndurance")) { return LOCTEXT("Cat_Single", "싱글"); }
+		return bTeam ? LOCTEXT("Cat_MultiTeam", "멀티 · 팀") : LOCTEXT("Cat_MultiSolo", "멀티 · 개인");
+	}
+
+	/** DT_Mode 행을 한 줄 규칙으로 — 값은 CSV 그대로 (P5). */
+	FText ModeRules(const FFPGModeRow* Row)
+	{
+		if (!Row) { return FText::GetEmpty(); }
+		TArray<FText> Parts;
+		if (Row->Lives < 0)       { Parts.Add(FText::Format(LOCTEXT("RuleRespawn", "무제한 부활 ({0}초)"), FText::AsNumber(FMath::RoundToInt(Row->RespawnDelay)))); }
+		else if (Row->Lives > 0)  { Parts.Add(FText::Format(LOCTEXT("RuleLives", "목숨 {0}"), FText::AsNumber(Row->Lives))); }
+		if (Row->TimeLimitSec > 0.f)
+		{
+			const int32 Sec = FMath::RoundToInt(Row->TimeLimitSec);
+			Parts.Add(FText::Format(LOCTEXT("RuleTime", "제한 {0}:{1}"), FText::AsNumber(Sec / 60),
+				FText::FromString(FString::Printf(TEXT("%02d"), Sec % 60))));
+		}
+		else { Parts.Add(LOCTEXT("RuleNoTime", "시간 제한 없음")); }
+		if (Row->TeamCountMax > 0)
+		{
+			Parts.Add(FText::Format(LOCTEXT("RuleTeams", "팀 {0}~{1}"), FText::AsNumber(Row->TeamCountMin), FText::AsNumber(Row->TeamCountMax)));
+		}
+		return FText::Join(LOCTEXT("RuleSep", " · "), Parts);
+	}
+
+	FText MapName(FName Id, const FString& Label)
+	{
+		if (Id == TEXT("MAP_NEW_YORK")) { return LOCTEXT("Map_NY", "뉴욕"); }
+		if (Id == TEXT("MAP_LONDON"))   { return LOCTEXT("Map_LDN", "런던"); }
+		if (Id == TEXT("MAP_SHANGHAI")) { return LOCTEXT("Map_SH", "상하이"); }
+		if (Id == TEXT("MAP_KENYA"))    { return LOCTEXT("Map_KE", "케냐"); }
+		if (Id == TEXT("MAP_SEOUL"))    { return LOCTEXT("Map_SEL", "서울"); }
+		return FText::FromString(Label);
+	}
+
+	/** AIRCRAFT_FALCON → Falcon (docs/07 §7.2 표기). 문자열 테이블이 생기면 NameKey 로 바꿉니다. */
+	FText AircraftName(FName Id)
+	{
+		FString S = Id.ToString();
+		S.RemoveFromStart(TEXT("AIRCRAFT_"));
+		S = S.Left(1).ToUpper() + S.Mid(1).ToLower();
+		return FText::FromString(S);
+	}
+
+	/** 가장 높은 스탯으로 역할을 붙입니다 — 데이터가 바뀌면 같이 바뀝니다. */
+	FText AircraftRole(const FFPGAircraftRow* Row)
+	{
+		if (!Row) { return FText::GetEmpty(); }
+		const int32 V[5] = { Row->Speed, Row->Accel, Row->Turn, Row->Durability, Row->BoostPower };
+		int32 Best = 0;
+		bool bFlat = true;
+		for (int32 i = 1; i < 5; ++i)
+		{
+			if (V[i] != V[0]) { bFlat = false; }
+			if (V[i] > V[Best]) { Best = i; }
+		}
+		if (bFlat) { return LOCTEXT("Role_Balance", "밸런스"); }
+		switch (Best)
+		{
+		case 0:  return LOCTEXT("Role_Speed", "스피드");
+		case 1:  return LOCTEXT("Role_Accel", "가속");
+		case 2:  return LOCTEXT("Role_Turn", "기동");
+		case 3:  return LOCTEXT("Role_Tank", "탱커");
+		default: return LOCTEXT("Role_Boost", "부스트");
+		}
+	}
+
+	FText PerkText(const FString& Perks)
+	{
+		if (Perks.IsEmpty()) { return LOCTEXT("PerkNone", "고유 성능 없음"); }
+		TArray<FString> Tokens;
+		Perks.ParseIntoArray(Tokens, TEXT(";"));
+		TArray<FText> Out;
+		for (const FString& T : Tokens)
+		{
+			if (T == TEXT("SLOT_PLUS"))           { Out.Add(LOCTEXT("Perk_Slot", "아이템 슬롯 +1")); }
+			else if (T == TEXT("GUN_PLUS"))       { Out.Add(LOCTEXT("Perk_Gun", "기총 강화")); }
+			else if (T == TEXT("STEALTH"))        { Out.Add(LOCTEXT("Perk_Stealth", "스텔스")); }
+			else if (T == TEXT("MISSILE_PLUS"))   { Out.Add(LOCTEXT("Perk_Missile", "미사일 강화")); }
+			else if (T == TEXT("GUIDED_ROCKETS")) { Out.Add(LOCTEXT("Perk_Guided", "유도 로켓")); }
+			else if (T == TEXT("FLARE_PLUS"))     { Out.Add(LOCTEXT("Perk_Flare", "플레어 강화")); }
+			else                                   { Out.Add(FText::FromString(T)); }
+		}
+		return FText::Join(LOCTEXT("PerkSep", " · "), Out);
+	}
+
+	FText ModuleName(FName Id)
+	{
+		// docs/07 §7.3 부품 표
+		if (Id.IsNone())                         { return LOCTEXT("Mod_None", "비어 있음"); }
+		if (Id == TEXT("MOD_LIGHT_FRAME"))       { return LOCTEXT("Mod_Light", "경량 프레임"); }
+		if (Id == TEXT("MOD_ARMOR_PLATE"))       { return LOCTEXT("Mod_Armor", "강화 장갑"); }
+		if (Id == TEXT("MOD_WIDE_INTAKE"))       { return LOCTEXT("Mod_Intake", "확장 인테이크"); }
+		if (Id == TEXT("MOD_PRECISION_SIGHT"))   { return LOCTEXT("Mod_Sight", "정밀 조준기"); }
+		if (Id == TEXT("MOD_FIRE_SUPPRESSOR"))   { return LOCTEXT("Mod_Fire", "자동 소화 장치"); }
+		if (Id == TEXT("MOD_EXT_MAGAZINE"))      { return LOCTEXT("Mod_Mag", "확장 탄창"); }
+		return FText::FromName(Id);
+	}
+
+	FText StatLabel(const FString& Key)
+	{
+		if (Key == TEXT("Accel"))         { return LOCTEXT("St_Accel", "가속"); }
+		if (Key == TEXT("Durability"))    { return LOCTEXT("St_Dur", "내구"); }
+		if (Key == TEXT("Turn"))          { return LOCTEXT("St_Turn", "선회"); }
+		if (Key == TEXT("MaxSpeed"))      { return LOCTEXT("St_MaxSpeed", "최고속"); }
+		if (Key == TEXT("BoostDuration")) { return LOCTEXT("St_BoostDur", "부스트 지속"); }
+		if (Key == TEXT("GunSpread"))     { return LOCTEXT("St_Spread", "기총 탄퍼짐"); }
+		if (Key == TEXT("ItemDamage"))    { return LOCTEXT("St_ItemDmg", "아이템 데미지"); }
+		return FText::FromString(Key);
+	}
+
+	/** "Accel:1.08;Durability:0.88" → "가속 +8% · 내구 −12%" (곱셈 배율, docs/17 §17.5). */
+	FText ModuleEffect(const FFPGModuleRow* Row)
+	{
+		if (!Row) { return FText::GetEmpty(); }
+		TArray<FString> Pairs;
+		Row->StatModifiers.ParseIntoArray(Pairs, TEXT(";"));
+		TArray<FText> Out;
+		for (const FString& P : Pairs)
+		{
+			FString Key, Val;
+			if (!P.Split(TEXT(":"), &Key, &Val)) { continue; }
+			const float V = FCString::Atof(*Val);
+			if (Key == TEXT("ImmuneBurning")) { Out.Add(LOCTEXT("Eff_Fire", "화염 상태 무효")); continue; }
+			if (Key == TEXT("ItemAmmo"))      { Out.Add(FText::Format(LOCTEXT("Eff_Ammo", "아이템 탄수 +{0}"), FText::AsNumber(FMath::RoundToInt(V)))); continue; }
+			const int32 Pct = FMath::RoundToInt((V - 1.f) * 100.f);
+			Out.Add(FText::Format(LOCTEXT("Eff_Pct", "{0} {1}{2}%"), StatLabel(Key),
+				FText::FromString(Pct >= 0 ? TEXT("+") : TEXT("−")), FText::AsNumber(FMath::Abs(Pct))));
+		}
+		return FText::Join(LOCTEXT("EffSep", " · "), Out);
+	}
+
+	FText OnOff(bool b) { return b ? LOCTEXT("On", "켬") : LOCTEXT("Off", "끔"); }
+
+	FText Percent(float V) { return FText::Format(LOCTEXT("PctFmt", "{0}%"), FText::AsNumber(FMath::RoundToInt(V * 100.f))); }
+
+	UGameUserSettings* GUS() { return GEngine ? GEngine->GetGameUserSettings() : nullptr; }
+
+	int32 WrapIndex(int32 I, int32 N) { return N <= 0 ? 0 : ((I % N) + N) % N; }
+}
+
+// ─────────────────────────────────────────────────────────────
+// 버튼
+// ─────────────────────────────────────────────────────────────
+
+void UFPGMenuButton::Bind(TFunction<void()> InOnClick)
+{
+	OnClickFn = MoveTemp(InOnClick);
+	OnClicked.AddUniqueDynamic(this, &UFPGMenuButton::HandleClicked);
+}
+
+void UFPGMenuButton::HandleClicked()
+{
+	if (OnClickFn) { OnClickFn(); }
+}
+
+// ─────────────────────────────────────────────────────────────
+// 배경 — 구름 위 새벽 (docs/11 비주얼 톤: 밝은 하늘·운해)
+// ─────────────────────────────────────────────────────────────
+
+int32 UFPGMenuBackdrop::NativePaint(const FPaintArgs& Args, const FGeometry& Geo,
+	const FSlateRect& MyCullingRect, FSlateWindowElementList& Out,
+	int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
+{
+	const FVector2f Size = FVector2f(Geo.GetLocalSize());
+	if (Size.X <= 0.f || Size.Y <= 0.f) { return LayerId; }
+	const UWorld* World = GetWorld();
+	const float Time = World ? World->GetRealTimeSeconds() : 0.f;
+	const float H = Size.Y;
+
+	// 1) 하늘 — 위에서 아래로 (Orient_Horizontal = 가로 띠, 정지점은 Y)
+	{
+		TArray<FSlateGradientStop> Stops;
+		Stops.Add(FSlateGradientStop(FVector2f(0.f, 0.f),        Hex(TEXT("06101F"))));
+		Stops.Add(FSlateGradientStop(FVector2f(0.f, H * 0.38f), Hex(TEXT("123A63"))));
+		Stops.Add(FSlateGradientStop(FVector2f(0.f, H * 0.60f), Hex(TEXT("3F78A8"))));
+		Stops.Add(FSlateGradientStop(FVector2f(0.f, H * 0.70f), Hex(TEXT("E6A873"))));
+		Stops.Add(FSlateGradientStop(FVector2f(0.f, H * 0.76f), Hex(TEXT("F3C79A"))));
+		Stops.Add(FSlateGradientStop(FVector2f(0.f, H),         Hex(TEXT("8FA6C4"))));
+		FSlateDrawElement::MakeGradient(Out, LayerId, Geo.ToPaintGeometry(), MoveTemp(Stops), Orient_Horizontal);
+	}
+
+	auto Disc = [&](const FVector2f& C, float R, const FLinearColor& Color, int32 Layer)
+	{
+		const FSlateRoundedBoxBrush Brush(FLinearColor::White, R);
+		FSlateDrawElement::MakeBox(Out, Layer, Geo.ToPaintGeometry(FVector2f(R * 2.f, R * 2.f), FSlateLayoutTransform(C - FVector2f(R, R))),
+			&Brush, ESlateDrawEffect::None, Color);
+	};
+	auto Ellipse = [&](const FVector2f& C, const FVector2f& Half, const FLinearColor& Color, int32 Layer)
+	{
+		const FSlateRoundedBoxBrush Brush(FLinearColor::White, Half.Y);
+		FSlateDrawElement::MakeBox(Out, Layer, Geo.ToPaintGeometry(Half * 2.f, FSlateLayoutTransform(C - Half)),
+			&Brush, ESlateDrawEffect::None, Color);
+	};
+
+	// 2) 해 — 수평선 위 오른쪽, 겹친 원으로 번짐
+	const FVector2f Sun(Size.X * 0.74f, H * 0.66f);
+	for (int32 i = 6; i >= 1; --i)
+	{
+		Disc(Sun, H * 0.035f * i, Hex(TEXT("FFE2B0"), 0.06f), LayerId + 1);
+	}
+	Disc(Sun, H * 0.032f, Hex(TEXT("FFF4DC"), 0.95f), LayerId + 1);
+
+	// 3) 운해 — 세 겹, 천천히 흐름 (실시간 기준이라 일시정지와 무관)
+	struct FLayer { float Y; float Scale; float Speed; float Alpha; const TCHAR* Color; };
+	const FLayer Layers[] = {
+		{ 0.74f, 0.9f, 6.f,  0.55f, TEXT("F7E1CB") },
+		{ 0.82f, 1.2f, 12.f, 0.70f, TEXT("DCE6F2") },
+		{ 0.92f, 1.6f, 22.f, 0.90f, TEXT("EEF3F9") },
+	};
+	for (int32 L = 0; L < static_cast<int32>(UE_ARRAY_COUNT(Layers)); ++L)
+	{
+		const FLayer& Ly = Layers[L];
+		const float Step = 260.f * Ly.Scale * (H / 1080.f);
+		const float Offset = FMath::Fmod(Time * Ly.Speed * (H / 1080.f), Step);
+		int32 k = 0;
+		for (float X = -Step * 2.f + Offset; X < Size.X + Step * 2.f; X += Step, ++k)
+		{
+			const float Wobble = FMath::Sin(k * 1.7f + L * 2.3f);
+			const FVector2f C(X, H * Ly.Y + Wobble * 10.f * Ly.Scale);
+			const FVector2f Half(Step * (0.85f + 0.25f * FMath::Abs(Wobble)), 46.f * Ly.Scale * (H / 1080.f));
+			Ellipse(C, Half, Hex(Ly.Color, Ly.Alpha), LayerId + 2 + L);
+		}
+	}
+	// 운해 아래쪽 채움
+	FSlateDrawElement::MakeBox(Out, LayerId + 5, Geo.ToPaintGeometry(FVector2f(Size.X, H * 0.07f), FSlateLayoutTransform(FVector2f(0.f, H * 0.93f))),
+		FCoreStyle::Get().GetBrush("WhiteBrush"), ESlateDrawEffect::None, Hex(TEXT("EEF3F9"), 0.95f));
+
+	// 4) 멀리 지나가는 비행운 — 해 쪽으로 비스듬히
+	{
+		const float Cycle = 14.f;
+		const float T = FMath::Fmod(Time, Cycle) / Cycle;
+		const FVector2f A(Size.X * (0.40f + 0.55f * T), H * (0.30f - 0.10f * T));
+		const FVector2f Dir = FVector2f(-1.f, 0.18f).GetSafeNormal();
+		for (int32 i = 0; i < 10; ++i)
+		{
+			const float Len = H * 0.05f;
+			const FVector2f P0 = A + Dir * (Len * i);
+			const FVector2f P1 = A + Dir * (Len * (i + 1));
+			TArray<FVector2f> Pts = { P0, P1 };
+			FSlateDrawElement::MakeLines(Out, LayerId + 6, Geo.ToPaintGeometry(), MoveTemp(Pts), ESlateDrawEffect::None,
+				Hex(TEXT("FFFFFF"), 0.55f * (1.f - i / 10.f)), true, 2.5f);
+		}
+		Disc(A, 3.f, Hex(TEXT("FFFFFF"), 0.9f), LayerId + 6);
+	}
+
+	// 5) 왼쪽 그늘 — 메뉴 글씨가 밝은 하늘 위에서도 읽히도록 (Orient_Vertical = 세로 띠, 정지점은 X)
+	{
+		TArray<FSlateGradientStop> Stops;
+		Stops.Add(FSlateGradientStop(FVector2f(0.f, 0.f),           Hex(TEXT("030914"), 0.70f)));
+		Stops.Add(FSlateGradientStop(FVector2f(Size.X * 0.42f, 0.f), Hex(TEXT("030914"), 0.0f)));
+		FSlateDrawElement::MakeGradient(Out, LayerId + 7, Geo.ToPaintGeometry(), MoveTemp(Stops), Orient_Vertical);
+	}
+	return LayerId + 8;
+}
+
+// ─────────────────────────────────────────────────────────────
+// 트리 구성
+// ─────────────────────────────────────────────────────────────
+
+TSharedRef<SWidget> UFPGMenuWidget::RebuildWidget()
+{
+	if (WidgetTree && !WidgetTree->RootWidget)
+	{
+		BuildTree();
+	}
+	return Super::RebuildWidget();
+}
+
+void UFPGMenuWidget::NativeConstruct()
+{
+	Super::NativeConstruct();
+	SetIsFocusable(true);
+	Refresh();
+}
+
+UFPGProfileSubsystem* UFPGMenuWidget::Profiles() const
+{
+	return UFPGProfileSubsystem::Get(this);
+}
+
+const UFPGDataRegistry* UFPGMenuWidget::Registry() const
+{
+	const UGameInstance* GI = GetGameInstance();
+	return GI ? GI->GetSubsystem<UFPGDataRegistry>() : nullptr;
+}
+
+bool UFPGMenuWidget::IsModePlayable(FName ModeId)
+{
+	// 레이스 규칙(체크포인트·결승선)과 멀티(M3)는 아직 없습니다. 거리 도전은 자유 비행으로 시작합니다.
+	return ModeId == TEXT("SingleEndurance") || ModeId == TEXT("BattleFFA");
+}
+
+bool UFPGMenuWidget::IsBattleMode(FName ModeId)
+{
+	return ModeId.ToString().StartsWith(TEXT("Battle"));
+}
+
+void UFPGMenuWidget::BuildTree()
+{
+	UWidgetTree* T = WidgetTree;
+
+	// ── 데이터 수집 ──
+	if (const UFPGDataRegistry* Reg = Registry())
+	{
+		ModeIds = Reg->GetModeIds();
+		ModuleIds = Reg->GetModuleIds();
+		for (const FName Id : Reg->GetAircraftIds())
+		{
+			// 프리미엄 기체는 경기 중 비행기 마켓 전용 (docs/07 §7.8) — 격납고에 두지 않습니다.
+			const FFPGAircraftRow* Row = Reg->FindAircraft(Id);
+			if (Row && Row->Tier != TEXT("Premium")) { HangarAircraft.Add(Id); }
+		}
+	}
+	{
+		TMap<FName, FPGMapLayout::FMapData> Maps;
+		TArray<FString> Errors;
+		FPGMapLayout::LoadAll(FPGMapLayout::GetDefaultCsvPath(), Maps, Errors);
+		TArray<const FPGMapLayout::FMapData*> Sorted;
+		for (const TPair<FName, FPGMapLayout::FMapData>& P : Maps) { Sorted.Add(&P.Value); }
+		Sorted.Sort([](const FPGMapLayout::FMapData& A, const FPGMapLayout::FMapData& B) { return A.Seed < B.Seed; });
+		for (const FPGMapLayout::FMapData* M : Sorted)
+		{
+			FString Label = M->MapId.ToString();
+			for (const FFPGMapLayoutRow& R : M->Rows)
+			{
+				if (R.Kind == FPGMapLayout::KindMeta && !R.Label.IsEmpty()) { Label = R.Label; break; }
+			}
+			MapIds.Add(M->MapId);
+			MapLabels.Add(Label);
+			MapColors.Add(M->GroundColor);
+		}
+	}
+	UKismetSystemLibrary::GetSupportedFullscreenResolutions(Resolutions);
+	if (Resolutions.Num() == 0)
+	{
+		Resolutions = { {1280, 720}, {1600, 900}, {1920, 1080}, {2560, 1440}, {3840, 2160} };
+	}
+	if (UFPGProfileSubsystem* P = Profiles())
+	{
+		UFPGProfileSave* S = P->GetProfile();
+		if (MapIds.Num() > 0 && !MapIds.Contains(S->LastMapId)) { S->LastMapId = MapIds[0]; }
+		if (ModeIds.Num() > 0 && !ModeIds.Contains(S->LastModeId)) { S->LastModeId = ModeIds[0]; }
+		InspectAircraft = S->AircraftId;
+	}
+
+	// ── 트리 ──
+	UCanvasPanel* Root = T->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("HomeRoot"));
+	T->RootWidget = Root;
+
+	{
+		UFPGMenuBackdrop* Backdrop = CreateWidget<UFPGMenuBackdrop>(this, UFPGMenuBackdrop::StaticClass());
+		UCanvasPanelSlot* S = Root->AddChildToCanvas(Backdrop);
+		S->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
+		S->SetOffsets(FMargin(0.f));
+	}
+	{
+		UCanvasPanelSlot* S = Root->AddChildToCanvas(Sized(T, BuildNav(), NavWidth, 0.f));
+		S->SetAnchors(FAnchors(0.f, 0.f));
+		S->SetPosition(FVector2D(Edge, Edge));
+		S->SetAutoSize(true);
+	}
+	{
+		UCanvasPanelSlot* S = Root->AddChildToCanvas(Sized(T, BuildPilotCard(), NavWidth, 0.f));
+		S->SetAnchors(FAnchors(0.f, 1.f));
+		S->SetAlignment(FVector2D(0.f, 1.f));
+		S->SetPosition(FVector2D(Edge, -Edge));
+		S->SetAutoSize(true);
+	}
+	{
+		PageSwitcher = T->ConstructWidget<UWidgetSwitcher>();
+		PageSwitcher->AddChild(BuildPlayPage());
+		PageSwitcher->AddChild(BuildPilotPage());
+		PageSwitcher->AddChild(BuildEnvPage());
+		UCanvasPanelSlot* S = Root->AddChildToCanvas(MakeGlass(T, PageSwitcher, FMargin(40.f, 32.f, 40.f, 36.f), Select()));
+		S->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
+		S->SetOffsets(FMargin(ContentLeft, Edge, Edge, Edge));
+	}
+}
+
+UFPGMenuButton* UFPGMenuWidget::MakeButton(UWidget* Content, TFunction<void()> OnClick,
+	TFunction<bool()> IsSelected, TFunction<bool()> IsEnabled, EButtonKind Kind, const FMargin& ContentPadding)
+{
+	UFPGMenuButton* B = WidgetTree->ConstructWidget<UFPGMenuButton>();
+	B->SetStyle(MakeButtonStyle(false, Kind == EButtonKind::Primary ? 1 : 0));
+	if (UButtonSlot* S = Cast<UButtonSlot>(B->AddChild(Content)))
+	{
+		S->SetPadding(ContentPadding);
+		S->SetHorizontalAlignment(HAlign_Fill);
+		S->SetVerticalAlignment(VAlign_Fill);
+	}
+	TWeakObjectPtr<UFPGMenuWidget> WeakThis(this);
+	B->Bind([WeakThis, OnClick]()
+	{
+		if (OnClick) { OnClick(); }
+		if (WeakThis.IsValid()) { WeakThis->Refresh(); }
+	});
+
+	FSelectable Sel;
+	Sel.Button = B;
+	Sel.IsSelected = MoveTemp(IsSelected);
+	Sel.IsEnabled = MoveTemp(IsEnabled);
+	Sel.Kind = Kind;
+	Selectables.Add(MoveTemp(Sel));
+	return B;
+}
+
+UTextBlock* UFPGMenuWidget::MakeDynText(TFunction<FText()> Getter, const FSlateFontInfo& InFont, const FLinearColor& Color)
+{
+	UTextBlock* W = MakeText(WidgetTree, FText::GetEmpty(), InFont, Color);
+	DynTexts.Add({ W, MoveTemp(Getter) });
+	return W;
+}
+
+UProgressBar* UFPGMenuWidget::MakeDynBar(TFunction<float()> Getter, const FLinearColor& Fill, float Height)
+{
+	UProgressBar* Bar = WidgetTree->ConstructWidget<UProgressBar>();
+	FProgressBarStyle Style;
+	Style.SetBackgroundImage(RoundedBrush(PlateDeep(), Height * 0.5f, Hex(TEXT("FFFFFF"), 0.22f), 1.f));
+	Style.SetFillImage(RoundedBrush(FLinearColor::White, Height * 0.5f));
+	Style.SetMarqueeImage(FSlateNoResource());
+	Bar->SetWidgetStyle(Style);
+	Bar->SetFillColorAndOpacity(Fill);
+	DynBars.Add({ Bar, MoveTemp(Getter) });
+	return Bar;
+}
+
+UWidget* UFPGMenuWidget::MakeHeader(const FText& Title, const FText& Sub)
+{
+	UVerticalBox* V = WidgetTree->ConstructWidget<UVerticalBox>();
+	V->AddChildToVerticalBox(MakeText(WidgetTree, Title, Font(44.f, "Bold"), Ink()));
+	V->AddChildToVerticalBox(MakeText(WidgetTree, Sub, Font(20.f), InkSub()))->SetPadding(FMargin(0.f, 2.f, 0.f, 18.f));
+	return V;
+}
+
+UWidget* UFPGMenuWidget::MakeSectionLabel(const FText& Label)
+{
+	UTextBlock* L = MakeText(WidgetTree, Label, Font(20.f, "Bold"), InkSub());
+	return Sized(WidgetTree, L, 0.f, 36.f);
+}
+
+UWidget* UFPGMenuWidget::MakeTabs(const TArray<FText>& Labels, int32* Index)
+{
+	UHorizontalBox* H = WidgetTree->ConstructWidget<UHorizontalBox>();
+	for (int32 i = 0; i < Labels.Num(); ++i)
+	{
+		UTextBlock* L = MakeText(WidgetTree, Labels[i], Font(22.f, "Bold"), Ink());
+		L->SetJustification(ETextJustify::Center);
+		UFPGMenuButton* B = MakeButton(L, [Index, i]() { *Index = i; }, [Index, i]() { return *Index == i; },
+			nullptr, EButtonKind::Normal, FMargin(28.f, 10.f));
+		H->AddChildToHorizontalBox(B)->SetPadding(FMargin(0.f, 0.f, 10.f, 0.f));
+	}
+	UVerticalBox* V = WidgetTree->ConstructWidget<UVerticalBox>();
+	V->AddChildToVerticalBox(H)->SetPadding(FMargin(0.f, 0.f, 0.f, 20.f));
+	return V;
+}
+
+UWidget* UFPGMenuWidget::MakeStepperRow(const FText& Label, TFunction<FText()> Value, TFunction<void(int32)> OnStep,
+	TFunction<float()> Bar, TFunction<FText()> Note)
+{
+	UWidgetTree* T = WidgetTree;
+	TWeakObjectPtr<UFPGMenuWidget> WeakThis(this);
+	auto Step = [OnStep, WeakThis](int32 Dir) { if (OnStep) { OnStep(Dir); } if (WeakThis.IsValid()) { WeakThis->Commit(); } };
+
+	UHorizontalBox* Row = T->ConstructWidget<UHorizontalBox>();
+
+	UVerticalBox* Left = T->ConstructWidget<UVerticalBox>();
+	Left->AddChildToVerticalBox(MakeText(T, Label, Font(24.f, "Medium"), Ink()));
+	if (Note)
+	{
+		UTextBlock* N = MakeDynText(Note, Font(20.f), InkSub());
+		N->SetAutoWrapText(true);
+		Left->AddChildToVerticalBox(N);
+	}
+	UHorizontalBoxSlot* LS = Row->AddChildToHorizontalBox(Left);
+	LS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	LS->SetVerticalAlignment(VAlign_Center);
+
+	auto Arrow = [&](const TCHAR* Glyph, int32 Dir)
+	{
+		UTextBlock* A = MakeText(T, FText::FromString(Glyph), Font(30.f, "Bold"), Ink());
+		A->SetJustification(ETextJustify::Center);
+		return Sized(T, MakeButton(A, [Step, Dir]() { Step(Dir); }, nullptr, nullptr, EButtonKind::Normal, FMargin(0.f, 2.f)), 52.f, 52.f);
+	};
+
+	Row->AddChildToHorizontalBox(Arrow(TEXT("‹"), -1))->SetVerticalAlignment(VAlign_Center);
+
+	UVerticalBox* Mid = T->ConstructWidget<UVerticalBox>();
+	UTextBlock* V = MakeDynText(Value, Font(24.f, "Bold"), Ink());
+	V->SetJustification(ETextJustify::Center);
+	Mid->AddChildToVerticalBox(V)->SetHorizontalAlignment(HAlign_Center);
+	if (Bar)
+	{
+		Mid->AddChildToVerticalBox(Sized(T, MakeDynBar(Bar, Boost(), 6.f), 0.f, 6.f))->SetPadding(FMargin(0.f, 6.f, 0.f, 0.f));
+	}
+	Row->AddChildToHorizontalBox(Sized(T, Mid, 300.f, 0.f))->SetVerticalAlignment(VAlign_Center);
+
+	Row->AddChildToHorizontalBox(Arrow(TEXT("›"), +1))->SetVerticalAlignment(VAlign_Center);
+
+	UBorder* Plate = MakePlate(T, Row, FMargin(20.f, 10.f, 12.f, 10.f), Hex(TEXT("0A1A2E"), 0.40f), 10.f, Hex(TEXT("FFFFFF"), 0.08f));
+	UVerticalBox* Wrap = T->ConstructWidget<UVerticalBox>();
+	Wrap->AddChildToVerticalBox(Plate)->SetPadding(FMargin(0.f, 0.f, 0.f, 8.f));
+	return Wrap;
+}
+
+// ── 왼쪽: 워드마크 + 내비게이션 ───────────────────────────
+
+UWidget* UFPGMenuWidget::BuildNav()
+{
+	UWidgetTree* T = WidgetTree;
+	UVerticalBox* V = T->ConstructWidget<UVerticalBox>();
+
+	// 게임 제목은 미정입니다(FPG.md). 제목이 정해지면 문자열 테이블에서 이 문구만 바꿉니다 — 코드·ID 에 넣지 마십시오.
+	V->AddChildToVerticalBox(MakeText(T, LOCTEXT("Wordmark", "FPG"), Numeric(96.f), Ink()));
+	V->AddChildToVerticalBox(MakeText(T, LOCTEXT("Tagline", "구름 위 아케이드 비행"), Font(22.f, "Medium"), Record()))
+		->SetPadding(FMargin(4.f, -6.f, 0.f, 40.f));
+
+	struct FNav { FText Label; FText Hint; EPage Page; };
+	const FNav Items[] = {
+		{ LOCTEXT("Nav_Play", "출격"),       LOCTEXT("NavHint_Play", "모드 · 맵 선택"),         EPage::Play },
+		{ LOCTEXT("Nav_Pilot", "개인 설정"), LOCTEXT("NavHint_Pilot", "프로필 · 기체 · 로드아웃"), EPage::Pilot },
+		{ LOCTEXT("Nav_Env", "환경 설정"),   LOCTEXT("NavHint_Env", "그래픽 · 사운드 · 조작"),   EPage::Env },
+	};
+	int32 Num = 1;
+	for (const FNav& N : Items)
+	{
+		UHorizontalBox* H = T->ConstructWidget<UHorizontalBox>();
+		H->AddChildToHorizontalBox(MakeText(T, FText::FromString(FString::Printf(TEXT("%02d"), Num++)), Numeric(22.f), Select()))
+			->SetPadding(FMargin(0.f, 4.f, 16.f, 0.f));
+		UVerticalBox* L = T->ConstructWidget<UVerticalBox>();
+		L->AddChildToVerticalBox(MakeText(T, N.Label, Font(30.f, "Bold"), Ink()));
+		L->AddChildToVerticalBox(MakeText(T, N.Hint, Font(20.f), InkSub()));
+		H->AddChildToHorizontalBox(L);
+		const EPage P = N.Page;
+		V->AddChildToVerticalBox(MakeButton(H, [this, P]() { Page = P; }, [this, P]() { return Page == P; },
+			nullptr, EButtonKind::Normal, FMargin(20.f, 14.f)))->SetPadding(FMargin(0.f, 0.f, 0.f, 12.f));
+	}
+
+	UTextBlock* Quit = MakeText(T, LOCTEXT("Nav_Quit", "게임 종료"), Font(24.f, "Medium"), InkSub());
+	V->AddChildToVerticalBox(MakeButton(Quit, [this]()
+	{
+		UKismetSystemLibrary::QuitGame(this, GetOwningPlayer(), EQuitPreference::Quit, false);
+	}, nullptr, nullptr, EButtonKind::Normal, FMargin(20.f, 10.f)))->SetPadding(FMargin(0.f, 12.f, 0.f, 0.f));
+	return V;
+}
+
+UWidget* UFPGMenuWidget::BuildPilotCard()
+{
+	UWidgetTree* T = WidgetTree;
+	UVerticalBox* V = T->ConstructWidget<UVerticalBox>();
+	V->AddChildToVerticalBox(MakeText(T, LOCTEXT("PilotCardTitle", "조종사"), Font(20.f, "Medium"), InkSub()));
+	V->AddChildToVerticalBox(MakeDynText([this]()
+	{
+		const UFPGProfileSubsystem* P = Profiles();
+		const FString Name = P ? P->GetProfile()->PilotName : FString();
+		return Name.IsEmpty() ? LOCTEXT("NoCallsign", "콜사인 미설정") : FText::FromString(Name);
+	}, Font(32.f, "Bold"), Ink()));
+	V->AddChildToVerticalBox(MakeDynText([this]()
+	{
+		const UFPGProfileSubsystem* P = Profiles();
+		const FName Id = P ? P->GetProfile()->AircraftId : NAME_None;
+		const FFPGAircraftRow* Row = Registry() ? Registry()->FindAircraft(Id) : nullptr;
+		return FText::Format(LOCTEXT("PilotCardAircraft", "{0} · {1}"), AircraftName(Id), AircraftRole(Row));
+	}, Font(22.f, "Medium"), Select()));
+	return MakeGlass(T, V, FMargin(22.f, 16.f, 22.f, 18.f), Climb(), 14.f);
+}
+
+// ── 출격 ─────────────────────────────────────────────────
+
+UWidget* UFPGMenuWidget::BuildPlayPage()
+{
+	UWidgetTree* T = WidgetTree;
+	UVerticalBox* V = T->ConstructWidget<UVerticalBox>();
+	V->AddChildToVerticalBox(MakeHeader(LOCTEXT("PlayTitle", "출격"), LOCTEXT("PlaySub", "모드와 맵을 고르고 출격하십시오.")));
+
+	// 모드 카드 (DT_Mode)
+	V->AddChildToVerticalBox(MakeSectionLabel(LOCTEXT("SecMode", "게임 모드")));
+	UUniformGridPanel* Grid = T->ConstructWidget<UUniformGridPanel>();
+	Grid->SetSlotPadding(FMargin(0.f, 0.f, 14.f, 14.f));
+	Grid->SetMinDesiredSlotHeight(176.f);
+	const UFPGDataRegistry* Reg = Registry();
+	for (int32 i = 0; i < ModeIds.Num(); ++i)
+	{
+		const FName Id = ModeIds[i];
+		const FFPGModeRow* Row = Reg ? Reg->FindMode(Id) : nullptr;
+		const bool bPlayable = IsModePlayable(Id);
+		const bool bMulti = Row && Row->TeamCountMax > 0;
+
+		UVerticalBox* C = T->ConstructWidget<UVerticalBox>();
+		UHorizontalBox* Top = T->ConstructWidget<UHorizontalBox>();
+		Top->AddChildToHorizontalBox(MakeText(T, ModeCategory(Id, Row), Font(20.f, "Medium"), InkSub()))
+			->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		const FText Badge = bPlayable ? LOCTEXT("BadgeReady", "플레이 가능")
+			: (bMulti ? LOCTEXT("BadgeM3", "멀티 · M3") : LOCTEXT("BadgeSoon", "준비 중"));
+		Top->AddChildToHorizontalBox(MakeText(T, Badge, Font(20.f, "Bold"), bPlayable ? Poi() : HpDamaged()));
+		C->AddChildToVerticalBox(Top);
+		C->AddChildToVerticalBox(MakeText(T, ModeName(Id), Font(32.f, "Bold"), Ink()))->SetPadding(FMargin(0.f, 2.f, 0.f, 4.f));
+		UTextBlock* D = MakeText(T, ModeDesc(Id), Font(20.f), InkSub());
+		D->SetAutoWrapText(true);
+		C->AddChildToVerticalBox(D)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		C->AddChildToVerticalBox(MakeText(T, ModeRules(Row), Font(20.f, "Medium"), Ink()))->SetPadding(FMargin(0.f, 6.f, 0.f, 0.f));
+
+		UFPGMenuButton* B = MakeButton(C, [this, Id]()
+		{
+			if (UFPGProfileSubsystem* P = Profiles()) { P->GetProfile()->LastModeId = Id; Commit(); }
+		}, [this, Id]() { const UFPGProfileSubsystem* P = Profiles(); return P && P->GetProfile()->LastModeId == Id; },
+			nullptr, EButtonKind::Normal, FMargin(20.f, 14.f));
+		UUniformGridSlot* S = Grid->AddChildToUniformGrid(B, i / 3, i % 3);
+		S->SetHorizontalAlignment(HAlign_Fill);
+		S->SetVerticalAlignment(VAlign_Fill);
+	}
+	V->AddChildToVerticalBox(Grid);
+
+	// 맵 (DT_MapLayout)
+	V->AddChildToVerticalBox(MakeSectionLabel(LOCTEXT("SecMap", "맵")))->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
+	UHorizontalBox* MapRow = T->ConstructWidget<UHorizontalBox>();
+	for (int32 i = 0; i < MapIds.Num(); ++i)
+	{
+		const FName Id = MapIds[i];
+		UVerticalBox* C = T->ConstructWidget<UVerticalBox>();
+		UImage* Swatch = T->ConstructWidget<UImage>();
+		Swatch->SetBrush(RoundedBrush(MapColors[i], 3.f));
+		C->AddChildToVerticalBox(Sized(T, Swatch, 0.f, 6.f))->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f));
+		C->AddChildToVerticalBox(MakeText(T, MapName(Id, MapLabels[i]), Font(26.f, "Bold"), Ink()));
+		C->AddChildToVerticalBox(MakeText(T, FText::FromString(MapLabels[i]), Font(20.f), InkSub()));
+		UFPGMenuButton* B = MakeButton(C, [this, Id]()
+		{
+			if (UFPGProfileSubsystem* P = Profiles()) { P->GetProfile()->LastMapId = Id; Commit(); }
+		}, [this, Id]() { const UFPGProfileSubsystem* P = Profiles(); return P && P->GetProfile()->LastMapId == Id; },
+			nullptr, EButtonKind::Normal, FMargin(18.f, 14.f));
+		UHorizontalBoxSlot* S = MapRow->AddChildToHorizontalBox(B);
+		S->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		S->SetPadding(FMargin(0.f, 0.f, i + 1 < MapIds.Num() ? 14.f : 0.f, 0.f));
+	}
+	V->AddChildToVerticalBox(MapRow);
+
+	// 아래: 봇 수 · 출격 버튼
+	V->AddChildToVerticalBox(T->ConstructWidget<USpacer>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	UHorizontalBox* Bottom = T->ConstructWidget<UHorizontalBox>();
+	{
+		// 봇 수 — 멀티 인원 2~10 (docs/01) 에 맞춰 상대 1~9 기.
+		UWidget* Bots = MakeStepperRow(LOCTEXT("Bots", "상대 봇"),
+			[this]()
+			{
+				const UFPGProfileSubsystem* P = Profiles();
+				if (!P || !IsBattleMode(P->GetProfile()->LastModeId)) { return LOCTEXT("BotsNA", "—"); }
+				return FText::Format(LOCTEXT("BotsFmt", "{0} 기"), FText::AsNumber(P->GetProfile()->BotCount));
+			},
+			[this](int32 Dir)
+			{
+				UFPGProfileSubsystem* P = Profiles();
+				if (P && IsBattleMode(P->GetProfile()->LastModeId))
+				{
+					P->GetProfile()->BotCount = FMath::Clamp(P->GetProfile()->BotCount + Dir, 1, 9);
+				}
+			}, nullptr,
+			[this]()
+			{
+				const UFPGProfileSubsystem* P = Profiles();
+				return P && IsBattleMode(P->GetProfile()->LastModeId)
+					? LOCTEXT("BotsNote", "전투 모드에서 함께 날 상대 수")
+					: LOCTEXT("BotsNoteNA", "전투 모드에서만 정합니다");
+			});
+		Bottom->AddChildToHorizontalBox(Sized(T, Bots, 640.f, 0.f))->SetVerticalAlignment(VAlign_Bottom);
+		Bottom->AddChildToHorizontalBox(T->ConstructWidget<USpacer>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+
+		UVerticalBox* LaunchCol = T->ConstructWidget<UVerticalBox>();
+		UTextBlock* Reason = MakeDynText([this]()
+		{
+			const UFPGProfileSubsystem* P = Profiles();
+			if (!P) { return FText::GetEmpty(); }
+			const UFPGProfileSave* S = P->GetProfile();
+			if (!IsModePlayable(S->LastModeId)) { return LOCTEXT("LaunchBlocked", "이 모드는 아직 시작할 수 없습니다"); }
+			const int32 MapIdx = MapIds.IndexOfByKey(S->LastMapId);
+			const FText Map = MapIdx != INDEX_NONE ? MapName(S->LastMapId, MapLabels[MapIdx]) : FText::FromName(S->LastMapId);
+			if (S->LastModeId == TEXT("SingleEndurance"))
+			{
+				return FText::Format(LOCTEXT("LaunchFree", "{0} · {1} — 자유 비행 (기록 규칙은 개발 중)"), Map, AircraftName(S->AircraftId));
+			}
+			return FText::Format(LOCTEXT("LaunchInfo", "{0} · {1} · {2}"), ModeName(S->LastModeId), Map, AircraftName(S->AircraftId));
+		}, Font(20.f), InkSub());
+		Reason->SetJustification(ETextJustify::Right);
+		LaunchCol->AddChildToVerticalBox(Reason)->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f));
+
+		UHorizontalBox* LH = T->ConstructWidget<UHorizontalBox>();
+		UTextBlock* LT = MakeText(T, LOCTEXT("Launch", "출격"), Font(36.f, "Bold"), TextOnPrimary());
+		LT->SetShadowColorAndOpacity(FLinearColor::Transparent);
+		LH->AddChildToHorizontalBox(LT)->SetVerticalAlignment(VAlign_Center);
+		UTextBlock* LK = MakeText(T, FText::FromString(TEXT("  ›")), Font(36.f, "Bold"), TextOnPrimary());
+		LK->SetShadowColorAndOpacity(FLinearColor::Transparent);
+		LH->AddChildToHorizontalBox(LK)->SetVerticalAlignment(VAlign_Center);
+		UFPGMenuButton* Launch = MakeButton(LH, [this]()
+		{
+			Commit();
+			AFPGFrontEndGameMode::LaunchMatch(this);
+		}, nullptr, [this]() { const UFPGProfileSubsystem* P = Profiles(); return P && IsModePlayable(P->GetProfile()->LastModeId); },
+			EButtonKind::Primary, FMargin(56.f, 14.f));
+		LaunchCol->AddChildToVerticalBox(Launch)->SetHorizontalAlignment(HAlign_Right);
+		Bottom->AddChildToHorizontalBox(LaunchCol)->SetVerticalAlignment(VAlign_Bottom);
+	}
+	V->AddChildToVerticalBox(Bottom);
+	return V;
+}
+
+// ── 개인 설정 ─────────────────────────────────────────────
+
+UWidget* UFPGMenuWidget::BuildPilotPage()
+{
+	UWidgetTree* T = WidgetTree;
+	UVerticalBox* V = T->ConstructWidget<UVerticalBox>();
+	V->AddChildToVerticalBox(MakeHeader(LOCTEXT("PilotTitle", "개인 설정"), LOCTEXT("PilotSub", "콜사인 · 기체 · 로드아웃은 이 PC 에 저장됩니다.")));
+	V->AddChildToVerticalBox(MakeTabs({ LOCTEXT("Tab_Profile", "프로필"), LOCTEXT("Tab_Aircraft", "기체"), LOCTEXT("Tab_Loadout", "로드아웃") }, &PilotTab));
+	PilotSwitcher = T->ConstructWidget<UWidgetSwitcher>();
+	PilotSwitcher->AddChild(BuildProfileTab());
+	PilotSwitcher->AddChild(BuildAircraftTab());
+	PilotSwitcher->AddChild(BuildLoadoutTab());
+	V->AddChildToVerticalBox(PilotSwitcher)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	return V;
+}
+
+UWidget* UFPGMenuWidget::BuildProfileTab()
+{
+	UWidgetTree* T = WidgetTree;
+	UVerticalBox* V = T->ConstructWidget<UVerticalBox>();
+
+	V->AddChildToVerticalBox(MakeSectionLabel(LOCTEXT("Callsign", "콜사인")));
+	CallsignBox = T->ConstructWidget<UEditableTextBox>();
+	{
+		FEditableTextBoxStyle St = FCoreStyle::Get().GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox");
+		St.SetBackgroundImageNormal(RoundedBrush(Hex(TEXT("0A1A2E"), 0.70f), 10.f, Hex(TEXT("FFFFFF"), 0.22f), 1.f));
+		St.SetBackgroundImageHovered(RoundedBrush(Hex(TEXT("0A1A2E"), 0.80f), 10.f, Hex(TEXT("FFFFFF"), 0.42f), 1.f));
+		St.SetBackgroundImageFocused(RoundedBrush(Hex(TEXT("0A1A2E"), 0.85f), 10.f, Select(), 2.f));
+		St.SetBackgroundImageReadOnly(RoundedBrush(Hex(TEXT("0A1A2E"), 0.40f), 10.f));
+		St.SetFont(Font(28.f, "Bold"));
+		St.SetForegroundColor(FSlateColor(Ink()));
+		St.SetFocusedForegroundColor(FSlateColor(Ink()));
+		St.SetBackgroundColor(FSlateColor(FLinearColor::White));
+		St.SetPadding(FMargin(18.f, 12.f));
+		CallsignBox->SetWidgetStyle(St);
+	}
+	CallsignBox->SetHintText(LOCTEXT("CallsignHint", "콜사인을 입력하고 Enter"));
+	if (const UFPGProfileSubsystem* P = Profiles()) { CallsignBox->SetText(FText::FromString(P->GetProfile()->PilotName)); }
+	CallsignBox->OnTextCommitted.AddUniqueDynamic(this, &UFPGMenuWidget::HandleCallsignCommitted);
+	V->AddChildToVerticalBox(Sized(T, CallsignBox, 560.f, 0.f))->SetHorizontalAlignment(HAlign_Left);
+	V->AddChildToVerticalBox(MakeText(T, LOCTEXT("CallsignNote", "킬 피드와 결과 화면에 표시됩니다. 최대 16자."), Font(20.f), InkSub()))
+		->SetPadding(FMargin(0.f, 8.f, 0.f, 28.f));
+
+	V->AddChildToVerticalBox(MakeSectionLabel(LOCTEXT("Record", "기록")));
+	auto InfoRow = [&](const FText& Label, TFunction<FText()> Value)
+	{
+		UHorizontalBox* H = T->ConstructWidget<UHorizontalBox>();
+		H->AddChildToHorizontalBox(Sized(T, MakeText(T, Label, Font(22.f, "Medium"), InkSub()), 240.f, 0.f));
+		H->AddChildToHorizontalBox(MakeDynText(MoveTemp(Value), Font(22.f, "Bold"), Ink()));
+		V->AddChildToVerticalBox(MakePlate(T, H, FMargin(20.f, 12.f), Hex(TEXT("0A1A2E"), 0.40f), 10.f, Hex(TEXT("FFFFFF"), 0.08f)))
+			->SetPadding(FMargin(0.f, 0.f, 0.f, 8.f));
+	};
+	InfoRow(LOCTEXT("Info_Aircraft", "탑승 기체"), [this]()
+	{
+		const UFPGProfileSubsystem* P = Profiles();
+		return P ? AircraftName(P->GetProfile()->AircraftId) : FText::GetEmpty();
+	});
+	InfoRow(LOCTEXT("Info_Level", "조종사 레벨"), []() { return LOCTEXT("Info_LevelNA", "— (진행도 저장은 M2)"); });
+	InfoRow(LOCTEXT("Info_Best", "거리 도전 최고 기록"), []() { return LOCTEXT("Info_BestNA", "— (기록 저장은 M2)"); });
+	return V;
+}
+
+void UFPGMenuWidget::HandleCallsignCommitted(const FText& Text, ETextCommit::Type Method)
+{
+	UFPGProfileSubsystem* P = Profiles();
+	if (!P) { return; }
+	FString Name = Text.ToString().TrimStartAndEnd().Left(16);
+	P->GetProfile()->PilotName = Name;
+	if (CallsignBox) { CallsignBox->SetText(FText::FromString(Name)); }
+	Commit();
+}
+
+UWidget* UFPGMenuWidget::BuildAircraftTab()
+{
+	UWidgetTree* T = WidgetTree;
+	UHorizontalBox* H = T->ConstructWidget<UHorizontalBox>();
+	const UFPGDataRegistry* Reg = Registry();
+
+	// 왼쪽: 격납고 목록 (2열)
+	UUniformGridPanel* List = T->ConstructWidget<UUniformGridPanel>();
+	List->SetSlotPadding(FMargin(0.f, 0.f, 10.f, 10.f));
+	for (int32 i = 0; i < HangarAircraft.Num(); ++i)
+	{
+		const FName Id = HangarAircraft[i];
+		const FFPGAircraftRow* Row = Reg ? Reg->FindAircraft(Id) : nullptr;
+		UVerticalBox* C = T->ConstructWidget<UVerticalBox>();
+		UHorizontalBox* Top = T->ConstructWidget<UHorizontalBox>();
+		Top->AddChildToHorizontalBox(MakeText(T, AircraftName(Id), Font(26.f, "Bold"), Ink()))->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		Top->AddChildToHorizontalBox(MakeDynText([this, Id]()
+		{
+			const UFPGProfileSubsystem* P = Profiles();
+			return P && P->GetProfile()->AircraftId == Id ? LOCTEXT("Boarded", "탑승") : FText::GetEmpty();
+		}, Font(20.f, "Bold"), Poi()))->SetVerticalAlignment(VAlign_Center);
+		C->AddChildToVerticalBox(Top);
+		const FText Unlock = (!Row || Row->UnlockLevel <= 0) ? LOCTEXT("UnlockBase", "기본")
+			: FText::Format(LOCTEXT("UnlockLv", "레벨 {0}"), FText::AsNumber(Row->UnlockLevel));
+		C->AddChildToVerticalBox(MakeText(T, FText::Format(LOCTEXT("ListSub", "{0} · {1}"), AircraftRole(Row), Unlock), Font(20.f), InkSub()));
+		UFPGMenuButton* B = MakeButton(C, [this, Id]() { InspectAircraft = Id; }, [this, Id]() { return InspectAircraft == Id; },
+			nullptr, EButtonKind::Normal, FMargin(16.f, 10.f));
+		UUniformGridSlot* S = List->AddChildToUniformGrid(B, i / 2, i % 2);
+		S->SetHorizontalAlignment(HAlign_Fill);
+	}
+	UHorizontalBoxSlot* ListSlot = H->AddChildToHorizontalBox(Sized(T, List, 520.f, 0.f));
+	ListSlot->SetPadding(FMargin(0.f, 0.f, 24.f, 0.f));
+	ListSlot->SetVerticalAlignment(VAlign_Top);
+
+	// 오른쪽: 상세
+	UVerticalBox* D = T->ConstructWidget<UVerticalBox>();
+	D->AddChildToVerticalBox(MakeDynText([this]() { return AircraftName(InspectAircraft); }, Font(48.f, "Bold"), Ink()));
+	D->AddChildToVerticalBox(MakeDynText([this]()
+	{
+		const FFPGAircraftRow* Row = Registry() ? Registry()->FindAircraft(InspectAircraft) : nullptr;
+		return Row ? FText::Format(LOCTEXT("DetailSub", "{0} · HP {1} · 아이템 슬롯 {2}"), AircraftRole(Row),
+			FText::AsNumber(FMath::RoundToInt(Row->BaseHP)), FText::AsNumber(2 + Row->ExtraItemSlots)) : FText::GetEmpty();
+	}, Font(22.f, "Medium"), Select()))->SetPadding(FMargin(0.f, 0.f, 0.f, 18.f));
+
+	struct FStat { FText Label; int32 FFPGAircraftRow::* Field; };
+	const FStat Stats[] = {
+		{ LOCTEXT("S_Speed", "속도"),   &FFPGAircraftRow::Speed },
+		{ LOCTEXT("S_Accel", "가속"),   &FFPGAircraftRow::Accel },
+		{ LOCTEXT("S_Turn", "선회"),    &FFPGAircraftRow::Turn },
+		{ LOCTEXT("S_Dur", "내구"),     &FFPGAircraftRow::Durability },
+		{ LOCTEXT("S_Boost", "부스트"), &FFPGAircraftRow::BoostPower },
+	};
+	for (const FStat& S : Stats)
+	{
+		const auto Field = S.Field;
+		UHorizontalBox* R = T->ConstructWidget<UHorizontalBox>();
+		R->AddChildToHorizontalBox(Sized(T, MakeText(T, S.Label, Font(22.f, "Medium"), InkSub()), 110.f, 0.f))->SetVerticalAlignment(VAlign_Center);
+		UHorizontalBoxSlot* BS = R->AddChildToHorizontalBox(Sized(T, MakeDynBar([this, Field]()
+		{
+			const FFPGAircraftRow* Row = Registry() ? Registry()->FindAircraft(InspectAircraft) : nullptr;
+			return Row ? FMath::Clamp((Row->*Field) / StatBarScale, 0.f, 1.f) : 0.f;
+		}, HpHealthy(), 12.f), 0.f, 12.f));
+		BS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		BS->SetVerticalAlignment(VAlign_Center);
+		UTextBlock* Num = MakeDynText([this, Field]()
+		{
+			const FFPGAircraftRow* Row = Registry() ? Registry()->FindAircraft(InspectAircraft) : nullptr;
+			return Row ? FText::AsNumber(Row->*Field) : FText::GetEmpty();
+		}, Numeric(26.f), Ink());
+		Num->SetJustification(ETextJustify::Right);
+		R->AddChildToHorizontalBox(Sized(T, Num, 64.f, 0.f))->SetVerticalAlignment(VAlign_Center);
+		D->AddChildToVerticalBox(R)->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f));
+	}
+	D->AddChildToVerticalBox(MakeDynText([this]()
+	{
+		const FFPGAircraftRow* Row = Registry() ? Registry()->FindAircraft(InspectAircraft) : nullptr;
+		const int32 Sum = Row ? Row->Speed + Row->Accel + Row->Turn + Row->Durability + Row->BoostPower : 0;
+		return FText::Format(LOCTEXT("StatSum", "스탯 합계 {0} — 모든 기체가 같습니다"), FText::AsNumber(Sum));
+	}, Font(20.f), InkSub()))->SetPadding(FMargin(0.f, 4.f, 0.f, 4.f));
+	D->AddChildToVerticalBox(MakeDynText([this]()
+	{
+		const FFPGAircraftRow* Row = Registry() ? Registry()->FindAircraft(InspectAircraft) : nullptr;
+		return Row ? FText::Format(LOCTEXT("PerkLine", "고유 성능: {0}"), PerkText(Row->Perks)) : FText::GetEmpty();
+	}, Font(20.f, "Medium"), Ink()));
+
+	D->AddChildToVerticalBox(T->ConstructWidget<USpacer>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	D->AddChildToVerticalBox(MakeDynText([this]()
+	{
+		const FFPGAircraftRow* Row = Registry() ? Registry()->FindAircraft(InspectAircraft) : nullptr;
+		return Row && Row->UnlockLevel > 0
+			? FText::Format(LOCTEXT("UnlockNote", "정식 버전에서는 레벨 {0} 에 해금됩니다. 진행도 시스템 전까지는 모두 탈 수 있습니다."), FText::AsNumber(Row->UnlockLevel))
+			: LOCTEXT("UnlockNoteBase", "기본 제공 기체입니다.");
+	}, Font(20.f), InkSub()))->SetPadding(FMargin(0.f, 0.f, 0.f, 12.f));
+
+	UTextBlock* BoardT = MakeDynText([this]()
+	{
+		const UFPGProfileSubsystem* P = Profiles();
+		return P && P->GetProfile()->AircraftId == InspectAircraft ? LOCTEXT("Boarding", "탑승 중") : LOCTEXT("Board", "이 기체로 탑승");
+	}, Font(26.f, "Bold"), TextOnPrimary());
+	BoardT->SetShadowColorAndOpacity(FLinearColor::Transparent);
+	BoardT->SetJustification(ETextJustify::Center);
+	D->AddChildToVerticalBox(MakeButton(BoardT, [this]()
+	{
+		if (UFPGProfileSubsystem* P = Profiles()) { P->GetProfile()->AircraftId = InspectAircraft; Commit(); }
+	}, nullptr, [this]() { const UFPGProfileSubsystem* P = Profiles(); return P && P->GetProfile()->AircraftId != InspectAircraft; },
+		EButtonKind::Primary, FMargin(40.f, 12.f)))->SetHorizontalAlignment(HAlign_Left);
+
+	H->AddChildToHorizontalBox(MakePlate(T, D, FMargin(28.f, 22.f), Hex(TEXT("0A1A2E"), 0.40f), 14.f, Hex(TEXT("FFFFFF"), 0.08f)))
+		->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	return H;
+}
+
+UWidget* UFPGMenuWidget::BuildLoadoutTab()
+{
+	UWidgetTree* T = WidgetTree;
+	UVerticalBox* V = T->ConstructWidget<UVerticalBox>();
+	V->AddChildToVerticalBox(MakeDynText([this]()
+	{
+		const UFPGProfileSubsystem* P = Profiles();
+		return FText::Format(LOCTEXT("LoadoutFor", "{0} 부품 구성"), AircraftName(P ? P->GetProfile()->AircraftId : NAME_None));
+	}, Font(30.f, "Bold"), Ink()))->SetPadding(FMargin(0.f, 0.f, 0.f, 12.f));
+
+	for (int32 SlotIdx = 0; SlotIdx < UFPGProfileSubsystem::ModuleSlotCount; ++SlotIdx)
+	{
+		auto Current = [this, SlotIdx]() -> FName
+		{
+			const UFPGProfileSubsystem* P = Profiles();
+			return P ? P->GetLoadout(P->GetProfile()->AircraftId).Modules[SlotIdx] : NAME_None;
+		};
+		V->AddChildToVerticalBox(MakeStepperRow(
+			FText::Format(LOCTEXT("ModSlot", "부품 슬롯 {0}"), FText::AsNumber(SlotIdx + 1)),
+			[Current]() { return ModuleName(Current()); },
+			[this, SlotIdx, Current](int32 Dir)
+			{
+				UFPGProfileSubsystem* P = Profiles();
+				if (!P) { return; }
+				// 순환 목록 = [비어 있음, 부품...]
+				TArray<FName> Options = { NAME_None };
+				Options.Append(ModuleIds);
+				const int32 Cur = FMath::Max(0, Options.IndexOfByKey(Current()));
+				P->SetLoadoutModule(P->GetProfile()->AircraftId, SlotIdx, Options[WrapIndex(Cur + Dir, Options.Num())]);
+			}, nullptr,
+			[this, Current]()
+			{
+				const FFPGModuleRow* Row = Registry() ? Registry()->FindModule(Current()) : nullptr;
+				return Row ? ModuleEffect(Row) : LOCTEXT("ModEmptyNote", "부품 없음");
+			}));
+	}
+
+	V->AddChildToVerticalBox(MakeSectionLabel(LOCTEXT("ModAll", "부품 목록")))->SetPadding(FMargin(0.f, 16.f, 0.f, 0.f));
+	const UFPGDataRegistry* Reg = Registry();
+	for (const FName Id : ModuleIds)
+	{
+		const FFPGModuleRow* Row = Reg ? Reg->FindModule(Id) : nullptr;
+		UHorizontalBox* H = T->ConstructWidget<UHorizontalBox>();
+		H->AddChildToHorizontalBox(Sized(T, MakeText(T, ModuleName(Id), Font(22.f, "Bold"), Ink()), 260.f, 0.f));
+		H->AddChildToHorizontalBox(MakeText(T, ModuleEffect(Row), Font(20.f), InkSub()))->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		H->AddChildToHorizontalBox(MakeText(T, Row ? FText::Format(LOCTEXT("ModUnlock", "레벨 {0}"), FText::AsNumber(Row->UnlockLevel)) : FText::GetEmpty(),
+			Font(20.f, "Medium"), Record()));
+		V->AddChildToVerticalBox(H)->SetPadding(FMargin(4.f, 4.f, 4.f, 6.f));
+	}
+	V->AddChildToVerticalBox(T->ConstructWidget<USpacer>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	UTextBlock* Note = MakeText(T, LOCTEXT("ModNote",
+		"부품은 기체마다 따로 저장됩니다. 비행 성능 반영과 레벨 해금·Sky Coin 구매는 진행도 시스템(M2)과 함께 연결됩니다."), Font(20.f), InkSub());
+	Note->SetAutoWrapText(true);
+	V->AddChildToVerticalBox(Note);
+	return V;
+}
+
+// ── 환경 설정 ─────────────────────────────────────────────
+
+UWidget* UFPGMenuWidget::BuildEnvPage()
+{
+	UWidgetTree* T = WidgetTree;
+	UVerticalBox* V = T->ConstructWidget<UVerticalBox>();
+	V->AddChildToVerticalBox(MakeHeader(LOCTEXT("EnvTitle", "환경 설정"), LOCTEXT("EnvSub", "바꾸는 즉시 적용되고 저장됩니다.")));
+	V->AddChildToVerticalBox(MakeTabs({ LOCTEXT("Tab_Gfx", "그래픽"), LOCTEXT("Tab_Sound", "사운드"), LOCTEXT("Tab_Controls", "조작") }, &EnvTab));
+	EnvSwitcher = T->ConstructWidget<UWidgetSwitcher>();
+	EnvSwitcher->AddChild(BuildGraphicsTab());
+	EnvSwitcher->AddChild(BuildSoundTab());
+	EnvSwitcher->AddChild(BuildControlsTab());
+	V->AddChildToVerticalBox(EnvSwitcher)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	return V;
+}
+
+UWidget* UFPGMenuWidget::BuildGraphicsTab()
+{
+	UWidgetTree* T = WidgetTree;
+	UVerticalBox* V = T->ConstructWidget<UVerticalBox>();
+
+	V->AddChildToVerticalBox(MakeStepperRow(LOCTEXT("G_Window", "화면 모드"),
+		[]()
+		{
+			const UGameUserSettings* G = GUS();
+			switch (G ? G->GetFullscreenMode() : EWindowMode::Windowed)
+			{
+			case EWindowMode::Fullscreen:         return LOCTEXT("Win_Full", "전체 화면");
+			case EWindowMode::WindowedFullscreen: return LOCTEXT("Win_Borderless", "테두리 없는 창");
+			default:                              return LOCTEXT("Win_Windowed", "창 모드");
+			}
+		},
+		[](int32 Dir)
+		{
+			UGameUserSettings* G = GUS();
+			if (!G) { return; }
+			const int32 Cur = static_cast<int32>(G->GetFullscreenMode());
+			G->SetFullscreenMode(static_cast<EWindowMode::Type>(WrapIndex(Cur + Dir, 3)));
+			G->ApplyResolutionSettings(false);
+			G->SaveSettings();
+		}));
+
+	V->AddChildToVerticalBox(MakeStepperRow(LOCTEXT("G_Res", "해상도"),
+		[]()
+		{
+			const UGameUserSettings* G = GUS();
+			const FIntPoint R = G ? G->GetScreenResolution() : FIntPoint::ZeroValue;
+			return FText::FromString(FString::Printf(TEXT("%d × %d"), R.X, R.Y));
+		},
+		[this](int32 Dir)
+		{
+			UGameUserSettings* G = GUS();
+			if (!G || Resolutions.Num() == 0) { return; }
+			const FIntPoint Cur = G->GetScreenResolution();
+			int32 Idx = Resolutions.IndexOfByKey(Cur);
+			if (Idx == INDEX_NONE)
+			{
+				// 목록에 없는 창 크기 — 가장 가까운 것부터
+				Idx = 0;
+				for (int32 i = 0; i < Resolutions.Num(); ++i) { if (Resolutions[i].X * Resolutions[i].Y <= Cur.X * Cur.Y) { Idx = i; } }
+			}
+			else { Idx = FMath::Clamp(Idx + Dir, 0, Resolutions.Num() - 1); }
+			G->SetScreenResolution(Resolutions[Idx]);
+			G->ApplyResolutionSettings(false);
+			G->SaveSettings();
+		}));
+
+	V->AddChildToVerticalBox(MakeStepperRow(LOCTEXT("G_Quality", "전체 품질"),
+		[]()
+		{
+			const UGameUserSettings* G = GUS();
+			switch (G ? G->GetOverallScalabilityLevel() : -1)
+			{
+			case 0:  return LOCTEXT("Q0", "낮음");
+			case 1:  return LOCTEXT("Q1", "중간");
+			case 2:  return LOCTEXT("Q2", "높음");
+			case 3:  return LOCTEXT("Q3", "최고");
+			case 4:  return LOCTEXT("Q4", "시네마틱");
+			default: return LOCTEXT("QCustom", "사용자 지정");
+			}
+		},
+		[](int32 Dir)
+		{
+			UGameUserSettings* G = GUS();
+			if (!G) { return; }
+			const int32 Cur = G->GetOverallScalabilityLevel();
+			G->SetOverallScalabilityLevel(FMath::Clamp((Cur < 0 ? 2 : Cur) + Dir, 0, 3));
+			G->ApplyNonResolutionSettings();
+			G->SaveSettings();
+		}, nullptr, []() { return LOCTEXT("QualityNote", "60fps 가 우선입니다 — 프레임이 떨어지면 한 단계 낮추십시오 (docs/10)."); }));
+
+	V->AddChildToVerticalBox(MakeStepperRow(LOCTEXT("G_VSync", "수직 동기화"),
+		[]() { const UGameUserSettings* G = GUS(); return OnOff(G && G->IsVSyncEnabled()); },
+		[](int32)
+		{
+			UGameUserSettings* G = GUS();
+			if (!G) { return; }
+			G->SetVSyncEnabled(!G->IsVSyncEnabled());
+			G->ApplyNonResolutionSettings();
+			G->SaveSettings();
+		}));
+
+	static const float Limits[] = { 30.f, 60.f, 90.f, 120.f, 144.f, 0.f };
+	static constexpr int32 NumLimits = static_cast<int32>(UE_ARRAY_COUNT(Limits));
+	V->AddChildToVerticalBox(MakeStepperRow(LOCTEXT("G_Fps", "프레임 제한"),
+		[]()
+		{
+			const UGameUserSettings* G = GUS();
+			const float L = G ? G->GetFrameRateLimit() : 0.f;
+			return L <= 0.f ? LOCTEXT("FpsUnlimited", "제한 없음") : FText::Format(LOCTEXT("FpsFmt", "{0} fps"), FText::AsNumber(FMath::RoundToInt(L)));
+		},
+		[](int32 Dir)
+		{
+			UGameUserSettings* G = GUS();
+			if (!G) { return; }
+			int32 Idx = NumLimits - 1;
+			for (int32 i = 0; i < NumLimits; ++i) { if (FMath::IsNearlyEqual(Limits[i], G->GetFrameRateLimit())) { Idx = i; } }
+			G->SetFrameRateLimit(Limits[WrapIndex(Idx + Dir, NumLimits)]);
+			G->ApplyNonResolutionSettings();
+			G->SaveSettings();
+		}));
+
+	// D-22 영화 톤 — 끄기 옵션
+	auto Effect = [this](const FText& Label, bool FFPGUserSettings::* Field)
+	{
+		return MakeStepperRow(Label,
+			[this, Field]() { const UFPGProfileSubsystem* P = Profiles(); return OnOff(P && P->GetProfile()->Settings.*Field); },
+			[this, Field](int32) { if (UFPGProfileSubsystem* P = Profiles()) { P->GetProfile()->Settings.*Field = !(P->GetProfile()->Settings.*Field); } });
+	};
+	V->AddChildToVerticalBox(Effect(LOCTEXT("G_Blur", "모션 블러"), &FFPGUserSettings::bMotionBlur));
+	V->AddChildToVerticalBox(Effect(LOCTEXT("G_Fringe", "색수차"), &FFPGUserSettings::bChromaticAberration));
+	V->AddChildToVerticalBox(Effect(LOCTEXT("G_Grain", "필름 그레인"), &FFPGUserSettings::bFilmGrain));
+	return V;
+}
+
+UWidget* UFPGMenuWidget::BuildSoundTab()
+{
+	UVerticalBox* V = WidgetTree->ConstructWidget<UVerticalBox>();
+	auto Volume = [this](const FText& Label, float FFPGUserSettings::* Field, bool bWired)
+	{
+		return MakeStepperRow(Label,
+			[this, Field]() { const UFPGProfileSubsystem* P = Profiles(); return Percent(P ? P->GetProfile()->Settings.*Field : 0.f); },
+			[this, Field](int32 Dir)
+			{
+				if (UFPGProfileSubsystem* P = Profiles())
+				{
+					float& Vol = P->GetProfile()->Settings.*Field;
+					Vol = FMath::Clamp(FMath::RoundToFloat((Vol + Dir * 0.1f) * 10.f) / 10.f, 0.f, 1.f);
+				}
+			},
+			[this, Field]() { const UFPGProfileSubsystem* P = Profiles(); return P ? P->GetProfile()->Settings.*Field : 0.f; },
+			bWired ? TFunction<FText()>() : TFunction<FText()>([]() { return LOCTEXT("VolNote", "음악·효과음 분리는 사운드 에셋이 들어오는 M2 에 연결됩니다."); }));
+	};
+	V->AddChildToVerticalBox(Volume(LOCTEXT("V_Master", "마스터 볼륨"), &FFPGUserSettings::MasterVolume, true));
+	V->AddChildToVerticalBox(Volume(LOCTEXT("V_Music", "음악"), &FFPGUserSettings::MusicVolume, false));
+	V->AddChildToVerticalBox(Volume(LOCTEXT("V_Sfx", "효과음"), &FFPGUserSettings::SfxVolume, false));
+
+	V->AddChildToVerticalBox(WidgetTree->ConstructWidget<USpacer>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	UTextBlock* ResetT = MakeText(WidgetTree, LOCTEXT("ResetFx", "사운드 · 화면 효과 · 조작 기본값으로"), Font(22.f, "Medium"), Ink());
+	V->AddChildToVerticalBox(MakeButton(ResetT, [this]()
+	{
+		if (UFPGProfileSubsystem* P = Profiles()) { P->ResetSettingsToDefault(); Commit(); }
+	}))->SetHorizontalAlignment(HAlign_Left);
+	return V;
+}
+
+UWidget* UFPGMenuWidget::BuildControlsTab()
+{
+	UWidgetTree* T = WidgetTree;
+	UVerticalBox* V = T->ConstructWidget<UVerticalBox>();
+	V->AddChildToVerticalBox(MakeStepperRow(LOCTEXT("C_Minimap", "미니맵 방향"),
+		[this]()
+		{
+			const UFPGProfileSubsystem* P = Profiles();
+			return P && P->GetProfile()->Settings.bMinimapNorthUp ? LOCTEXT("NorthUp", "북쪽 고정") : LOCTEXT("HeadingUp", "기수 정렬");
+		},
+		[this](int32) { if (UFPGProfileSubsystem* P = Profiles()) { P->GetProfile()->Settings.bMinimapNorthUp = !P->GetProfile()->Settings.bMinimapNorthUp; } },
+		nullptr, []() { return LOCTEXT("MinimapNote", "docs/05 §5.3 — 경기 중 HUD 미니맵에 적용됩니다."); }));
+
+	V->AddChildToVerticalBox(MakeSectionLabel(LOCTEXT("KeysTitle", "키 배치")))->SetPadding(FMargin(0.f, 12.f, 0.f, 0.f));
+	const FFPGKeyBindings Keys;
+	struct FKeyRow { FText Label; FKey Key; FKey Pad; };
+	const FKeyRow Rows[] = {
+		{ LOCTEXT("K_Thrust", "가속"),             Keys.Thrust,    Keys.PadThrust },
+		{ LOCTEXT("K_Brake", "감속"),              Keys.Brake,     Keys.PadBrake },
+		{ LOCTEXT("K_RollL", "왼쪽 롤"),           Keys.RollLeft,  FKey() },
+		{ LOCTEXT("K_RollR", "오른쪽 롤"),         Keys.RollRight, FKey() },
+		{ LOCTEXT("K_Vector", "벡터 기동 (홀드)"), Keys.Vector,    Keys.PadVector },
+		{ LOCTEXT("K_Boost", "부스트"),            Keys.Boost,     Keys.PadBoost },
+		{ LOCTEXT("K_Fire", "무기 · 아이템"),      Keys.Fire,      Keys.PadFire },
+		{ LOCTEXT("K_Item", "아이템 변경"),        Keys.CycleItem, FKey() },
+	};
+	for (const FKeyRow& R : Rows)
+	{
+		UHorizontalBox* H = T->ConstructWidget<UHorizontalBox>();
+		UHorizontalBoxSlot* LabelSlot = H->AddChildToHorizontalBox(MakeText(T, R.Label, Font(22.f, "Medium"), Ink()));
+		LabelSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		LabelSlot->SetVerticalAlignment(VAlign_Center);
+		H->AddChildToHorizontalBox(Sized(T, MakeKeycap(T, R.Key.GetDisplayName(false)), 0.f, 0.f))->SetPadding(FMargin(0.f, 0.f, 16.f, 0.f));
+		UTextBlock* Pad = MakeText(T, R.Pad.IsValid() ? R.Pad.GetDisplayName(false) : FText::FromString(TEXT("—")), Font(20.f), InkSub());
+		H->AddChildToHorizontalBox(Sized(T, Pad, 280.f, 0.f))->SetVerticalAlignment(VAlign_Center);
+		V->AddChildToVerticalBox(MakePlate(T, H, FMargin(20.f, 6.f), Hex(TEXT("0A1A2E"), 0.40f), 10.f, Hex(TEXT("FFFFFF"), 0.08f)))
+			->SetPadding(FMargin(0.f, 0.f, 0.f, 6.f));
+	}
+	UTextBlock* Note = MakeText(T, LOCTEXT("KeysNote", "키 변경(리바인딩)은 M2 에 추가됩니다 (docs/03 §3.5). 게임패드 표시는 오른쪽 열."), Font(20.f), InkSub());
+	Note->SetAutoWrapText(true);
+	V->AddChildToVerticalBox(Note)->SetPadding(FMargin(0.f, 6.f, 0.f, 0.f));
+	return V;
+}
+
+// ─────────────────────────────────────────────────────────────
+// 상태
+// ─────────────────────────────────────────────────────────────
+
+void UFPGMenuWidget::Commit()
+{
+	if (UFPGProfileSubsystem* P = Profiles())
+	{
+		P->Save();
+		P->ApplyRuntimeSettings();
+	}
+	Refresh();
+}
+
+void UFPGMenuWidget::Refresh()
+{
+	if (PageSwitcher)  { PageSwitcher->SetActiveWidgetIndex(static_cast<int32>(Page)); }
+	if (PilotSwitcher) { PilotSwitcher->SetActiveWidgetIndex(PilotTab); }
+	if (EnvSwitcher)   { EnvSwitcher->SetActiveWidgetIndex(EnvTab); }
+
+	for (FDynText& D : DynTexts) { if (D.Widget && D.Get) { D.Widget->SetText(D.Get()); } }
+	for (FDynBar& B : DynBars)   { if (B.Widget && B.Get) { B.Widget->SetPercent(B.Get()); } }
+	for (FSelectable& S : Selectables)
+	{
+		if (!S.Button) { continue; }
+		const bool bSel = S.IsSelected ? S.IsSelected() : false;
+		const bool bEn = S.IsEnabled ? S.IsEnabled() : true;
+		const int8 State = (bSel ? 1 : 0) | (bEn ? 2 : 0);
+		if (State == S.LastState) { continue; }
+		S.LastState = State;
+		S.Button->SetStyle(MakeButtonStyle(bSel, S.Kind == EButtonKind::Primary ? 1 : 0));
+		S.Button->SetIsEnabled(bEn);
+		S.Button->SetRenderOpacity(bEn ? 1.f : 0.45f);
+	}
+}
+
+void UFPGMenuWidget::GoBack()
+{
+	if (Page != EPage::Play) { Page = EPage::Play; Refresh(); }
+}
+
+FReply UFPGMenuWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+	const FKey Key = InKeyEvent.GetKey();
+	if (Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right)
+	{
+		GoBack();
+		return FReply::Handled();
+	}
+	return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
+}
+
+void UFPGMenuWidget::ShowPageForCapture(int32 Index)
+{
+	if (Index <= 0)      { Page = EPage::Play; }
+	else if (Index <= 3) { Page = EPage::Pilot; PilotTab = Index - 1; }
+	else                 { Page = EPage::Env; EnvTab = FMath::Clamp(Index - 4, 0, 2); }
+	Refresh();
+}
+
+#undef LOCTEXT_NAMESPACE

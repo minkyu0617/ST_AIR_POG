@@ -3,6 +3,8 @@
 #include "Blueprint/UserWidget.h"
 #include "GameFramework/PlayerController.h"
 #include "UI/FPGHudWidget.h"
+#include "Core/Services/FPGProfileSubsystem.h"
+#include "Modes/FPGFrontEndGameMode.h"
 #include "Items/FPGItemPhotoBooth.h"
 #include "Items/FPGItemVisuals.h"
 
@@ -30,7 +32,18 @@ void AFPGHUD::BeginPlay()
 		// 입력을 가로채지 않도록 — 비행 조작은 전부 PlayerController 가 받습니다.
 		HudWidget->SetVisibility(ESlateVisibility::HitTestInvisible);
 		HudWidget->AddToViewport(0);
+
+		// 홈 화면 환경 설정 → 조작 → 미니맵 방향 (docs/05 §5.3)
+		if (const UFPGProfileSubsystem* Profiles = UFPGProfileSubsystem::Get(this))
+		{
+			HudWidget->SetMinimapNorthUp(Profiles->GetProfile()->Settings.bMinimapNorthUp);
+		}
 	}
+}
+
+void AFPGHUD::FPGHome()
+{
+	AFPGFrontEndGameMode::OpenHome(this);
 }
 
 void AFPGHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
