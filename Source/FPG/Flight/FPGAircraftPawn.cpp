@@ -31,6 +31,7 @@
 #include "Core/Visual/FPGMaterials.h"
 #include "Flight/FPGAircraftBody.h"
 #include "UI/FPGHUD.h"
+#include "UI/FPGLoadingScreen.h"
 
 AFPGAircraftPawn::AFPGAircraftPawn()
 {
@@ -177,22 +178,41 @@ void AFPGAircraftPawn::BeginPlay()
 	Movement->ResetToCruise(GetActorLocation(), LevelRotator.Quaternion());
 
 	// 명령줄로 맵 블록아웃 자동 로드 — `-FPGMap=MAP_SEOUL` (docs/05 §5.6)
+	if (bIsBot || !IsLocallyControlled()) { return; }
+
 	FString CmdMap;
-	if (!bIsBot && IsLocallyControlled() && FParse::Value(FCommandLine::Get(), TEXT("FPGMap="), CmdMap))
-	{
-		FPGLoadMap(CmdMap);
+	const bool bCmdMap = FParse::Value(FCommandLine::Get(), TEXT("FPGMap="), CmdMap);
 #if !UE_BUILD_SHIPPING
-		if (FParse::Param(FCommandLine::Get(), TEXT("FPGAutoShot")) && !FParse::Param(FCommandLine::Get(), TEXT("FPGItemTest")))
-		{
-			StartAutoShotSequence();
-		}
+	// 전투 자동 테스트는 맵이 없으면 상하이에서 돕니다.
+	if (!bCmdMap && FParse::Param(FCommandLine::Get(), TEXT("FPGMatchTest"))) { CmdMap = TEXT("MAP_SHANGHAI"); }
 #endif
-	}
-#if !UE_BUILD_SHIPPING
-	// 전투 자동 테스트 — 아이템 실험실 → 봇과 실전 → 보고서 후 종료
-	if (!bIsBot && IsLocallyControlled() && FParse::Param(FCommandLine::Get(), TEXT("FPGMatchTest")))
+
+	// 게임 시작 로딩 화면 (UI/FPGLoadingScreen) — 화면을 덮고 일시정지한 채 맵을 세우고 셰이더를 기다립니다.
+	// 자동 테스트 시퀀스는 로딩이 끝난 뒤에 시작해야 타이머 시각이 기존과 같습니다.
+	TWeakObjectPtr<AFPGAircraftPawn> WeakThis(this);
+	TFunction<void()> Build = [WeakThis, CmdMap]() { if (WeakThis.IsValid() && !CmdMap.IsEmpty()) { WeakThis->FPGLoadMap(CmdMap); } };
+	TFunction<void()> Start = [WeakThis, bCmdMap]() { if (WeakThis.IsValid()) { WeakThis->StartAfterLoading(bCmdMap); } };
+
+	UFPGLoadingScreenSubsystem* Loading = GetGameInstance() ? GetGameInstance()->GetSubsystem<UFPGLoadingScreenSubsystem>() : nullptr;
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!Loading || !Loading->Begin(PC, CmdMap.IsEmpty() ? NAME_None : FName(*CmdMap), CmdMap.IsEmpty() ? TFunction<void()>() : Build, Start))
 	{
-		if (LoadedMapId.IsEmpty()) { FPGLoadMap(TEXT("MAP_SHANGHAI")); }
+		Build();
+		Start();
+	}
+}
+
+void AFPGAircraftPawn::StartAfterLoading(bool bFromCommandLineMap)
+{
+	(void)bFromCommandLineMap;   // Shipping 에서는 아래가 전부 빠집니다
+#if !UE_BUILD_SHIPPING
+	if (bFromCommandLineMap && FParse::Param(FCommandLine::Get(), TEXT("FPGAutoShot")) && !FParse::Param(FCommandLine::Get(), TEXT("FPGItemTest")))
+	{
+		StartAutoShotSequence();
+	}
+	// 전투 자동 테스트 — 아이템 실험실 → 봇과 실전 → 보고서 후 종료
+	if (FParse::Param(FCommandLine::Get(), TEXT("FPGMatchTest")))
+	{
 		int32 Bots = 3;
 		float Time = 150.f;
 		FParse::Value(FCommandLine::Get(), TEXT("FPGBots="), Bots);

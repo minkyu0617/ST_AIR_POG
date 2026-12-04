@@ -25,6 +25,9 @@ public class FPG : ModuleRules
 		// CommonUI(입력 장치별 아이콘 전환)는 플러그인 활성화가 필요해 M2 에 추가합니다.
 		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore", "UMG" });
 
+		// 로딩 화면 — PSO 사전 컴파일 대기 (FShaderPipelineCache, UI/FPGLoadingScreen)
+		PrivateDependencyModuleNames.AddRange(new string[] { "RenderCore" });
+
 		// 코인 효과음 자동 검증 — 실전 테스트가 마스터 출력을 WAV 로 녹음합니다 (docs/06 §6.9).
 		PrivateDependencyModuleNames.AddRange(new string[] { "AudioMixer" });
 

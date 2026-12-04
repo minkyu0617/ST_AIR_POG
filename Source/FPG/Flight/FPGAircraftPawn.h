@@ -192,6 +192,9 @@ private:
 	 */
 	void StartItemTestSequence();
 
+	/** 시작 로딩 화면(UI/FPGLoadingScreen)이 걷힌 뒤 — 자동 촬영·전투·아이템 테스트 시퀀스를 시작합니다. */
+	void StartAfterLoading(bool bFromCommandLineMap);
+
 	FString LoadedMapId;
 
 	bool bIsBot = false;
