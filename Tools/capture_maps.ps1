@@ -32,7 +32,7 @@ foreach ($Map in $Maps) {
     Write-Host "=== $Map ===" -ForegroundColor Cyan
     Get-ChildItem $ShotDir -Filter "FPG_${Map}_*" -ErrorAction SilentlyContinue | Remove-Item
 
-    $Args = @("`"$UProject`"", $Level, '-game', '-windowed', '-ResX=1280', '-ResY=720',
+    $Args = @("`"$UProject`"", $Level, '-game', '-LiveCoding=false', '-windowed', '-ResX=1280', '-ResY=720',
               "-FPGMap=$Map", '-FPGAutoShot', '-nosplash', "-log=FPGAutoShot_$Map.log")
     $Proc = Start-Process -FilePath $Exe -ArgumentList $Args -PassThru
     if (-not $Proc.WaitForExit($TimeoutSec * 1000)) {

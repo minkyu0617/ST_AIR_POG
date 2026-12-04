@@ -32,7 +32,7 @@ $ShotDir = Join-Path $RepoRoot 'Saved\Screenshots\WindowsEditor'
 
 Get-ChildItem $ShotDir -Filter 'FPG_ITEMS_*' -ErrorAction SilentlyContinue | Remove-Item
 
-$Args = @("`"$UProject`"", $Level, '-game', '-windowed', '-ResX=1600', '-ResY=900',
+$Args = @("`"$UProject`"", $Level, '-game', '-LiveCoding=false', '-windowed', '-ResX=1600', '-ResY=900',
           "-FPGMap=$Map", '-FPGItemTest', '-nosplash', '-log=FPGItemTest.log')
 if (-not [double]::IsNaN($ThumbEV))    { $Args += "-FPGThumbEV=$ThumbEV" }
 if (-not [double]::IsNaN($ThumbLight)) { $Args += "-FPGThumbLight=$ThumbLight" }

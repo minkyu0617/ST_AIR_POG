@@ -36,7 +36,7 @@ $Report = Join-Path $RepoRoot "Saved\Logs\FPGMatchReport_$Map.txt"
 Get-ChildItem $ShotDir -Filter 'FPG_MATCH_*' -ErrorAction SilentlyContinue | Remove-Item
 if (Test-Path $Report) { Remove-Item $Report }
 
-$Args = @("`"$UProject`"", $Level, '-game', '-windowed', '-ResX=1600', '-ResY=900',
+$Args = @("`"$UProject`"", $Level, '-game', '-LiveCoding=false', '-windowed', '-ResX=1600', '-ResY=900',
           "-FPGMap=$Map", '-FPGMatchTest', "-FPGBots=$Bots", "-FPGMatchTime=$MatchTime",
           '-nosplash', '-log=FPGMatchTest.log')
 if ($NoLab) { $Args += '-FPGNoLab' }
