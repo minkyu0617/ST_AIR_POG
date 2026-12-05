@@ -47,13 +47,23 @@ struct FFPGUserSettings
 	UPROPERTY() bool bFilmGrain = true;
 };
 
+/** 조종사 한 명의 착용 장비 (D-34). NAME_None = DT_Pilot 의 기본값. 외형 전용 (P8). */
+USTRUCT()
+struct FFPGPilotOutfit
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FName HelmetId;
+	UPROPERTY() FName SuitId;
+};
+
 UCLASS()
 class FPG_API UFPGProfileSave : public USaveGame
 {
 	GENERATED_BODY()
 
 public:
-	static constexpr int32 CurrentVersion = 2;
+	static constexpr int32 CurrentVersion = 3;
 
 	/** 반드시 첫 필드 (docs/17 §17.9). */
 	UPROPERTY() int32 SaveVersion = CurrentVersion;
@@ -65,6 +75,11 @@ public:
 	UPROPERTY() FName AircraftId = TEXT("AIRCRAFT_FALCON");
 	/** 기체별 부품 구성 (docs/17 §17.9 `Loadouts`). */
 	UPROPERTY() TMap<FName, FFPGLoadout> Loadouts;
+
+	// ── v3: 조종사 · 착용 장비 (D-34, docs/17 §17.15) ──
+	UPROPERTY() FName PilotId = TEXT("PILOT_VEGA");
+	/** 조종사별 헬멧·옷. 조종사를 바꿔도 각자 입힌 장비가 남습니다. */
+	UPROPERTY() TMap<FName, FFPGPilotOutfit> PilotOutfits;
 
 	// ── 마지막으로 고른 출격 설정 ──
 	UPROPERTY() FName LastModeId = TEXT("BattleFFA");

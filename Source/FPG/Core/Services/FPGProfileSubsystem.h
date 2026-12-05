@@ -46,6 +46,14 @@ public:
 
 	static constexpr int32 ModuleSlotCount = 2;
 
+	// ── 조종사 · 착용 장비 (D-34) — 외형 전용 (P8) ──
+	/** 저장된 장비에 DT_Pilot 기본값·잠금을 반영한 실제 착용 상태. */
+	FFPGPilotOutfit GetOutfit(FName PilotId) const;
+	/** Slot = Helmet · Suit. 다른 슬롯의 장비·잠긴 장비는 무시합니다. 저장은 호출자가. */
+	void SetPilotGear(FName PilotId, FName GearId);
+	bool IsPilotUnlocked(FName PilotId) const;
+	bool IsPilotGearUnlocked(FName GearId) const;
+
 	// ── 진행도 (docs/07 §7.4~7.5) ──
 	/** 현재 레벨 (DT_LevelCurve). */
 	int32 GetLevel() const;

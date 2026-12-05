@@ -41,7 +41,12 @@ EXPECTED_TABLES = [
     "DT_Economy", "DT_CombatTuning", "DT_Progression", "DT_LevelCurve", "DT_ItemDropRate",
     "DT_Enemy", "DT_DifficultyScaling", "DT_Flight", "DT_Health",
     "DT_MapLayout",  # 레벨 배치 데이터 (docs/05 §5.6) — 상세 규칙은 C++ 테스트 FPG.World.MapLayout
+    "DT_Pilot", "DT_PilotGear",  # 조종사·헬멧/옷 (D-34, docs/17 §17.15) — 외형 전용
 ]
+
+PILOT_GEAR_SLOT = {"Helmet", "Suit"}
+# 조종사·장비 표에 있으면 안 되는 열 — P8 (조종사는 외형만, 능력치 없음)
+PILOT_FORBIDDEN_COLUMNS = set(AIRCRAFT_STATS) | {"BaseHP", "MaxSpeed", "StatModifiers", "CoinPrice", "InGamePrice"}
 
 # DT_Flight가 반드시 담고 있어야 하는 키. SimulateMove()가 전부 참조하므로
 # 하나라도 빠지면 비행이 기본값으로 조용히 돌아갑니다 (P5 위반).
@@ -211,7 +216,7 @@ def rule_v8_unlock_level(tables: dict[str, list[dict]], report: Report) -> None:
     if not levels:
         report.skip("V8", "DT_LevelCurve가 비어 있어 검사 불가")
         return
-    for name in ("DT_Aircraft", "DT_Module"):
+    for name in ("DT_Aircraft", "DT_Module", "DT_Pilot", "DT_PilotGear"):
         for i, row in enumerate(tables.get(name, []), start=2):
             ul = row.get("UnlockLevel", "")
             if ul == "0":
@@ -371,6 +376,43 @@ def extra_health_keys(tables: dict[str, list[dict]], report: Report) -> None:
     report.finish("E5")
 
 
+def extra_pilots(tables: dict[str, list[dict]], report: Report) -> None:
+    """E7. 조종사·장비 (D-34) — 능력치 열 금지(P8), 슬롯 값, 기본 장비·짝 기체 참조, 색 형식."""
+    import re
+    pilots, gear = tables.get("DT_Pilot", []), tables.get("DT_PilotGear", [])
+    for name, rows in (("DT_Pilot", pilots), ("DT_PilotGear", gear)):
+        if rows:
+            bad = PILOT_FORBIDDEN_COLUMNS & set(rows[0].keys())
+            if bad:
+                report.fail("E7", f"{name}: 능력치·가격 열 {sorted(bad)} — 조종사·장비는 외형 전용 (P8)")
+    slot_of = {}
+    hexre = re.compile(r"^([0-9A-Fa-f]{6}|PILOT)?$")
+    for i, row in enumerate(gear, start=2):
+        if row.get("Slot") not in PILOT_GEAR_SLOT:
+            report.fail("E7", f"DT_PilotGear:{i}: {row.get('Id')} Slot='{row.get('Slot')}' 는 Helmet·Suit 가 아님")
+        slot_of[row.get("Id")] = row.get("Slot")
+        for col in ("Color1", "Color2", "Color3"):
+            if not hexre.match(row.get(col, "")):
+                report.fail("E7", f"DT_PilotGear:{i}: {row.get('Id')} {col}='{row.get(col)}' 는 RRGGBB·PILOT 이 아님")
+        if row.get("Slot") == "Helmet" and "{CS}" in row.get("MeshPath", ""):
+            report.fail("E7", f"DT_PilotGear:{i}: 헬멧은 공용 메시 (맞춤은 DT_Pilot.HelmetFit) — {{CS}} 금지")
+    aircraft = {r.get("Id") for r in tables.get("DT_Aircraft", [])}
+    for i, row in enumerate(pilots, start=2):
+        pid = row.get("Id")
+        if slot_of.get(row.get("DefaultHelmet")) != "Helmet":
+            report.fail("E7", f"DT_Pilot:{i}: {pid} DefaultHelmet='{row.get('DefaultHelmet')}' 가 DT_PilotGear 헬멧이 아님")
+        if slot_of.get(row.get("DefaultSuit")) != "Suit":
+            report.fail("E7", f"DT_Pilot:{i}: {pid} DefaultSuit='{row.get('DefaultSuit')}' 가 DT_PilotGear 옷이 아님")
+        if row.get("PairAircraft") not in aircraft:
+            report.fail("E7", f"DT_Pilot:{i}: {pid} PairAircraft='{row.get('PairAircraft')}' 가 DT_Aircraft 에 없음")
+        if not re.match(r"^[0-9A-Fa-f]{6}$", row.get("SignatureColor", "")):
+            report.fail("E7", f"DT_Pilot:{i}: {pid} SignatureColor 형식 오류")
+        fit = row.get("HelmetFit", "")
+        if fit and len(fit.split(";")) not in (4, 5):
+            report.fail("E7", f"DT_Pilot:{i}: {pid} HelmetFit='{fit}' 는 X;Y;Z;Scale[;Yaw]")
+    report.finish("E7")
+
+
 def extra_numeric_sanity(tables: dict[str, list[dict]], report: Report) -> None:
     """E3. 음수가 들어오면 안 되는 열에 음수가 있는가.
 
@@ -431,7 +473,7 @@ def main() -> int:
         rule_v1_unique_ids, rule_v2_stat_sum, rule_v5_supported_modes,
         rule_v6_drop_rate, rule_v8_unlock_level, rule_v9_speed_order,
         rule_v10_mode_mask, extra_enums, extra_level_curve, extra_flight_keys,
-        extra_health_keys, extra_numeric_sanity,
+        extra_health_keys, extra_numeric_sanity, extra_pilots,
     ):
         rule(tables, report)
 

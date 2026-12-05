@@ -8,6 +8,9 @@
 #include "Modes/FPGFrontEndGameMode.h"
 #include "Net/FPGRoomSubsystem.h"
 #include "UI/FPGLobbyWidget.h"
+#include "UI/FPGPilotPreview.h"
+#include "Pilots/FPGPilotAppearance.h"
+#include "Pilots/FPGPilotStudio.h"
 #include "World/FPGMapLayout.h"
 
 #include "Blueprint/WidgetTree.h"
@@ -23,6 +26,7 @@
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
 #include "Components/ProgressBar.h"
+#include "Components/ScaleBox.h"
 #include "Components/SizeBox.h"
 #include "Components/Spacer.h"
 #include "Components/TextBlock.h"
@@ -362,6 +366,9 @@ void UFPGMenuWidget::BuildTree()
 	{
 		ModeIds = Reg->GetModeIds();
 		ModuleIds = Reg->GetModuleIds();
+		PilotIds = Reg->GetPilotIds();
+		HelmetIds = Reg->GetPilotGearIds(TEXT("Helmet"));
+		SuitIds = Reg->GetPilotGearIds(TEXT("Suit"));
 		for (const FName Id : Reg->GetAircraftIds())
 		{
 			// 프리미엄 기체는 경기 중 비행기 마켓 전용 (docs/07 §7.8) — 격납고에 두지 않습니다.
@@ -399,6 +406,8 @@ void UFPGMenuWidget::BuildTree()
 		if (MapIds.Num() > 0 && !MapIds.Contains(S->LastMapId)) { S->LastMapId = MapIds[0]; }
 		if (ModeIds.Num() > 0 && !ModeIds.Contains(S->LastModeId)) { S->LastModeId = ModeIds[0]; }
 		InspectAircraft = S->AircraftId;
+		if (PilotIds.Num() > 0 && !PilotIds.Contains(S->PilotId)) { S->PilotId = PilotIds[0]; }
+		InspectPilot = S->PilotId;
 	}
 
 	// ── 트리 ──
@@ -643,7 +652,7 @@ UWidget* UFPGMenuWidget::BuildNav()
 	const FNav Items[] = {
 		{ LOCTEXT("Nav_Play", "출격"),       LOCTEXT("NavHint_Play", "모드 · 맵 선택"),         EPage::Play },
 		{ LOCTEXT("Nav_Lobby", "멀티플레이"), LOCTEXT("NavHint_Lobby", "방 목록 · 방 로비"),     EPage::Lobby },
-		{ LOCTEXT("Nav_Pilot", "개인 설정"), LOCTEXT("NavHint_Pilot", "프로필 · 기체 · 로드아웃"), EPage::Pilot },
+		{ LOCTEXT("Nav_Pilot", "개인 설정"), LOCTEXT("NavHint_Pilot", "프로필 · 조종사 · 기체 · 로드아웃"), EPage::Pilot },
 		{ LOCTEXT("Nav_Env", "환경 설정"),   LOCTEXT("NavHint_Env", "그래픽 · 사운드 · 조작"),   EPage::Env },
 	};
 	int32 Num = 1;
@@ -680,6 +689,12 @@ UWidget* UFPGMenuWidget::BuildPilotCard()
 		const FString Name = P ? P->GetProfile()->PilotName : FString();
 		return Name.IsEmpty() ? LOCTEXT("NoCallsign", "콜사인 미설정") : FText::FromString(Name);
 	}, Font(32.f, "Bold"), Ink()));
+	V->AddChildToVerticalBox(MakeDynText([this]()
+	{
+		const UFPGProfileSubsystem* P = Profiles();
+		const FFPGPilotRow* Row = (P && Registry()) ? Registry()->FindPilot(P->GetProfile()->PilotId) : nullptr;
+		return Row ? FText::Format(LOCTEXT("PilotCardPilot", "{0} · {1}"), FText::FromString(Row->Callsign), FText::FromString(Row->DisplayName)) : FText::GetEmpty();
+	}, Font(20.f, "Medium"), Ink()));
 	V->AddChildToVerticalBox(MakeDynText([this]()
 	{
 		const UFPGProfileSubsystem* P = Profiles();
@@ -845,10 +860,11 @@ UWidget* UFPGMenuWidget::BuildPilotPage()
 {
 	UWidgetTree* T = WidgetTree;
 	UVerticalBox* V = T->ConstructWidget<UVerticalBox>();
-	V->AddChildToVerticalBox(MakeHeader(LOCTEXT("PilotTitle", "개인 설정"), LOCTEXT("PilotSub", "콜사인 · 기체 · 로드아웃은 이 PC 에 저장됩니다.")));
-	V->AddChildToVerticalBox(MakeTabs({ LOCTEXT("Tab_Profile", "프로필"), LOCTEXT("Tab_Aircraft", "기체"), LOCTEXT("Tab_Loadout", "로드아웃") }, &PilotTab));
+	V->AddChildToVerticalBox(MakeHeader(LOCTEXT("PilotTitle", "개인 설정"), LOCTEXT("PilotSub", "콜사인 · 조종사 · 기체 · 로드아웃은 이 PC 에 저장됩니다.")));
+	V->AddChildToVerticalBox(MakeTabs({ LOCTEXT("Tab_Profile", "프로필"), LOCTEXT("Tab_PilotSel", "조종사"), LOCTEXT("Tab_Aircraft", "기체"), LOCTEXT("Tab_Loadout", "로드아웃") }, &PilotTab));
 	PilotSwitcher = T->ConstructWidget<UWidgetSwitcher>();
 	PilotSwitcher->AddChild(BuildProfileTab());
+	PilotSwitcher->AddChild(BuildPilotSelectTab());
 	PilotSwitcher->AddChild(BuildAircraftTab());
 	PilotSwitcher->AddChild(BuildLoadoutTab());
 	V->AddChildToVerticalBox(PilotSwitcher)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
@@ -929,6 +945,170 @@ void UFPGMenuWidget::HandleCallsignCommitted(const FText& Text, ETextCommit::Typ
 	P->GetProfile()->PilotName = Name;
 	if (CallsignBox) { CallsignBox->SetText(FText::FromString(Name)); }
 	Commit();
+}
+
+// ── 조종사 탭 (D-34) ──────────────────────────────────────
+// 왼쪽: 조종사 8명 · 가운데: 3D 미리보기(드래그 회전 · 휠 전신/얼굴) · 오른쪽: 헬멧 · 비행복
+// 🔴 P8 — 조종사·장비는 외형만 바꿉니다. 이 탭에 스탯을 보여 주지 마십시오.
+
+UWidget* UFPGMenuWidget::BuildPilotSelectTab()
+{
+	UWidgetTree* T = WidgetTree;
+	const UFPGDataRegistry* Reg = Registry();
+	UHorizontalBox* H = T->ConstructWidget<UHorizontalBox>();
+
+	auto Swatch = [T](const FLinearColor& C, float W, float Hgt)
+	{
+		return Sized(T, MakePlate(T, T->ConstructWidget<USpacer>(), FMargin(0.f), C, 4.f, Hex(TEXT("FFFFFF"), 0.25f), 1.f), W, Hgt);
+	};
+	auto PilotColor = [Reg](FName Id)
+	{
+		const FFPGPilotRow* Row = Reg ? Reg->FindPilot(Id) : nullptr;
+		return Row ? FPGPilotAppearance::ParseGearColor(Row->SignatureColor, Ink(), Ink()) : Ink();
+	};
+
+	// ── 왼쪽: 조종사 목록 (2열) + 정보 + 선택 버튼 ──
+	UVerticalBox* L = T->ConstructWidget<UVerticalBox>();
+	UUniformGridPanel* Grid = T->ConstructWidget<UUniformGridPanel>();
+	Grid->SetSlotPadding(FMargin(0.f, 0.f, 8.f, 8.f));
+	for (int32 i = 0; i < PilotIds.Num(); ++i)
+	{
+		const FName Id = PilotIds[i];
+		const FFPGPilotRow* Row = Reg ? Reg->FindPilot(Id) : nullptr;
+		UHorizontalBox* C = T->ConstructWidget<UHorizontalBox>();
+		C->AddChildToHorizontalBox(Swatch(PilotColor(Id), 6.f, 44.f))->SetPadding(FMargin(0.f, 0.f, 10.f, 0.f));
+		UVerticalBox* Txt = T->ConstructWidget<UVerticalBox>();
+		Txt->AddChildToVerticalBox(MakeText(T, FText::FromString(Row ? Row->Callsign : Id.ToString()), Font(24.f, "Bold"), Ink()));
+		Txt->AddChildToVerticalBox(MakeDynText([this, Id, Row]()
+		{
+			const UFPGProfileSubsystem* P = Profiles();
+			if (P && P->GetProfile()->PilotId == Id) { return LOCTEXT("PilotInUse", "출격 조종사"); }
+			if (P && !P->IsPilotUnlocked(Id)) { return FText::Format(LOCTEXT("PilotLocked", "잠김 Lv.{0}"), FText::AsNumber(Row ? Row->UnlockLevel : 0)); }
+			return FText::FromString(Row ? Row->DisplayName : FString());
+		}, Font(18.f), InkSub()));
+		C->AddChildToHorizontalBox(Txt)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		UFPGMenuButton* B = MakeButton(C, [this, Id]() { InspectPilot = Id; }, [this, Id]() { return InspectPilot == Id; },
+			nullptr, EButtonKind::Normal, FMargin(12.f, 8.f));
+		Grid->AddChildToUniformGrid(B, i / 2, i % 2)->SetHorizontalAlignment(HAlign_Fill);
+	}
+	L->AddChildToVerticalBox(Grid);
+
+	L->AddChildToVerticalBox(MakeDynText([this]()
+	{
+		const FFPGPilotRow* Row = Registry() ? Registry()->FindPilot(InspectPilot) : nullptr;
+		return Row ? FText::FromString(Row->DisplayName) : FText::GetEmpty();
+	}, Font(30.f, "Bold"), Ink()))->SetPadding(FMargin(4.f, 14.f, 0.f, 0.f));
+	L->AddChildToVerticalBox(MakeDynText([this]()
+	{
+		const FFPGPilotRow* Row = Registry() ? Registry()->FindPilot(InspectPilot) : nullptr;
+		return Row ? FText::Format(LOCTEXT("PilotPair", "짝 기체 {0} · 외형만 바뀝니다 (능력치 없음)"), AircraftName(Row->PairAircraft)) : FText::GetEmpty();
+	}, Font(18.f), InkSub()))->SetPadding(FMargin(4.f, 2.f, 0.f, 0.f));
+	L->AddChildToVerticalBox(T->ConstructWidget<USpacer>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+
+	UTextBlock* UseT = MakeDynText([this]()
+	{
+		const UFPGProfileSubsystem* P = Profiles();
+		if (P && P->GetProfile()->PilotId == InspectPilot) { return LOCTEXT("PilotUsing", "출격 조종사"); }
+		if (P && !P->IsPilotUnlocked(InspectPilot)) { return LOCTEXT("PilotUseLocked", "잠김"); }
+		return LOCTEXT("PilotUse", "이 조종사로 출격");
+	}, Font(26.f, "Bold"), TextOnPrimary());
+	UseT->SetShadowColorAndOpacity(FLinearColor::Transparent);
+	UseT->SetJustification(ETextJustify::Center);
+	L->AddChildToVerticalBox(MakeButton(UseT, [this]()
+	{
+		if (UFPGProfileSubsystem* P = Profiles()) { P->GetProfile()->PilotId = InspectPilot; Commit(); }
+	}, nullptr, [this]() { const UFPGProfileSubsystem* P = Profiles(); return P && P->GetProfile()->PilotId != InspectPilot && P->IsPilotUnlocked(InspectPilot); },
+		EButtonKind::Primary, FMargin(24.f, 12.f)));
+	UHorizontalBoxSlot* LS = H->AddChildToHorizontalBox(Sized(T, L, 400.f, 0.f));
+	LS->SetPadding(FMargin(0.f, 0.f, 20.f, 0.f));
+
+	// ── 가운데: 3D 미리보기 ──
+	UVerticalBox* M = T->ConstructWidget<UVerticalBox>();
+	PilotPreview = CreateWidget<UFPGPilotPreview>(this, UFPGPilotPreview::StaticClass());
+	UScaleBox* Fit = T->ConstructWidget<UScaleBox>();
+	Fit->SetStretch(EStretch::ScaleToFit);
+	Fit->AddChild(PilotPreview);
+	UVerticalBoxSlot* PS = M->AddChildToVerticalBox(Fit);
+	PS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	PS->SetHorizontalAlignment(HAlign_Center);
+	UHorizontalBox* ViewRow = T->ConstructWidget<UHorizontalBox>();
+	auto ViewBtn = [this, T, ViewRow](const FText& Label, bool bClose)
+	{
+		ViewRow->AddChildToHorizontalBox(MakeButton(MakeText(T, Label, Font(20.f, "Medium"), Ink()),
+			[this, bClose]() { if (AFPGPilotStudio* S = AFPGPilotStudio::Get(GetWorld())) { S->SetCloseUp(bClose); } },
+			[this, bClose]() { const AFPGPilotStudio* S = PilotPreview ? PilotPreview->GetStudio() : nullptr; return S && S->IsCloseUp() == bClose; },
+			nullptr, EButtonKind::Normal, FMargin(16.f, 6.f)))->SetPadding(FMargin(0.f, 0.f, 8.f, 0.f));
+	};
+	ViewBtn(LOCTEXT("ViewBody", "전신"), false);
+	ViewBtn(LOCTEXT("ViewFace", "얼굴"), true);
+	ViewRow->AddChildToHorizontalBox(MakeDynText([this]()
+	{
+		const AFPGPilotStudio* S = PilotPreview ? PilotPreview->GetStudio() : nullptr;
+		return (S && S->IsMissing()) ? LOCTEXT("PilotMissing", "이 PC 에 조종사 모델이 없습니다 (메타휴먼 빌드 필요)")
+			: LOCTEXT("PilotDrag", "드래그해서 돌리기 · 휠로 확대");
+	}, Font(18.f), InkSub()))->SetVerticalAlignment(VAlign_Center);
+	M->AddChildToVerticalBox(ViewRow)->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
+	H->AddChildToHorizontalBox(MakePlate(T, M, FMargin(12.f), Hex(TEXT("0A1A2E"), 0.40f), 14.f, Hex(TEXT("FFFFFF"), 0.08f)))
+		->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+
+	// ── 오른쪽: 헬멧 · 비행복 ──
+	UVerticalBox* R = T->ConstructWidget<UVerticalBox>();
+	auto GearList = [this, T, Reg, R, Swatch](const FText& Title, const TArray<FName>& Ids)
+	{
+		R->AddChildToVerticalBox(MakeSectionLabel(Title));
+		UUniformGridPanel* G = T->ConstructWidget<UUniformGridPanel>();
+		G->SetSlotPadding(FMargin(0.f, 0.f, 6.f, 6.f));
+		for (int32 i = 0; i < Ids.Num(); ++i)
+		{
+			const FName Id = Ids[i];
+			const FFPGPilotGearRow* Row = Reg ? Reg->FindPilotGear(Id) : nullptr;
+			UHorizontalBox* C = T->ConstructWidget<UHorizontalBox>();
+			const bool bHasMesh = Row && !Row->MeshPath.IsEmpty();
+			// 견본색은 조종사와 무관한 대표색 (PILOT 이면 흰색)
+			const FLinearColor Sw = bHasMesh ? FPGPilotAppearance::ParseGearColor(Row->Color1, Ink(), Ink()) : Hex(TEXT("FFFFFF"), 0.f);
+			C->AddChildToHorizontalBox(Swatch(Sw, 18.f, 18.f))->SetVerticalAlignment(VAlign_Center);
+			UTextBlock* N = MakeText(T, FText::FromString(Row ? Row->DisplayName : Id.ToString()), Font(18.f, "Medium"), Ink());
+			C->AddChildToHorizontalBox(N)->SetPadding(FMargin(8.f, 0.f, 0.f, 0.f));
+			UFPGMenuButton* B = MakeButton(C, [this, Id]()
+			{
+				if (UFPGProfileSubsystem* P = Profiles()) { P->SetPilotGear(InspectPilot, Id); Commit(); }
+			}, [this, Id, Row]()
+			{
+				const UFPGProfileSubsystem* P = Profiles();
+				if (!P || !Row) { return false; }
+				const FFPGPilotOutfit O = P->GetOutfit(InspectPilot);
+				return (Row->Slot == TEXT("Helmet") ? O.HelmetId : O.SuitId) == Id;
+			}, [this, Id]() { const UFPGProfileSubsystem* P = Profiles(); return P && P->IsPilotGearUnlocked(Id); },
+				EButtonKind::Normal, FMargin(10.f, 7.f));
+			G->AddChildToUniformGrid(B, i / 2, i % 2)->SetHorizontalAlignment(HAlign_Fill);
+		}
+		R->AddChildToVerticalBox(G)->SetPadding(FMargin(0.f, 6.f, 0.f, 14.f));
+	};
+	GearList(LOCTEXT("GearHelmet", "헬멧"), HelmetIds);
+	GearList(LOCTEXT("GearSuit", "비행복"), SuitIds);
+	UTextBlock* Note = MakeText(T, LOCTEXT("GearNote", "장비는 조종사마다 따로 저장됩니다. 외형만 바뀌고 능력치는 같습니다."), Font(18.f), InkSub());
+	Note->SetAutoWrapText(true);
+	R->AddChildToVerticalBox(Note);
+	H->AddChildToHorizontalBox(Sized(T, R, 440.f, 0.f))->SetPadding(FMargin(20.f, 0.f, 0.f, 0.f));
+	return H;
+}
+
+void UFPGMenuWidget::SyncPilotStudio()
+{
+	const bool bVisible = Page == EPage::Pilot && PilotTab == PilotTabIndex && PilotPreview;
+	AFPGPilotStudio* Studio = bVisible ? AFPGPilotStudio::Get(GetWorld()) : (PilotPreview ? PilotPreview->GetStudio() : nullptr);
+	if (!Studio) { return; }
+	Studio->SetLive(bVisible);
+	if (!bVisible) { return; }
+	if (PilotPreview->GetStudio() != Studio) { PilotPreview->SetStudio(Studio); }
+
+	const UFPGProfileSubsystem* P = Profiles();
+	if (!P) { return; }
+	const FFPGPilotOutfit O = P->GetOutfit(InspectPilot);
+	const FString Key = FString::Printf(TEXT("%s|%s|%s"), *InspectPilot.ToString(), *O.HelmetId.ToString(), *O.SuitId.ToString());
+	if (Key == StudioShown) { return; }
+	StudioShown = Key;
+	Studio->ShowPilot(InspectPilot, O);
 }
 
 UWidget* UFPGMenuWidget::BuildAircraftTab()
@@ -1344,6 +1524,7 @@ void UFPGMenuWidget::Refresh()
 	if (PageSwitcher)  { PageSwitcher->SetActiveWidgetIndex(static_cast<int32>(Page)); }
 	if (PilotSwitcher) { PilotSwitcher->SetActiveWidgetIndex(PilotTab); }
 	if (EnvSwitcher)   { EnvSwitcher->SetActiveWidgetIndex(EnvTab); }
+	SyncPilotStudio();
 
 	for (FDynText& D : DynTexts) { if (D.Widget && D.Get) { D.Widget->SetText(D.Get()); } }
 	for (FDynBar& B : DynBars)   { if (B.Widget && B.Get) { B.Widget->SetPercent(B.Get()); } }
@@ -1382,11 +1563,12 @@ void UFPGMenuWidget::ShowPageForCapture(int32 Index)
 {
 	if (PracticeModal) { PracticeModal->SetVisibility(ESlateVisibility::Collapsed); }
 	if (Index <= 0)      { Page = EPage::Play; }
-	else if (Index <= 3) { Page = EPage::Pilot; PilotTab = Index - 1; }
+	else if (Index <= 3) { Page = EPage::Pilot; PilotTab = (Index == 1) ? 0 : Index; }   // 1 프로필 · 2 기체 · 3 로드아웃
+	else if (Index == 10) { Page = EPage::Pilot; PilotTab = PilotTabIndex; }
 	else if (Index <= 6) { Page = EPage::Env; EnvTab = FMath::Clamp(Index - 4, 0, 2); }
 	else if (Index == 7) { Page = EPage::Lobby; if (UFPGRoomSubsystem* R = UFPGRoomSubsystem::Get(this)) { R->LeaveRoom(); } }
 	else if (Index == 8) { Page = EPage::Lobby; if (Lobby) { Lobby->CreateRoom(); Lobby->DemoChangeMap(); } }
-	else
+	else if (Index == 9)
 	{
 		if (UFPGRoomSubsystem* R = UFPGRoomSubsystem::Get(this)) { R->LeaveRoom(); }
 		Page = EPage::Play;

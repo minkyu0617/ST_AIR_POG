@@ -2,7 +2,8 @@
 //
 // 페이지
 //   출격      — 모드 선택(DT_Mode) · 맵 선택(DT_MapLayout Meta 행) · 봇 수 → 경기 레벨로 이동
-//   개인 설정 — 프로필(콜사인) · 기체(DT_Aircraft, 격납고 기체) · 로드아웃(DT_Module 부품 2칸)
+//   개인 설정 — 프로필(콜사인) · 조종사(DT_Pilot 8명 + 헬멧·옷 DT_PilotGear, 3D 미리보기 D-34)
+//              · 기체(DT_Aircraft, 격납고 기체) · 로드아웃(DT_Module 부품 2칸)
 //   환경 설정 — 그래픽(UGameUserSettings) · 사운드 · 조작
 //
 // 인게임 HUD(UFPGHudWidget)와 같은 방식으로 .uasset 없이 C++ 로 위젯 트리를 만들고,
@@ -26,6 +27,7 @@ class UWidgetSwitcher;
 class UFPGProfileSubsystem;
 class UFPGDataRegistry;
 class UFPGLobbyWidget;
+class UFPGPilotPreview;
 
 /** 람다를 받는 버튼 — 버튼마다 UFUNCTION 을 따로 만들지 않기 위해 씁니다. */
 UCLASS()
@@ -64,7 +66,7 @@ public:
 	enum class EPage : uint8 { Play, Pilot, Env, Lobby };
 
 	/** 자동 촬영용 — 0 출격 · 1~3 개인 설정(프로필·기체·로드아웃) · 4~6 환경 설정(그래픽·사운드·조작)
-	 *  · 7 멀티 방 목록 · 8 방 로비(맵 변경 토스트) · 9 첫 출격 "조작 연습" 선택창. */
+	 *  · 7 멀티 방 목록 · 8 방 로비(맵 변경 토스트) · 9 첫 출격 "조작 연습" 선택창 · 10 개인 설정 조종사 탭. */
 	void ShowPageForCapture(int32 Index);
 
 	/** 멀티 페이지로 (경기 결과의 "로비로"). 방이 있으면 방 로비로 돌아갑니다. */
@@ -84,6 +86,9 @@ private:
 	UWidget* BuildPilotPage();
 	UWidget* BuildEnvPage();
 	UWidget* BuildProfileTab();
+	UWidget* BuildPilotSelectTab();
+	/** 조종사 탭이 보이면 스튜디오를 켜고 지금 고른 조종사·장비를 세웁니다. */
+	void SyncPilotStudio();
 	UWidget* BuildAircraftTab();
 	UWidget* BuildLoadoutTab();
 	UWidget* BuildGraphicsTab();
@@ -130,6 +135,9 @@ private:
 	TArray<FLinearColor> MapColors;
 	TArray<FName> HangarAircraft;
 	TArray<FName> ModuleIds;
+	TArray<FName> PilotIds;
+	TArray<FName> HelmetIds;
+	TArray<FName> SuitIds;
 	TArray<FIntPoint> Resolutions;
 
 	EPage Page = EPage::Play;
@@ -137,6 +145,12 @@ private:
 	int32 EnvTab = 0;
 	/** 기체 탭에서 들여다보는 기체 (탑승 전 미리보기). */
 	FName InspectAircraft;
+	/** 조종사 탭에서 들여다보는 조종사 — 헬멧·옷은 이 조종사에게 입힙니다. */
+	FName InspectPilot;
+	/** 스튜디오에 마지막으로 세운 상태 (같으면 다시 입히지 않음). */
+	FString StudioShown;
+	/** 탭 순서: 프로필 · 조종사 · 기체 · 로드아웃. */
+	static constexpr int32 PilotTabIndex = 1;
 
 	struct FDynText { UTextBlock* Widget = nullptr; TFunction<FText()> Get; };
 	struct FDynBar { UProgressBar* Widget = nullptr; TFunction<float()> Get; };
@@ -158,4 +172,5 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UEditableTextBox> CallsignBox;
 	UPROPERTY(Transient) TObjectPtr<UWidget> PracticeModal;
 	UPROPERTY(Transient) TObjectPtr<UFPGLobbyWidget> Lobby;
+	UPROPERTY(Transient) TObjectPtr<UFPGPilotPreview> PilotPreview;
 };

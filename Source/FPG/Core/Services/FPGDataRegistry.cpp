@@ -119,6 +119,8 @@ bool UFPGDataRegistry::LoadFromDirectory(const FString& Directory, TArray<FStrin
 	ModeTable     = LoadTable(Directory, TEXT("DT_Mode"),     FFPGModeRow::StaticStruct(),     OutProblems);
 	ProgressionTable = LoadTable(Directory, TEXT("DT_Progression"), FFPGValueRow::StaticStruct(), OutProblems);
 	LevelCurveTable  = LoadTable(Directory, TEXT("DT_LevelCurve"),  FFPGLevelCurveRow::StaticStruct(), OutProblems);
+	PilotTable       = LoadTable(Directory, TEXT("DT_Pilot"),       FFPGPilotRow::StaticStruct(),      OutProblems);
+	PilotGearTable   = LoadTable(Directory, TEXT("DT_PilotGear"),   FFPGPilotGearRow::StaticStruct(),  OutProblems);
 
 	// DT_Map·DT_Enemy·DT_LevelCurve 는 아직 읽지 않습니다. 그 값을 쓰는 시스템
 	// (맵 선택·적기·진행도)을 만들 때 여기에 한 줄씩 추가하십시오.
@@ -241,6 +243,33 @@ TArray<FName> UFPGDataRegistry::GetModeIds() const
 TArray<FName> UFPGDataRegistry::GetModuleIds() const
 {
 	return ModuleTable ? ModuleTable->GetRowNames() : TArray<FName>();
+}
+
+const FFPGPilotRow* UFPGDataRegistry::FindPilot(FName Id) const
+{
+	return PilotTable ? PilotTable->FindRow<FFPGPilotRow>(Id, TEXT("FindPilot"), false) : nullptr;
+}
+
+const FFPGPilotGearRow* UFPGDataRegistry::FindPilotGear(FName Id) const
+{
+	return PilotGearTable ? PilotGearTable->FindRow<FFPGPilotGearRow>(Id, TEXT("FindPilotGear"), false) : nullptr;
+}
+
+TArray<FName> UFPGDataRegistry::GetPilotIds() const
+{
+	return PilotTable ? PilotTable->GetRowNames() : TArray<FName>();
+}
+
+TArray<FName> UFPGDataRegistry::GetPilotGearIds(FName Slot) const
+{
+	TArray<FName> Out;
+	if (!PilotGearTable) { return Out; }
+	for (const FName Id : PilotGearTable->GetRowNames())
+	{
+		const FFPGPilotGearRow* Row = FindPilotGear(Id);
+		if (Row && Row->Slot == Slot) { Out.Add(Id); }
+	}
+	return Out;
 }
 
 TArray<FName> UFPGDataRegistry::GetItemIds() const
