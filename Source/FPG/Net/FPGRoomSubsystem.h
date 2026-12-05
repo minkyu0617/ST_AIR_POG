@@ -16,7 +16,8 @@
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "FPGRoomSubsystem.generated.h"
 
-enum class EFPGRoomLock : uint8 { Open, Locked, Starting, InGame };
+/** Selecting = 팀전 출격 준비 화면 (조종사·전투기·아이템, D-36). */
+enum class EFPGRoomLock : uint8 { Open, Locked, Starting, Selecting, InGame };
 
 /** 요청 거부 사유 (docs/08 §8.4). None = 통과. */
 enum class EFPGRoomReject : uint8 { None, NoRoom, Locked, NotHost, StaleVersion, NotReady, Unsupported };
@@ -33,6 +34,15 @@ struct FFPGRoomPlayer
 	int32 PingMs = 0;
 	bool bReady = false;
 	bool bBot = false;
+
+	// ── 팀전 출격 준비 (D-36) — 선택 화면에서 정하고 경기 내내 바꾸지 않습니다 (아이템만 판 사이에) ──
+	FName PilotId;
+	TArray<FName> Items;
+	/** 선택 확정 (확정 후에는 바꿀 수 없음). */
+	bool bPicked = false;
+	/** 봇이 확정하기까지 남은 시간. */
+	float BotPickIn = -1.f;
+
 	/** 봇이 준비를 누르기까지 남은 시간 (원격 참가자 흉내). 음수면 대기 없음. */
 	float BotReadyIn = -1.f;
 };
@@ -49,6 +59,9 @@ struct FFPGRoomState
 	uint32 SettingsVersion = 0;
 	/** Starting 상태의 남은 초. */
 	float StartIn = 0.f;
+	/** Selecting 상태의 남은 초 (DT_Mode.SelectSec). */
+	float SelectIn = 0.f;
+	float SelectTotal = 0.f;
 };
 
 /** docs/09 §9.3 토스트 한 건. Type 이 같으면 화면에서 새로 쌓지 않고 갱신합니다. */
@@ -102,6 +115,17 @@ public:
 	EFPGRoomReject RequestStart(const FString& Sender);
 	EFPGRoomReject RequestCancelStart(const FString& Sender);
 
+	// ── 팀전 출격 준비 (D-36) ──
+	/** 선택 바꾸기 — Selecting 중, 확정 전에만. 잘못된 조합(잠긴 기체·같은 아이템 둘 등)은 거부. 빈 값은 그대로 둠. */
+	EFPGRoomReject RequestSetPick(const FString& Sender, FName PilotId, FName AircraftId, const TArray<FName>& Items);
+	/** 선택 확정. 전원이 확정하면 시간이 남아도 바로 출격합니다. */
+	EFPGRoomReject RequestConfirmPick(const FString& Sender);
+	/** 팀당 인원 (DT_Mode.TeamSize, 없으면 5). */
+	int32 GetTeamSize() const;
+	/** 팀전 시작 조건 — 두 팀 인원이 TeamSize 로 같은가. */
+	bool IsTeamFull() const;
+	int32 CountTeam(int32 Team) const;
+
 	/** 경기에서 방으로 돌아옴 — IN_GAME → OPEN, 전원 준비 해제. */
 	void ReturnToRoom();
 
@@ -121,11 +145,22 @@ public:
 
 	/** 테스트·스텁용: 봇이 준비를 누르는 지연. */
 	float BotReadyDelay = 1.2f;
+	/** 테스트·스텁용: 봇이 출격 준비를 확정하는 지연 (선택 화면이 바로 닫히지 않게 조금 고민하는 척). */
+	float BotPickDelay = 4.f;
+	/** 테스트용: 선택 시간 덮어쓰기 (0 이하면 DT_Mode.SelectSec). */
+	float SelectSecOverride = 0.f;
 
 private:
 	EFPGRoomReject CheckSettingChange(const FString& Sender, uint32 Version) const;
 	void AfterSettingChange(FName ToastType, const FText& Title, const FText& Body, FName Before, FName After);
 	void AddBotInternal();
+	/** 팀 모드면 봇으로 TeamSize×2 까지 채우고 팀을 고르게 나눕니다. */
+	void FillTeams();
+	void BeginSelecting();
+	void FinishSelecting();
+	void PickForBot(FFPGRoomPlayer& Bot, int32 Salt) const;
+	void DefaultPickForLocal(FFPGRoomPlayer& Me) const;
+	const class UFPGDataRegistry* Registry() const;
 	void UpdateLock();
 	void Changed() { OnChanged.Broadcast(); }
 

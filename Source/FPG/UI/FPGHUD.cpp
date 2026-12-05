@@ -3,6 +3,8 @@
 #include "Blueprint/UserWidget.h"
 #include "GameFramework/PlayerController.h"
 #include "UI/FPGHudWidget.h"
+#include "UI/FPGTeamScreens.h"
+#include "Gameplay/FPGTeamMatchDirector.h"
 #include "Core/Services/FPGProfileSubsystem.h"
 #include "Modes/FPGFrontEndGameMode.h"
 #include "Items/FPGItemPhotoBooth.h"
@@ -84,6 +86,14 @@ void AFPGHUD::SetUiFocus(UUserWidget* Focus)
 	}
 }
 
+void AFPGHUD::ShowTeamHud()
+{
+	APlayerController* PC = GetOwningPlayerController();
+	if (TeamHudWidget || !PC) { return; }
+	TeamHudWidget = CreateWidget<UFPGTeamHudWidget>(PC, UFPGTeamHudWidget::StaticClass(), TEXT("FPGTeamHud"));
+	if (TeamHudWidget) { TeamHudWidget->AddToViewport(5); }
+}
+
 void AFPGHUD::ShowCountdown()
 {
 	APlayerController* PC = GetOwningPlayerController();
@@ -103,7 +113,7 @@ void AFPGHUD::ShowTutorialIfNeeded()
 	TutorialWidget = CreateWidget<UFPGTutorialWidget>(PC, UFPGTutorialWidget::StaticClass(), TEXT("FPGTutorial"));
 	if (TutorialWidget)
 	{
-		TutorialWidget->bBattle = AFPGMatchDirector::Get(GetWorld()) != nullptr;
+		TutorialWidget->bBattle = AFPGMatchDirector::Get(GetWorld()) != nullptr || AFPGTeamMatchDirector::Get(GetWorld()) != nullptr;
 		TutorialWidget->AddToViewport(15);
 	}
 }
@@ -116,14 +126,23 @@ void AFPGHUD::ShowResults()
 	if (TutorialWidget) { TutorialWidget->RemoveFromParent(); TutorialWidget = nullptr; }
 	if (HudWidget) { HudWidget->SetVisibility(ESlateVisibility::Collapsed); }
 
-	ResultsWidget = CreateWidget<UFPGResultsWidget>(PC, UFPGResultsWidget::StaticClass(), TEXT("FPGResults"));
+	if (TeamHudWidget) { TeamHudWidget->RemoveFromParent(); TeamHudWidget = nullptr; }
+	// 팀전은 요약 + 스탯보기 결과 화면 (D-36)
+	if (AFPGTeamMatchDirector::Get(GetWorld()))
+	{
+		ResultsWidget = CreateWidget<UFPGTeamResultsWidget>(PC, UFPGTeamResultsWidget::StaticClass(), TEXT("FPGTeamResults"));
+	}
+	else
+	{
+		ResultsWidget = CreateWidget<UFPGResultsWidget>(PC, UFPGResultsWidget::StaticClass(), TEXT("FPGResults"));
+	}
 	if (ResultsWidget)
 	{
 		ResultsWidget->AddToViewport(60);
 		SetUiFocus(ResultsWidget);
 	}
 	// 끝난 판 뒤에서 봇이 계속 싸우지 않게 멈춥니다. 자동 테스트는 종료 타이머(월드 시간)가 돌아야 해서 예외.
-	if (!FParse::Param(FCommandLine::Get(), TEXT("FPGMatchTest")))
+	if (!FParse::Param(FCommandLine::Get(), TEXT("FPGMatchTest")) && !FParse::Param(FCommandLine::Get(), TEXT("FPGTeamTest")))
 	{
 		UGameplayStatics::SetGamePaused(this, true);
 	}

@@ -127,7 +127,10 @@ public:
 	/** 서버: 피해를 주고 기록을 남깁니다. 반환: 실제 피해량. */
 	static float DealDamage(AActor* Victim, float Amount, AActor* Attacker, FName ItemId);
 
-	/** 살아 있는 상대 기체들 (자신 제외). */
+	/** 같은 팀인가 (팀전, D-36). 팀이 없으면(−1) 누구와도 아군이 아닙니다. */
+	static bool AreAllies(const AFPGAircraftPawn* A, const AFPGAircraftPawn* B);
+
+	/** 살아 있는 상대 기체들 (자신 제외, 팀전이면 아군 제외). */
 	TArray<AFPGAircraftPawn*> GetEnemies() const;
 
 private:

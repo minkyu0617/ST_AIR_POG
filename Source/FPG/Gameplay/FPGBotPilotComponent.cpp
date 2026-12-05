@@ -36,6 +36,7 @@ const TCHAR* UFPGBotPilotComponent::GetGoalName() const
 	case EGoal::Shop:   return TEXT("무기점");
 	case EGoal::Repair: return TEXT("정비소");
 	case EGoal::Fight:  return TEXT("교전");
+	case EGoal::Objective: return bObjectiveAttack ? TEXT("거점 공격") : TEXT("거점 수비");
 	default:            return TEXT("순찰");
 	}
 }
@@ -43,6 +44,15 @@ const TCHAR* UFPGBotPilotComponent::GetGoalName() const
 void UFPGBotPilotComponent::SetPeacefulFor(float Seconds)
 {
 	PeacefulUntil = (GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f) + Seconds;
+}
+
+void UFPGBotPilotComponent::SetObjective(const FVector& Location, double Radius, bool bAttack)
+{
+	bHasObjective = true;
+	bObjectiveAttack = bAttack;
+	ObjectiveLocation = Location;
+	ObjectiveRadius = Radius;
+	ReplanIn = 0.f;
 }
 
 void UFPGBotPilotComponent::ResetForRespawn()
@@ -68,7 +78,9 @@ void UFPGBotPilotComponent::Replan()
 
 	// ── 적 선택 ──
 	AFPGAircraftPawn* Best = nullptr;
-	if (Now >= PeacefulUntil && L)
+	// 팀전 공격조가 상대 거점 2 km 안에 들어오면 교전보다 골인을 먼저 합니다 (D-36).
+	const bool bFinalApproach = bHasObjective && bObjectiveAttack && FVector::Dist(Loc, ObjectiveLocation) < 2000.f * M;
+	if (Now >= PeacefulUntil && L && !bFinalApproach)
 	{
 		const float Engage = Tune(TEXT("BOT_ENGAGE_RANGE_M"), 1600.f) * M;
 		float BestD = Engage;
@@ -90,6 +102,23 @@ void UFPGBotPilotComponent::Replan()
 	Enemy = Best;
 
 	if (Best) { Goal = EGoal::Fight; return; }
+
+	// ── 팀전 목표 (D-36) — 공격조는 상대 거점 링 한가운데로, 수비조는 우리 거점 둘레를 돕니다 ──
+	if (bHasObjective)
+	{
+		Goal = EGoal::Objective;
+		GoalRadius = ObjectiveRadius;
+		if (bObjectiveAttack)
+		{
+			GoalLocation = ObjectiveLocation;
+		}
+		else
+		{
+			const float A = Now * 0.12f + float(GetTypeHash(Me->GetName()) % 628) * 0.01f;
+			GoalLocation = ObjectiveLocation + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * ObjectiveRadius * 3.0 + FVector(0, 0, 80.0 * M);
+		}
+		return;
+	}
 
 	// ── 정비소 ──
 	double Radius = 0.0;

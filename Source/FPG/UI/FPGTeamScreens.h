@@ -1,0 +1,63 @@
+// FPG — 5:5 팀전 경기 화면 (D-36).
+//
+//   UFPGTeamHudWidget     — 경기 중 위에 겹치는 판 정보: 팀 점수(4선승) · 판 번호 · 판 시계 · 팀별 생존 표시 ·
+//                           판 결과 배너 · 관전 표시 · 판 사이 15초 아이템 바꾸기.
+//                           미니맵에 아군 위치 · 우리 거점 · 상대 거점을 매 틱 넘깁니다 (UFPGHudWidget::SetMinimapMarks).
+//   UFPGTeamResultsWidget — 시상 뒤 결과: 요약(승패 · 점수 · MVP · 팀별 표 · 보상) + [스탯보기] [종료하기].
+//                           스탯보기 = 주행거리 · 딜 · 회피 · 방어 · 도움 · 처치 표와 내 분석(팀 평균 대비).
+//
+// 🔴 P3 — 값은 AFPGTeamMatchDirector 에서 읽기만 합니다. 아이템 바꾸기도 진행자에게 요청만 합니다.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "UI/FPGUiKit.h"
+#include "FPGTeamScreens.generated.h"
+
+class UWidget;
+class UWidgetSwitcher;
+class AFPGTeamMatchDirector;
+
+UCLASS()
+class FPG_API UFPGTeamHudWidget : public UFPGScreenWidget
+{
+	GENERATED_BODY()
+
+protected:
+	virtual void BuildTree() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+
+private:
+	AFPGTeamMatchDirector* Director() const;
+	void FeedMinimap(AFPGTeamMatchDirector* D);
+	void SyncIntermission(AFPGTeamMatchDirector* D);
+	void TogglePick(FName ItemId);
+
+	UPROPERTY(Transient) TObjectPtr<UWidget> ItemPanel;
+	UPROPERTY(Transient) TObjectPtr<UWidget> BannerPanel;
+	UPROPERTY(Transient) TObjectPtr<UWidget> SpectatePanel;
+	TArray<FName> Picks;
+	bool bPicking = false;
+	int32 PickRound = -1;
+};
+
+UCLASS()
+class FPG_API UFPGTeamResultsWidget : public UFPGScreenWidget
+{
+	GENERATED_BODY()
+
+protected:
+	virtual void BuildTree() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+
+private:
+	UWidget* BuildSummary(AFPGTeamMatchDirector* D);
+	UWidget* BuildStats(AFPGTeamMatchDirector* D);
+	void GoBack();
+
+	UPROPERTY(Transient) TObjectPtr<UWidgetSwitcher> Pages;
+	float Elapsed = 0.f;
+	bool bLeaving = false;
+	bool bTest = false;
+};

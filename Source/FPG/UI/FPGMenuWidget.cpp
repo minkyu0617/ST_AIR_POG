@@ -1084,6 +1084,11 @@ UWidget* UFPGMenuWidget::BuildPilotSelectTab()
 
 void UFPGMenuWidget::SyncPilotStudio()
 {
+	// 팀전 출격 준비 화면(로비)이 같은 스튜디오를 쓰는 동안에는 손대지 않습니다 (D-36).
+	if (const UFPGRoomSubsystem* Room = UFPGRoomSubsystem::Get(this); Room && Room->IsInRoom() && Room->GetState().Lock == EFPGRoomLock::Selecting)
+	{
+		return;
+	}
 	const bool bVisible = Page == EPage::Pilot && PilotTab == PilotTabIndex && PilotPreview;
 	AFPGPilotStudio* Studio = bVisible ? AFPGPilotStudio::Get(GetWorld()) : (PilotPreview ? PilotPreview->GetStudio() : nullptr);
 	if (!Studio) { return; }

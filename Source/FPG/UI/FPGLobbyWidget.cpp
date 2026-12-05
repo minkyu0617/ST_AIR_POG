@@ -5,6 +5,8 @@
 #include "Modes/FPGFrontEndGameMode.h"
 #include "Net/FPGRoomSubsystem.h"
 #include "UI/FPGMenuWidget.h"
+#include "UI/FPGTeamSelectWidget.h"
+#include "Gameplay/FPGTeamBattle.h"
 #include "World/FPGMapLayout.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -120,6 +122,9 @@ void UFPGLobbyWidget::BuildTree()
 	StateSwitcher = T->ConstructWidget<UWidgetSwitcher>();
 	StateSwitcher->AddChild(BuildBrowser());
 	StateSwitcher->AddChild(BuildRoom());
+	// 팀전 출격 준비 (D-36) — 방이 Selecting 이면 이 화면
+	TeamSelect = CreateWidget<UFPGTeamSelectWidget>(this, UFPGTeamSelectWidget::StaticClass());
+	StateSwitcher->AddChild(TeamSelect);
 	{
 		UCanvasPanelSlot* S = Root->AddChildToCanvas(StateSwitcher);
 		S->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
@@ -332,6 +337,11 @@ UWidget* UFPGLobbyWidget::BuildRoom()
 			if (S.Lock == EFPGRoomLock::Starting) { return FText::Format(LOCTEXT("HintStarting", "{0}초 후 시작…"), FText::AsNumber(FMath::CeilToInt(S.StartIn))); }
 			if (!UFPGRoomSubsystem::IsModeLaunchable(S.ModeId)) { return LOCTEXT("HintMode", "이 모드는 아직 규칙이 없어 시작할 수 없습니다 (전투 · 개인전만 가능)"); }
 			if (S.Players.Num() < 2) { return LOCTEXT("HintMin", "최소 2명이 있어야 시작합니다"); }
+			if (S.ModeId == FPGTeamBattle::ModeId())
+			{
+				if (!R->IsTeamFull()) { return FText::Format(LOCTEXT("HintTeamFull", "5:5 팀전 — 두 팀이 {0}명씩 차야 합니다 (봇 추가)"), FText::AsNumber(R->GetTeamSize())); }
+				return LOCTEXT("HintTeam", "전원이 준비하면 바로 출격 준비 화면(1분)으로 넘어갑니다");
+			}
 			if (S.Lock == EFPGRoomLock::Locked) { return R->IsLocalHost() ? LOCTEXT("HintGo", "전원 준비 완료 — 게임을 시작하세요") : LOCTEXT("HintWaitHost", "방장이 시작하기를 기다립니다"); }
 			return LOCTEXT("HintReady", "전원이 준비하면 방장이 시작할 수 있습니다");
 		}, Font(20.f), InkSub());
@@ -553,7 +563,9 @@ void UFPGLobbyWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 	const UFPGRoomSubsystem* R = Room();
-	if (StateSwitcher) { StateSwitcher->SetActiveWidgetIndex(R && R->IsInRoom() ? 1 : 0); }
+	const bool bSelecting = R && R->IsInRoom() && R->GetState().Lock == EFPGRoomLock::Selecting;
+	if (StateSwitcher) { StateSwitcher->SetActiveWidgetIndex(bSelecting ? 2 : (R && R->IsInRoom() ? 1 : 0)); }
+	if (TeamSelect) { TeamSelect->SetActive(bSelecting); }
 
 	// 맵 색 띠
 	if (R && R->IsInRoom())

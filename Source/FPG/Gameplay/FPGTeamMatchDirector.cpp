@@ -1,0 +1,799 @@
+#include "Gameplay/FPGTeamMatchDirector.h"
+
+#include "Combat/FPGHealthComponent.h"
+#include "Core/FPGActorIterator.h"
+#include "Core/Services/FPGDataRegistry.h"
+#include "Core/Services/FPGProfileSubsystem.h"
+#include "Core/Types/FPGDataRowTypes.h"
+#include "Core/Visual/FPGMaterials.h"
+#include "Flight/FPGAircraftPawn.h"
+#include "Flight/FlightMovementComponent.h"
+#include "Gameplay/FPGBotPilotComponent.h"
+#include "Gameplay/FPGCombatActors.h"
+#include "Gameplay/FPGItemRules.h"
+#include "Gameplay/FPGLoadoutComponent.h"
+#include "Gameplay/FPGMatchFlow.h"
+#include "Gameplay/FPGMatchStats.h"
+#include "Items/FPGItemVisuals.h"
+#include "Net/FPGRoomSubsystem.h"
+#include "UI/FPGHUD.h"
+#include "World/FPGMapBlockout.h"
+
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "TimerManager.h"
+#include "UnrealClient.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogFPGTeam, Log, All);
+
+#define LOCTEXT_NAMESPACE "FPGTeamMatch"
+
+namespace
+{
+	constexpr double M = 100.0;
+
+	float Tune(const UObject* Ctx, const TCHAR* Key, float Fallback) { return FPGItems::Combat(Ctx, Key, Fallback); }
+}
+
+AFPGTeamMatchDirector::AFPGTeamMatchDirector()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	// 결과 화면이 게임을 멈춰도 시상대 연출이 끝나 있어야 하므로 일시정지 중 틱은 필요 없습니다.
+	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
+}
+
+AFPGTeamMatchDirector* AFPGTeamMatchDirector::Get(UWorld* World)
+{
+	if (!World) { return nullptr; }
+	for (TFPGActorIterator<AFPGTeamMatchDirector> It(World); It; ++It) { return *It; }
+	return nullptr;
+}
+
+FLinearColor AFPGTeamMatchDirector::GetTeamColor(int32 Team) const
+{
+	const UFPGDataRegistry* Reg = FPGItems::Registry(this);
+	return Reg ? Reg->GetTeamColor(Team) : (Team == 0 ? FPGItemVisuals::Hex(TEXT("E0463A")) : FPGItemVisuals::Hex(TEXT("2F7BE0")));
+}
+
+FText AFPGTeamMatchDirector::GetTeamName(int32 Team) const
+{
+	const UFPGDataRegistry* Reg = FPGItems::Registry(this);
+	const FString L = Reg ? Reg->GetTeamLabel(Team) : FString();
+	return FText::FromString(!L.IsEmpty() ? L : (Team == 0 ? FString(TEXT("RED")) : FString(TEXT("BLUE"))));
+}
+
+// ─────────────────────────────────────────────────────────────
+// 시작
+// ─────────────────────────────────────────────────────────────
+
+void AFPGTeamMatchDirector::StartMatch(AFPGAircraftPawn* InPlayer, bool bTest)
+{
+	UWorld* World = GetWorld();
+	if (!World || !InPlayer || !HasAuthority()) { return; }
+	Player = InPlayer;
+	bTestMode = bTest;
+
+	if (const UFPGDataRegistry* Reg = FPGItems::Registry(this))
+	{
+		if (const FFPGModeRow* Mode = Reg->FindMode(FPGTeamBattle::ModeId()))
+		{
+			RoundTime = Mode->TimeLimitSec > 0.f ? Mode->TimeLimitSec : 600.f;
+			IntermissionSec = Mode->IntermissionSec > 0.f ? Mode->IntermissionSec : 15.f;
+			CountdownSec = Mode->CountdownSec;
+			TeamSize = Mode->TeamSize > 0 ? Mode->TeamSize : 5;
+			StartItemCount = Mode->StartItemCount > 0 ? Mode->StartItemCount : 2;
+			Series.RoundsToWin = Mode->RoundsToWin > 0 ? Mode->RoundsToWin : 4;
+			Series.MaxRounds = Mode->MaxRounds > 0 ? Mode->MaxRounds : 7;
+		}
+	}
+	if (bTest)
+	{
+		// 자동 테스트 — 판을 짧게 (명령줄 -FPGRoundTime=40)
+		FParse::Value(FCommandLine::Get(), TEXT("FPGRoundTime="), RoundTime);
+		FParse::Value(FCommandLine::Get(), TEXT("FPGRoundsToWin="), Series.RoundsToWin);
+		IntermissionSec = FMath::Min(IntermissionSec, 5.f);
+	}
+
+	for (TFPGActorIterator<AFPGMapBlockout> It(World); It; ++It) { MapId = It->GetMapId().ToString(); break; }
+	MatchStart = World->GetTimeSeconds();
+	ResolveBases();
+	BuildMembers(InPlayer);
+	BuildBaseVisuals();
+	if (APlayerController* PC = Cast<APlayerController>(InPlayer->GetController()))
+	{
+		if (AFPGHUD* Hud = Cast<AFPGHUD>(PC->GetHUD())) { Hud->ShowTeamHud(); }
+	}
+	UE_LOG(LogFPGTeam, Display, TEXT("팀전 시작 — %s · %d:%d · %d판 %d선승 · 판당 %.0f초 · 거점 %s / %s"), *MapId, TeamSize, TeamSize,
+		Series.MaxRounds, Series.RoundsToWin, RoundTime, *Bases[0].Label, *Bases[1].Label);
+	BeginRound();
+}
+
+void AFPGTeamMatchDirector::ResolveBases()
+{
+	AFPGMapBlockout* Map = nullptr;
+	for (TFPGActorIterator<AFPGMapBlockout> It(GetWorld()); It; ++It) { Map = *It; break; }
+	TArray<AFPGMapBlockout::FTeamBase> Found;
+	if (Map && Map->GetTeamBases(Found))
+	{
+		for (const AFPGMapBlockout::FTeamBase& B : Found)
+		{
+			const int32 T = FMath::Clamp(B.Team, 0, 1);
+			Bases[T].Center = B.Center;
+			Bases[T].Radius = B.Radius;
+			Bases[T].HalfHeight = B.HalfHeight;
+			Bases[T].Label = B.Label;
+		}
+		return;
+	}
+	// 거점 데이터가 없는 맵 — 공역 양 끝 (경고만 남기고 진행)
+	FVector C = Map ? Map->GetMapCenter() : FVector::ZeroVector;
+	double R = 5000.0 * M;
+	if (Map && !Map->GetBoundary(C, R)) { R = FMath::Min(Map->GetMapHalfExtent().X, Map->GetMapHalfExtent().Y); }
+	UE_LOG(LogFPGTeam, Warning, TEXT("맵 %s 에 TeamBase 가 없어 공역 양 끝을 거점으로 씁니다 (DT_MapLayout)"), *MapId);
+	Bases[0].Center = FVector(C.X - R * 0.6, C.Y, 500.0 * M);
+	Bases[1].Center = FVector(C.X + R * 0.6, C.Y, 500.0 * M);
+	Bases[0].Label = TEXT("West");
+	Bases[1].Label = TEXT("East");
+}
+
+void AFPGTeamMatchDirector::BuildMembers(AFPGAircraftPawn* InPlayer)
+{
+	const UFPGDataRegistry* Reg = FPGItems::Registry(this);
+	const UFPGProfileSubsystem* Prof = UFPGProfileSubsystem::Get(this);
+	const UFPGRoomSubsystem* Room = UFPGRoomSubsystem::Get(this);
+
+	// 참가자 목록 — 방(오프라인 방)이 있으면 그대로, 없으면 사람 1 + 봇으로 채움
+	struct FSeat { FString Name; FName Pilot; FName Aircraft; TArray<FName> Items; int32 Team; bool bPlayer; FString Emblem; FString Tag; };
+	TArray<FSeat> Seats;
+	if (Room && Room->IsInRoom() && Room->GetState().ModeId == FPGTeamBattle::ModeId())
+	{
+		for (const FFPGRoomPlayer& P : Room->GetState().Players)
+		{
+			Seats.Add({ P.Nickname, P.PilotId, P.AircraftId, P.Items, FMath::Clamp(P.Team, 0, 1), P.Id == Room->GetLocalId(), P.EmblemCode, P.SquadronTag });
+		}
+	}
+	if (!Seats.ContainsByPredicate([](const FSeat& S) { return S.bPlayer; }))
+	{
+		Seats.Insert({ Prof ? Prof->GetProfile()->PilotName : FString(TEXT("PILOT")), Prof ? Prof->GetProfile()->PilotId : FName(TEXT("PILOT_VEGA")),
+			InPlayer->GetAircraftId(), {}, 0, true, FString(), FString() }, 0);
+	}
+	// 빈자리 봇 (테스트·방 없이 실행)
+	FRandomStream Rng(4242);
+	TArray<FName> Aircraft, Pilots, Pool;
+	if (Reg)
+	{
+		for (const FName& Id : Reg->GetAircraftIds()) { if (const FFPGAircraftRow* Row = Reg->FindAircraft(Id); Row && Row->Tier != TEXT("Premium")) { Aircraft.Add(Id); } }
+		Pilots = Reg->GetPilotIds();
+		Pool = FPGTeamBattle::SelectableItems(*Reg);
+	}
+	int32 Serial = 0;
+	auto CountTeam = [&Seats](int32 T) { int32 N = 0; for (const FSeat& S : Seats) { N += S.Team == T ? 1 : 0; } return N; };
+	while (Seats.Num() < TeamSize * 2)
+	{
+		FSeat S;
+		S.Name = FString::Printf(TEXT("BOT-%d"), ++Serial + 100);
+		S.Team = CountTeam(0) <= CountTeam(1) ? 0 : 1;
+		S.bPlayer = false;
+		S.Aircraft = Aircraft.Num() ? Aircraft[Rng.RandRange(0, Aircraft.Num() - 1)] : FName(TEXT("AIRCRAFT_FALCON"));
+		S.Pilot = Pilots.Num() ? Pilots[Rng.RandRange(0, Pilots.Num() - 1)] : FName(TEXT("PILOT_VEGA"));
+		TArray<FName> P2 = Pool;
+		while (S.Items.Num() < StartItemCount && P2.Num()) { const FName I = P2[Rng.RandRange(0, P2.Num() - 1)]; S.Items.Add(I); P2.Remove(I); }
+		Seats.Add(S);
+	}
+
+	UWorld* World = GetWorld();
+	TArray<int32> PerTeam = { 0, 0 };
+	for (const FSeat& S : Seats)
+	{
+		FMember& Mb = Members.AddDefaulted_GetRef();
+		Mb.Name = S.Name;
+		Mb.PilotId = S.Pilot.IsNone() ? FName(TEXT("PILOT_VEGA")) : S.Pilot;
+		Mb.AircraftId = S.Aircraft.IsNone() ? FName(TEXT("AIRCRAFT_FALCON")) : S.Aircraft;
+		Mb.Team = S.Team;
+		Mb.bPlayer = S.bPlayer;
+		Mb.Items = (Reg && FPGTeamBattle::IsValidItemSet(*Reg, S.Items, StartItemCount)) ? S.Items : (Reg ? FPGTeamBattle::DefaultItems(*Reg, StartItemCount) : TArray<FName>());
+		if (S.bPlayer && Prof) { Mb.Outfit = Prof->GetOutfit(Mb.PilotId); }
+		const int32 MyIndex = Members.Num() - 1;
+
+		FVector Loc; FRotator Rot;
+		SpawnTransform(S.Team, PerTeam[S.Team]++, TeamSize, Loc, Rot);
+		AFPGAircraftPawn* Pawn = nullptr;
+		if (S.bPlayer)
+		{
+			Pawn = InPlayer;
+			PlayerIndex = MyIndex;
+			Pawn->Tags.Insert(FName(*S.Name), 0);
+			Pawn->Tags.AddUnique(TEXT("PLAYER"));
+			if (bTestMode) { Pawn->SetAutopilot(true); }
+		}
+		else
+		{
+			const FTransform Xf(Rot, Loc);
+			Pawn = World->SpawnActorDeferred<AFPGAircraftPawn>(AFPGAircraftPawn::StaticClass(), Xf, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+			if (!Pawn) { continue; }
+			Pawn->ConfigureAsBot(S.Name, GetTeamColor(S.Team));
+			UGameplayStatics::FinishSpawningActor(Pawn, Xf);
+		}
+		Pawn->ChangeAircraft(Mb.AircraftId);
+		Pawn->SetInsignia(S.Emblem, S.Team, S.Tag);
+		Mb.Pawn = Pawn;
+		TWeakObjectPtr<AFPGTeamMatchDirector> WeakThis(this);
+		if (UFPGHealthComponent* H = Pawn->GetHealth())
+		{
+			H->OnDeath.AddWeakLambda(this, [WeakThis, MyIndex](AActor* Killer)
+			{
+				if (WeakThis.IsValid()) { WeakThis->HandleDeath(MyIndex, Killer); }
+			});
+		}
+	}
+	AssignRoles();
+}
+
+void AFPGTeamMatchDirector::AssignRoles()
+{
+	// 공격조 TEAM_BOT_ATTACKERS 명 — 판마다 한 칸씩 돌려 같은 봇만 돌격하지 않게
+	const int32 Attackers = FMath::Clamp(FMath::RoundToInt(Tune(this, TEXT("TEAM_BOT_ATTACKERS"), 3.f)), 0, TeamSize);
+	TArray<int32> Seen = { 0, 0 };
+	for (FMember& Mb : Members)
+	{
+		const int32 k = Seen[Mb.Team]++;
+		Mb.bAttacker = ((k + Series.RoundsPlayed) % TeamSize) < Attackers;
+	}
+}
+
+void AFPGTeamMatchDirector::SpawnTransform(int32 Team, int32 Slot, int32 TeamCount, FVector& OutLoc, FRotator& OutRot) const
+{
+	const FVector Own = Bases[Team].Center;
+	const FVector Enemy = Bases[1 - Team].Center;
+	FVector Dir = (Enemy - Own).GetSafeNormal2D();
+	if (Dir.IsNearlyZero()) { Dir = FVector::ForwardVector; }
+	const FVector Right = FVector::CrossProduct(FVector::UpVector, Dir).GetSafeNormal();
+	const double Back = Tune(this, TEXT("TEAM_SPAWN_BACK_M"), 900.f) * M;
+	const double Spacing = Tune(this, TEXT("TEAM_SPAWN_SPACING_M"), 140.f) * M;
+	const double Alt = Tune(this, TEXT("TEAM_SPAWN_ALT_M"), 250.f) * M;
+	const double Off = (Slot - (TeamCount - 1) * 0.5) * Spacing;
+	// 가운데가 앞으로 나온 V 편대
+	OutLoc = Own - Dir * (Back + FMath::Abs(Off) * 0.5) + Right * Off + FVector(0, 0, Alt);
+	OutRot = FRotator(0.f, Dir.Rotation().Yaw, 0.f);
+}
+
+void AFPGTeamMatchDirector::BuildBaseVisuals()
+{
+	UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	UStaticMesh* Cyl = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	if (!Sphere || !Cyl) { return; }
+	auto Add = [this](UStaticMesh* Mesh, const FVector& Loc, const FVector& Scale, UMaterialInterface* Mat)
+	{
+		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
+		C->SetStaticMesh(Mesh);
+		C->SetMobility(EComponentMobility::Movable);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->SetCastShadow(false);
+		C->SetupAttachment(GetRootComponent());
+		C->RegisterComponent();
+		C->SetWorldLocation(Loc);
+		C->SetWorldScale3D(Scale);
+		if (Mat) { C->SetMaterial(0, Mat); }
+		StageParts.Add(C);
+		return C;
+	};
+	for (int32 T = 0; T < FPGTeamBattle::NumTeams; ++T)
+	{
+		const FBase& B = Bases[T];
+		const FLinearColor Col = GetTeamColor(T);
+		UMaterialInstanceDynamic* Glow = FPGMaterials::Make(this, FPGMaterials::EKind::Glow, Col * 6.f);
+		UMaterialInstanceDynamic* Faint = FPGMaterials::Make(this, FPGMaterials::EKind::Glow, Col * 1.5f);
+		UMaterialInstanceDynamic* Beam = FPGMaterials::Make(this, FPGMaterials::EKind::Glass, FLinearColor(Col.R, Col.G, Col.B, 0.22f));
+		// 골인 링 — 판정 반경 그대로, 위아래 두께 표시는 옅은 링
+		const int32 N = 48;
+		for (int32 i = 0; i < N; ++i)
+		{
+			const double A = 2.0 * PI * i / N;
+			const FVector P = B.Center + FVector(FMath::Cos(A), FMath::Sin(A), 0.0) * B.Radius;
+			Add(Sphere, P, FVector(14.0 * M / 50.0), Glow);
+			if (i % 3 == 0)
+			{
+				Add(Sphere, P + FVector(0, 0, B.HalfHeight), FVector(6.0 * M / 50.0), Faint);
+				Add(Sphere, P - FVector(0, 0, B.HalfHeight), FVector(6.0 * M / 50.0), Faint);
+			}
+		}
+		// 빛기둥 — 멀리서도 거점 방향이 보이게 (지면 ~ 링 위 1 km)
+		const double Top = B.Center.Z + 1000.0 * M;
+		Add(Cyl, FVector(B.Center.X, B.Center.Y, Top * 0.5), FVector(60.0 * M / 100.0, 60.0 * M / 100.0, Top / 100.0), Beam);
+	}
+}
+
+// ─────────────────────────────────────────────────────────────
+// 판 진행
+// ─────────────────────────────────────────────────────────────
+
+void AFPGTeamMatchDirector::ApplyItems(FMember& Mb)
+{
+	AFPGAircraftPawn* P = Mb.Pawn.Get();
+	UFPGLoadoutComponent* L = P ? P->GetLoadout() : nullptr;
+	if (!L) { return; }
+	L->ResetForRespawn();
+	for (const FName& Id : Mb.Items) { L->GiveItem(Id, /*bConvertIfFull=*/false); }
+	L->SelectSlot(1);
+}
+
+void AFPGTeamMatchDirector::BeginRound()
+{
+	UWorld* World = GetWorld();
+	if (!World) { return; }
+	AssignRoles();
+	TArray<int32> PerTeam = { 0, 0 };
+	for (FMember& Mb : Members)
+	{
+		AFPGAircraftPawn* P = Mb.Pawn.Get();
+		if (!P) { continue; }
+		FVector Loc; FRotator Rot;
+		SpawnTransform(Mb.Team, PerTeam[Mb.Team]++, TeamSize, Loc, Rot);
+		P->RespawnAt(Loc, Rot);
+		P->SetPreMatchHold(true);
+		Mb.bAlive = true;
+		Mb.LastLocation = Loc;
+		Mb.WarnSince = -1.f;
+		Mb.RecentAttackers.Reset();
+		ApplyItems(Mb);
+		if (UFPGBotPilotComponent* Bot = P->GetBotPilot())
+		{
+			const int32 Target = Mb.bAttacker ? 1 - Mb.Team : Mb.Team;
+			Bot->SetObjective(Bases[Target].Center, Bases[Target].Radius, Mb.bAttacker);
+		}
+	}
+	SpectateTarget.Reset();
+	ViewPlayer();
+
+	Phase = EPhase::Countdown;
+	PhaseStart = World->GetTimeSeconds();
+	const FText Sub = FText::Format(LOCTEXT("RoundSub", "{0}판 · {1} {2} : {3} {4} — 상대 거점에 골인하거나 전멸시키세요"),
+		FText::AsNumber(Series.GetRoundNumber()), GetTeamName(0), FText::AsNumber(Series.Wins[0]), FText::AsNumber(Series.Wins[1]), GetTeamName(1));
+	UFPGMatchFlowSubsystem* Flow = UFPGMatchFlowSubsystem::Get(this);
+	if (Flow && CountdownSec > 0.f && !bTestMode)
+	{
+		Flow->BeginCountdown(CountdownSec, Sub, [WeakThis = TWeakObjectPtr<AFPGTeamMatchDirector>(this)]() { if (WeakThis.IsValid()) { WeakThis->Go(); } });
+		return;
+	}
+	if (Flow) { Flow->MarkPlaying(); }
+	Go();
+}
+
+void AFPGTeamMatchDirector::Go()
+{
+	for (FMember& Mb : Members) { if (AFPGAircraftPawn* P = Mb.Pawn.Get()) { P->SetPreMatchHold(false); } }
+	Phase = EPhase::Round;
+	PhaseStart = GetWorld()->GetTimeSeconds();
+	PhaseEnd = PhaseStart + RoundTime;
+	if (UFPGMatchStats* S = UFPGMatchStats::Get(this))
+	{
+		S->Record(EFPGMatchEvent::Info, nullptr, nullptr, NAME_None, 0.f,
+			FString::Printf(TEXT("%d판 시작 — %s %d : %d %s"), Series.GetRoundNumber(), *GetTeamName(0).ToString(), Series.Wins[0], Series.Wins[1], *GetTeamName(1).ToString()));
+	}
+}
+
+float AFPGTeamMatchDirector::GetPhaseRemaining() const
+{
+	const UWorld* World = GetWorld();
+	if (!World) { return 0.f; }
+	if (Phase == EPhase::Round || Phase == EPhase::Intermission) { return FMath::Max(0.f, PhaseEnd - World->GetTimeSeconds()); }
+	if (Phase == EPhase::Countdown) { return RoundTime; }
+	return 0.f;
+}
+
+int32 AFPGTeamMatchDirector::CountAlive(int32 Team) const
+{
+	int32 N = 0;
+	for (const FMember& Mb : Members) { N += (Mb.Team == Team && Mb.bAlive) ? 1 : 0; }
+	return N;
+}
+
+int32 AFPGTeamMatchDirector::IndexOf(const AActor* Pawn) const
+{
+	if (!Pawn) { return INDEX_NONE; }
+	return Members.IndexOfByPredicate([Pawn](const FMember& Mb) { return Mb.Pawn.Get() == Pawn; });
+}
+
+bool AFPGTeamMatchDirector::GetBase(int32 Team, FVector& OutCenter, double& OutRadius, FString& OutLabel) const
+{
+	if (Team < 0 || Team >= FPGTeamBattle::NumTeams) { return false; }
+	OutCenter = Bases[Team].Center;
+	OutRadius = Bases[Team].Radius;
+	OutLabel = Bases[Team].Label;
+	return true;
+}
+
+void AFPGTeamMatchDirector::HandleDeath(int32 VictimIndex, AActor* Killer)
+{
+	if (!Members.IsValidIndex(VictimIndex) || Phase != EPhase::Round) { return; }
+	FMember& V = Members[VictimIndex];
+	if (!V.bAlive) { return; }
+	AFPGAircraftPawn* VP = V.Pawn.Get();
+	V.bAlive = false;
+	V.Stats.Deaths++;
+
+	UFPGLoadoutComponent* VL = VP ? VP->GetLoadout() : nullptr;
+	AActor* KillerActor = (VL && VL->LastHitBy.IsValid()) ? VL->LastHitBy.Get() : Killer;
+	const int32 K = IndexOf(KillerActor);
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (Members.IsValidIndex(K) && K != VictimIndex && Members[K].Team != V.Team)
+	{
+		FMember& KM = Members[K];
+		KM.Stats.Kills++;
+		// 우리 거점 근처에서의 처치 = 방어 (TEAM_DEFENSE_RADIUS_M)
+		if (AFPGAircraftPawn* KP = KM.Pawn.Get())
+		{
+			const double R = Tune(this, TEXT("TEAM_DEFENSE_RADIUS_M"), 1500.f) * M;
+			if (FVector::Dist2D(KP->GetActorLocation(), Bases[KM.Team].Center) <= R) { KM.Stats.DefenseKills++; }
+		}
+	}
+	// 도움 — 처치 전 TEAM_ASSIST_WINDOW_SEC 안에 피해를 준 다른 상대
+	const float Window = Tune(this, TEXT("TEAM_ASSIST_WINDOW_SEC"), 10.f);
+	for (const TPair<int32, float>& A : V.RecentAttackers)
+	{
+		if (A.Key != K && Members.IsValidIndex(A.Key) && Members[A.Key].Team != V.Team && Now - A.Value <= Window) { Members[A.Key].Stats.Assists++; }
+	}
+
+	if (UFPGMatchStats* S = UFPGMatchStats::Get(this))
+	{
+		const FName Weapon = VL ? VL->LastHitItem : NAME_None;
+		const FString WeaponName = Weapon.IsNone() ? FString(TEXT("충돌")) : FPGItemVisuals::GetDisplayName(Weapon).ToString();
+		S->Record(EFPGMatchEvent::Kill, Members.IsValidIndex(K) ? Members[K].Pawn.Get() : nullptr, VP, Weapon, 0.f,
+			Members.IsValidIndex(K) ? FString::Printf(TEXT("%s ▸ %s  [%s]"), *Members[K].Name, *V.Name, *WeaponName) : FString::Printf(TEXT("%s 추락"), *V.Name));
+	}
+	if (VP)
+	{
+		AFPGFx::Flash(GetWorld(), VP->GetActorLocation(), 4000.f, FPGItemVisuals::Hex(TEXT("FFB35C")) * 12.f, 0.8f);
+		AFPGFx::Burst(GetWorld(), VP->GetActorLocation(), 9000.f, FLinearColor(0.3f, 0.3f, 0.32f, 0.6f), 2.5f);
+		VP->SetActorHiddenInGame(true);
+		VP->SetActorEnableCollision(false);
+	}
+	if (V.bPlayer) { UpdateSpectate(); }
+}
+
+void AFPGTeamMatchDirector::UpdateSpectate()
+{
+	// 리스폰이 없으니 격추되면 살아 있는 아군 시점으로 (다음 판에 내 기체로 돌아옴)
+	if (!Members.IsValidIndex(PlayerIndex) || Members[PlayerIndex].bAlive) { return; }
+	AFPGAircraftPawn* Cur = SpectateTarget.Get();
+	const int32 CurIdx = IndexOf(Cur);
+	if (Members.IsValidIndex(CurIdx) && Members[CurIdx].bAlive) { return; }
+	SpectateTarget.Reset();
+	for (const FMember& Mb : Members)
+	{
+		if (Mb.Team == Members[PlayerIndex].Team && Mb.bAlive && Mb.Pawn.IsValid()) { SpectateTarget = Mb.Pawn; break; }
+	}
+	APlayerController* PC = Player.IsValid() ? Cast<APlayerController>(Player->GetController()) : nullptr;
+	if (PC && SpectateTarget.IsValid()) { PC->SetViewTargetWithBlend(SpectateTarget.Get(), 0.6f); }
+}
+
+void AFPGTeamMatchDirector::ProcessStatEvents()
+{
+	UFPGMatchStats* S = UFPGMatchStats::Get(this);
+	if (!S) { return; }
+	const TArray<FFPGMatchEventRecord>& Ev = S->GetEvents();
+	for (; SeenEvents < Ev.Num(); ++SeenEvents)
+	{
+		const FFPGMatchEventRecord& E = Ev[SeenEvents];
+		if (E.Kind == EFPGMatchEvent::Damage)
+		{
+			const int32 A = IndexOf(E.Subject.Get());
+			const int32 V = IndexOf(E.Other.Get());
+			if (Members.IsValidIndex(A) && Members.IsValidIndex(V) && Members[A].Team != Members[V].Team)
+			{
+				Members[A].Stats.Damage += E.Amount;
+				Members[V].RecentAttackers.Add(A, float(E.Time));
+			}
+			if (Members.IsValidIndex(V) && Members[V].WarnSince >= 0.f) { Members[V].bHitDuringWarn = true; }
+		}
+		else if (E.Kind == EFPGMatchEvent::ItemEffect && E.ItemId == TEXT("ITEM_SHIELD_FIELD"))
+		{
+			// DealDamage 가 차폐로 막은 피해를 Subject = 막은 기체, Amount = 막은 양으로 남깁니다.
+			const int32 V = IndexOf(E.Subject.Get());
+			if (Members.IsValidIndex(V)) { Members[V].Stats.Blocked += E.Amount; }
+		}
+	}
+}
+
+void AFPGTeamMatchDirector::TrackMovementAndWarnings(float Now)
+{
+	const float MinWarn = Tune(this, TEXT("TEAM_EVADE_MIN_WARN_SEC"), 0.4f);
+	for (FMember& Mb : Members)
+	{
+		AFPGAircraftPawn* P = Mb.Pawn.Get();
+		if (!P || !Mb.bAlive) { continue; }
+		const FVector L = P->GetActorLocation();
+		const double Step = FVector::Dist(L, Mb.LastLocation);
+		if (Step < 2000.0 * M) { Mb.Stats.DistanceM += float(Step / M); }   // 순간이동(부활·되감기)은 빼기
+		Mb.LastLocation = L;
+
+		// 회피 — 락온·조준 경고가 켜졌다 꺼질 때까지 한 번도 맞지 않았으면 1회
+		const UFPGLoadoutComponent* Ld = P->GetLoadout();
+		const bool bWarn = Ld && EnumHasAnyFlags(Ld->GetWarnings(), EFPGWarn::Lock | EFPGWarn::Aim);
+		if (bWarn && Mb.WarnSince < 0.f) { Mb.WarnSince = Now; Mb.bHitDuringWarn = false; }
+		else if (!bWarn && Mb.WarnSince >= 0.f)
+		{
+			if (!Mb.bHitDuringWarn && Now - Mb.WarnSince >= MinWarn) { Mb.Stats.Evades++; }
+			Mb.WarnSince = -1.f;
+		}
+	}
+}
+
+void AFPGTeamMatchDirector::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	UWorld* World = GetWorld();
+	if (!World) { return; }
+	const float Now = World->GetTimeSeconds();
+	if (bTestMode) { TestTick(Now); }
+
+	if (Phase == EPhase::Ceremony) { TickCeremony(Now, DeltaSeconds); return; }
+	if (Phase == EPhase::Intermission)
+	{
+		if (Now >= PhaseEnd)
+		{
+			if (Series.IsOver()) { BeginCeremony(); }
+			else { BeginRound(); }
+		}
+		return;
+	}
+	if (Phase != EPhase::Round) { return; }
+
+	ProcessStatEvents();
+	TrackMovementAndWarnings(Now);
+	UpdateSpectate();
+
+	// 거점 골인 — 살아 있는 기체가 상대 링 안으로
+	for (int32 i = 0; i < Members.Num(); ++i)
+	{
+		const FMember& Mb = Members[i];
+		const AFPGAircraftPawn* P = Mb.Pawn.Get();
+		if (!P || !Mb.bAlive) { continue; }
+		const FBase& Target = Bases[1 - Mb.Team];
+		if (FPGTeamBattle::IsInsideBase(P->GetActorLocation(), Target.Center, Target.Radius, Target.HalfHeight))
+		{
+			FPGTeamBattle::FRoundResult R;
+			R.How = FPGTeamBattle::ERoundEnd::BaseCapture;
+			R.Winner = Mb.Team;
+			EndRound(R, i);
+			return;
+		}
+	}
+
+	const FPGTeamBattle::FRoundResult Elim = FPGTeamBattle::DecideElimination(CountAlive(0), CountAlive(1));
+	if (Elim.How != FPGTeamBattle::ERoundEnd::None) { EndRound(Elim, INDEX_NONE); return; }
+
+	if (Now >= PhaseEnd)
+	{
+		EndRound(FPGTeamBattle::DecideTimeUp(CountAlive(0), CountAlive(1)), INDEX_NONE);
+	}
+}
+
+void AFPGTeamMatchDirector::EndRound(const FPGTeamBattle::FRoundResult& Result, int32 CapturerIndex)
+{
+	if (Phase != EPhase::Round) { return; }
+	ProcessStatEvents();
+	Series.Record(Result.Winner);
+	if (Members.IsValidIndex(CapturerIndex)) { Members[CapturerIndex].Stats.Captures++; }
+	for (FMember& Mb : Members)
+	{
+		if (Mb.bAlive) { Mb.Stats.RoundsSurvived++; }
+		if (AFPGAircraftPawn* P = Mb.Pawn.Get()) { P->SetPreMatchHold(true); }
+		// 경고 도중에 판이 끝나면 회피로 치지 않습니다.
+		Mb.WarnSince = -1.f;
+	}
+
+	FText How;
+	switch (Result.How)
+	{
+	case FPGTeamBattle::ERoundEnd::BaseCapture:
+		How = FText::Format(LOCTEXT("HowCapture", "거점 골인 — {0} ▸ {1}"), FText::FromString(Members.IsValidIndex(CapturerIndex) ? Members[CapturerIndex].Name : FString()),
+			FText::FromString(Bases[1 - Result.Winner].Label));
+		break;
+	case FPGTeamBattle::ERoundEnd::Elimination: How = LOCTEXT("HowElim", "상대 전멸"); break;
+	default: How = LOCTEXT("HowTime", "시간 종료 — 생존 수 우세"); break;
+	}
+	RoundBanner = Result.Winner >= 0
+		? FText::Format(LOCTEXT("RoundWin", "{0} 승리 · {1}"), GetTeamName(Result.Winner), How)
+		: FText::Format(LOCTEXT("RoundDraw", "무승부 — 재대결합니다 · {0}"), How);
+	if (UFPGMatchStats* S = UFPGMatchStats::Get(this))
+	{
+		S->Record(EFPGMatchEvent::Info, nullptr, nullptr, NAME_None, 0.f, FString::Printf(TEXT("%s  (%s %d : %d %s)"),
+			*RoundBanner.ToString(), *GetTeamName(0).ToString(), Series.Wins[0], Series.Wins[1], *GetTeamName(1).ToString()));
+	}
+	UE_LOG(LogFPGTeam, Display, TEXT("%s — %d : %d"), *RoundBanner.ToString(), Series.Wins[0], Series.Wins[1]);
+	BeginIntermission();
+}
+
+void AFPGTeamMatchDirector::BeginIntermission()
+{
+	Phase = EPhase::Intermission;
+	PhaseStart = GetWorld()->GetTimeSeconds();
+	// 경기가 끝났으면 대기 없이 3초 뒤 승리 연출
+	PhaseEnd = PhaseStart + (Series.IsOver() ? 3.f : IntermissionSec);
+	if (Members.IsValidIndex(PlayerIndex) && !Members[PlayerIndex].bAlive) { UpdateSpectate(); }
+}
+
+bool AFPGTeamMatchDirector::RequestSetItems(int32 MemberIndex, const TArray<FName>& Items)
+{
+	// 🔴 P3 — 바꿀 수 있는 때는 판 사이 대기뿐 (사용자 요구: 설정은 경기 중 변경 불가, 판 사이 15초만)
+	if (Phase != EPhase::Intermission || Series.IsOver() || !Members.IsValidIndex(MemberIndex)) { return false; }
+	const UFPGDataRegistry* Reg = FPGItems::Registry(this);
+	if (!Reg || !FPGTeamBattle::IsValidItemSet(*Reg, Items, StartItemCount)) { return false; }
+	Members[MemberIndex].Items = Items;
+	return true;
+}
+
+// ─────────────────────────────────────────────────────────────
+// 시점 · 결과
+// ─────────────────────────────────────────────────────────────
+
+void AFPGTeamMatchDirector::ViewPlayer()
+{
+	APlayerController* PC = Player.IsValid() ? Cast<APlayerController>(Player->GetController()) : nullptr;
+	if (PC) { PC->SetViewTarget(Player.Get()); }
+}
+
+void AFPGTeamMatchDirector::ViewFrom(const FVector& Location, const FVector& LookAt, float Fov)
+{
+	APlayerController* PC = Player.IsValid() ? Cast<APlayerController>(Player->GetController()) : nullptr;
+	if (!PC) { return; }
+	if (!Camera.IsValid())
+	{
+		Camera = GetWorld()->SpawnActor<ACameraActor>(Location, FRotator::ZeroRotator);
+		if (ACameraActor* Cam = Camera.Get())
+		{
+			UCameraComponent* CC = Cam->GetCameraComponent();
+			CC->bConstrainAspectRatio = false;
+			CC->PostProcessSettings.bOverride_MotionBlurAmount = true;
+			CC->PostProcessSettings.MotionBlurAmount = 0.f;
+			CC->PostProcessBlendWeight = 1.f;
+		}
+	}
+	if (ACameraActor* Cam = Camera.Get())
+	{
+		Cam->GetCameraComponent()->SetFieldOfView(Fov);
+		Cam->SetActorLocationAndRotation(Location, (LookAt - Location).Rotation());
+		if (PC->GetViewTarget() != Cam) { PC->SetViewTarget(Cam); }
+	}
+}
+
+int32 AFPGTeamMatchDirector::GetMvpIndex() const
+{
+	const int32 W = Series.GetWinner();
+	int32 Best = INDEX_NONE;
+	for (int32 i = 0; i < Members.Num(); ++i)
+	{
+		if (W >= 0 && Members[i].Team != W) { continue; }
+		if (Best == INDEX_NONE || Members[i].Stats.MvpScore() > Members[Best].Stats.MvpScore()) { Best = i; }
+	}
+	return Best;
+}
+
+int32 AFPGTeamMatchDirector::GetStatLeader(FPGTeamBattle::EStat Stat) const
+{
+	int32 Best = INDEX_NONE;
+	float BestV = 0.f;
+	for (int32 i = 0; i < Members.Num(); ++i)
+	{
+		const float V = FPGTeamBattle::StatValue(Members[i].Stats, Stat);
+		if (V > BestV) { BestV = V; Best = i; }
+	}
+	return Best;
+}
+
+void AFPGTeamMatchDirector::DevFinish(int32 Winner)
+{
+	const int32 W = FMath::Clamp(Winner, 0, 1);
+	if (Phase == EPhase::Ceremony || Phase == EPhase::Finished) { return; }
+	Series.Wins[W] = Series.RoundsToWin;
+	Phase = EPhase::Round;
+	FPGTeamBattle::FRoundResult R;
+	R.How = FPGTeamBattle::ERoundEnd::Elimination;
+	R.Winner = W;
+	Series.Wins[W] -= 1;   // EndRound 가 1 을 더함
+	EndRound(R, INDEX_NONE);
+}
+
+void AFPGTeamMatchDirector::PublishResult()
+{
+	FFPGMatchResult R;
+	const int32 W = Series.GetWinner();
+	R.Reason = W >= 0 ? FString::Printf(TEXT("%s 승리 %d : %d"), *GetTeamName(W).ToString(), Series.Wins[W], Series.Wins[1 - W]) : FString(TEXT("무승부"));
+	R.DurationSec = CeremonyStart - MatchStart;
+	R.MapId = FName(*MapId);
+	R.ModeId = FPGTeamBattle::ModeId();
+	// 순위 = 승리 팀 먼저, 팀 안에서는 MVP 점수
+	TArray<int32> Order;
+	for (int32 i = 0; i < Members.Num(); ++i) { Order.Add(i); }
+	Order.Sort([this, W](int32 A, int32 B)
+	{
+		const bool AW = Members[A].Team == W, BW = Members[B].Team == W;
+		if (AW != BW) { return AW; }
+		return Members[A].Stats.MvpScore() > Members[B].Stats.MvpScore();
+	});
+	for (int32 k = 0; k < Order.Num(); ++k)
+	{
+		const FMember& Mb = Members[Order[k]];
+		FFPGResultRow Row;
+		Row.Name = Mb.Name;
+		Row.AircraftId = Mb.AircraftId;
+		Row.Kills = Mb.Stats.Kills;
+		Row.Deaths = Mb.Stats.Deaths;
+		Row.bIsPlayer = Mb.bPlayer;
+		Row.Color = GetTeamColor(Mb.Team);
+		if (Mb.bPlayer) { R.PlayerRank = k + 1; }
+		R.Rows.Add(MoveTemp(Row));
+	}
+	if (!bTestMode && Members.IsValidIndex(PlayerIndex))
+	{
+		if (UFPGProfileSubsystem* Prof = UFPGProfileSubsystem::Get(this))
+		{
+			// 보상 — 이긴 팀은 1위, 진 팀은 절반 아래 순위로 계산 (docs/07 §7.4 의 순위 보상 재사용)
+			FFPGRewardInput In;
+			In.NumPlayers = Members.Num();
+			In.Rank = Members[PlayerIndex].Team == W ? 1 : TeamSize + 1;
+			In.Kills = Members[PlayerIndex].Stats.Kills;
+			In.bCompleted = true;
+			R.Rewards = Prof->GrantMatchRewards(In, !FParse::Param(FCommandLine::Get(), TEXT("FPGFlowShot")));
+			R.bHasRewards = true;
+		}
+	}
+	WriteReport();
+	if (UFPGMatchFlowSubsystem* Flow = UFPGMatchFlowSubsystem::Get(this)) { Flow->FinishMatch(MoveTemp(R)); }
+}
+
+void AFPGTeamMatchDirector::Shot(const FString& Name, bool bUI)
+{
+	const FString Path = FPaths::Combine(FPaths::ScreenShotDir(), FString::Printf(TEXT("FPG_TEAM_%02d_%s.png"), ShotIndex++, *Name));
+	FScreenshotRequest::RequestScreenshot(Path, bUI, /*bAddFilenameSuffix=*/false);
+	UE_LOG(LogFPGTeam, Display, TEXT("FPGTeamTest shot: %s"), *Path);
+}
+
+void AFPGTeamMatchDirector::TestTick(float Now)
+{
+	// 한 번씩만 찍는 장면 — 비트 = 장면 번호
+	auto Once = [this](int32 Bit, bool bWhen, const TCHAR* Name, bool bUI)
+	{
+		if (bWhen && !(TestShots & (1u << Bit))) { TestShots |= 1u << Bit; Shot(Name, bUI); }
+	};
+	Once(0, Phase == EPhase::Round && Now - PhaseStart > 6.f, TEXT("ROUND"), true);
+	Once(1, Phase == EPhase::Round && Members.IsValidIndex(PlayerIndex) && !Members[PlayerIndex].bAlive, TEXT("SPECTATE"), true);
+	Once(2, Phase == EPhase::Intermission && Now - PhaseStart > 1.f && !Series.IsOver(), TEXT("INTERMISSION"), true);
+	Once(3, Phase == EPhase::Ceremony && Now - CeremonyStart > 4.6f, TEXT("VICTORY_FIREWORKS"), false);
+	Once(4, Phase == EPhase::Ceremony && MedalsGiven > 0 && MedalsGiven == PodiumOrder.Num(), TEXT("PODIUM"), false);
+	if (Phase == EPhase::Finished)
+	{
+		if (FinishedAt <= 0.f) { FinishedAt = Now; }
+		Once(5, Now - FinishedAt > 1.5f, TEXT("RESULTS"), true);
+		Once(6, Now - FinishedAt > 4.5f, TEXT("STATS"), true);
+		if (Now - FinishedAt > 6.f && !(TestShots & (1u << 7))) { TestShots |= 1u << 7; FPlatformMisc::RequestExit(false, TEXT("FPGTeamTest")); }
+	}
+}
+
+void AFPGTeamMatchDirector::WriteReport() const
+{
+	FString Text = FString::Printf(TEXT("팀전 보고서 — %s\n결과: %s %d : %d %s (치른 판 %d · 무승부 %d)\n\n"), *MapId,
+		*GetTeamName(0).ToString(), Series.Wins[0], Series.Wins[1], *GetTeamName(1).ToString(), Series.RoundsPlayed, Series.Draws);
+	Text += TEXT("이름        팀   기체        주행km   딜    회피 방어(막음/처치) 도움 처치 격추당함 골인 생존판\n");
+	for (const FMember& Mb : Members)
+	{
+		const FPGTeamBattle::FPlayerStats& S = Mb.Stats;
+		Text += FString::Printf(TEXT("%-10s %-4s %-11s %6.1f %6.0f %4d %6.0f/%d %4d %4d %4d %4d %4d%s\n"), *Mb.Name, *GetTeamName(Mb.Team).ToString(),
+			*Mb.AircraftId.ToString().Replace(TEXT("AIRCRAFT_"), TEXT("")), S.DistanceM / 1000.f, S.Damage, S.Evades, S.Blocked, S.DefenseKills,
+			S.Assists, S.Kills, S.Deaths, S.Captures, S.RoundsSurvived, Mb.bPlayer ? TEXT("  ← 나") : TEXT(""));
+	}
+	if (UFPGMatchStats* St = UFPGMatchStats::Get(this)) { St->WriteReport(MapId + TEXT("_Team"), Text); }
+	UE_LOG(LogFPGTeam, Display, TEXT("\n%s"), *Text);
+}
+
+#undef LOCTEXT_NAMESPACE

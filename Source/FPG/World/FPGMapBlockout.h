@@ -77,6 +77,17 @@ public:
 	/** 전투 공역 경계 (Zone/Boundary). 없으면 false. */
 	bool GetBoundary(FVector& OutCenter, double& OutRadius) const;
 
+	/** 팀전 거점 링 (DT_MapLayout Zone/TeamBase, D-36). 월드 cm. 맵이 팀전 거점을 갖지 않으면 false. */
+	struct FTeamBase
+	{
+		int32 Team = 0;
+		FVector Center = FVector::ZeroVector;
+		double Radius = 0.0;
+		double HalfHeight = 0.0;
+		FString Label;
+	};
+	bool GetTeamBases(TArray<FTeamBase>& Out) const;
+
 protected:
 	/** D-17 예약 ID — MAP_NEW_YORK / MAP_LONDON / MAP_SHANGHAI / MAP_KENYA / MAP_SEOUL */
 	UPROPERTY(EditAnywhere, Category = "FPG|Map")

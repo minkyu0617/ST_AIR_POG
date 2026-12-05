@@ -78,4 +78,5 @@ private:
 
 	UPROPERTY(Transient) TObjectPtr<UWidgetSwitcher> StateSwitcher;
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> ToastBox;
+	UPROPERTY(Transient) TObjectPtr<class UFPGTeamSelectWidget> TeamSelect;
 };

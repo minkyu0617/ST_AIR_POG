@@ -134,7 +134,7 @@ namespace FPGMapLayout
 			KindWall, KindGate, KindRoute, KindPoi, KindZone };
 		static const TSet<FName> PoiTypes = { TEXT("RepairBay"), TEXT("WeaponShop"), TEXT("AircraftStore") };
 
-		int32 Metas = 0, Starts = 0, Finishes = 0, Boundaries = 0;
+		int32 Metas = 0, Starts = 0, Finishes = 0, Boundaries = 0, TeamBases = 0;
 		for (const FFPGMapLayoutRow& Row : Map.Rows)
 		{
 			if (!Kinds.Contains(Row.Kind))
@@ -208,6 +208,15 @@ namespace FPGMapLayout
 			{
 				++Boundaries;
 			}
+			else if (Row.Kind == KindZone && Row.Shape == TEXT("TeamBase"))
+			{
+				// 팀전 거점 링 (D-36) — Count = 팀 번호(0 레드 · 1 블루), Width = 링 지름, Height = 골인 판정 두께.
+				Need(1, TEXT("위치"));
+				if (Row.Width <= 0.f || Row.Height <= 0.f) { OutErrors.Add(FString::Printf(TEXT("%s: TeamBase '%s' 지름·두께가 0"), *Id, *Row.Label)); }
+				if (Row.Count < 0 || Row.Count > 1) { OutErrors.Add(FString::Printf(TEXT("%s: TeamBase '%s' Count(팀) 는 0 또는 1"), *Id, *Row.Label)); }
+				if ((TeamBases & (1 << FMath::Clamp(Row.Count, 0, 1))) != 0) { OutErrors.Add(FString::Printf(TEXT("%s: 팀 %d 거점이 둘 이상"), *Id, Row.Count)); }
+				TeamBases |= 1 << FMath::Clamp(Row.Count, 0, 1);
+			}
 		}
 
 		if (Metas != 1) { OutErrors.Add(FString::Printf(TEXT("%s: Meta 행은 정확히 1개여야 합니다 (%d)"), *Id, Metas)); }
@@ -217,6 +226,9 @@ namespace FPGMapLayout
 		{
 			OutErrors.Add(FString::Printf(TEXT("%s: Finish 게이트(레이스) 또는 Boundary 구역(전투)이 필요합니다"), *Id));
 		}
+
+		// 팀전 거점은 없거나(팀전 불가 맵) 두 팀 다 있어야 합니다.
+		if (TeamBases != 0 && TeamBases != 3) { OutErrors.Add(FString::Printf(TEXT("%s: TeamBase 는 팀 0·1 둘 다 있어야 합니다"), *Id)); }
 
 		return OutErrors.Num() == Before;
 	}
