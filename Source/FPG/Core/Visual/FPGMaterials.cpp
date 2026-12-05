@@ -20,6 +20,7 @@ namespace
 		case FPGMaterials::EKind::Facade:   return TEXT("/Game/FPG/Materials/M_FPG_Facade.M_FPG_Facade");
 		case FPGMaterials::EKind::Foliage:  return TEXT("/Game/FPG/Materials/M_FPG_Foliage.M_FPG_Foliage");
 		case FPGMaterials::EKind::Window:   return TEXT("/Game/FPG/Materials/M_FPG_Window.M_FPG_Window");
+		case FPGMaterials::EKind::AircraftTex: return TEXT("/Game/FPG/Materials/M_FPG_AircraftTex.M_FPG_AircraftTex");
 		}
 		return nullptr;
 	}
@@ -46,6 +47,7 @@ namespace FPGMaterials
 	UMaterialInterface* Get(EKind Kind)
 	{
 		if (UMaterialInterface* M = LoadQuiet(LibraryPath(Kind))) { return M; }
+		if (Kind == EKind::AircraftTex) { return nullptr; }   // 없으면 부르는 쪽이 단색 기체 재질로 (D-37)
 		if (Kind == EKind::Aircraft || Kind == EKind::Facade || Kind == EKind::Window || Kind == EKind::Foliage) { return Get(EKind::Surface); }   // 재질 재생성 전이면 기본 도장
 		return LoadQuiet(FallbackPath(Kind));
 	}

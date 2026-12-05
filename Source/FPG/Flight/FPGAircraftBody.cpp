@@ -2,6 +2,7 @@
 
 #include "Core/Visual/FPGMeshBuilder.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 
 namespace FPGAircraftBody
 {
@@ -28,7 +29,8 @@ namespace FPGAircraftBody
 namespace FPGAircraftBody { namespace
 {
 	/**
-	 * Blender 모델(SourceArt/Aircraft, Tools/blender/make_aircraft.py)의 노즐·날개 끝 — 디자인 m.
+	 * Blender 모델(SourceArt/Aircraft, Tools/blender/make_aircraft_real.py)의 노즐·날개 끝 — 디자인 m.
+	 * 생성기 출력의 "FPG fit:" 줄과 같습니다 (v3 실사화, D-37).
 	 * 모델을 쓰는 기체만 있습니다. make_aircraft.py 의 SPEC 을 바꾸면 여기도 갱신하십시오.
 	 */
 	struct FModelFit
@@ -41,7 +43,7 @@ namespace FPGAircraftBody { namespace
 	{
 		static const TMap<FName, FModelFit> Fits = {
 			{ TEXT("AIRCRAFT_FALCON"),  { -7.64f, 0.00f, 0.00f, 0.52f, 1, -2.80f, 5.24f, -0.09f } },
-			{ TEXT("AIRCRAFT_DART"),    { -8.65f, 0.00f, 0.00f, 0.60f, 1, -5.50f, 4.19f,  0.00f } },
+			{ TEXT("AIRCRAFT_DART"),    { -8.65f, 0.00f, 0.00f, 0.60f, 1, -5.86f, 4.49f,  0.00f } },   // v3 델타익 (D-37)
 			{ TEXT("AIRCRAFT_BASTION"), { -5.45f, 1.87f, 1.05f, 0.50f, 2,  0.09f, 7.88f, -0.50f } },
 			{ TEXT("AIRCRAFT_WHISPER"), { -7.64f, 0.36f, 0.00f, 0.38f, 2, -0.71f, 6.25f, -0.04f } },
 			{ TEXT("AIRCRAFT_COMET"),   { -7.53f, 3.56f, 0.00f, 0.50f, 2, -7.41f, 6.04f, -0.06f } },
@@ -294,6 +296,55 @@ namespace FPGAircraftBody
 		OutCenter = bOutOnWing ? FVector((Sh.Rte + Sh.Tte) * 0.5f * Scale, Sh.Span * 0.5f * Scale, 0.f)
 		                       : FVector(-Sh.L * 0.42f * Scale, 0.f, Sh.R * 1.6f * Scale);
 		OutSizeCm = Sh.R * 1.2f * Scale;
+	}
+
+	UTexture2D* GetTexture(FName AircraftId, const TCHAR* Kind)
+	{
+		if (!FitFor(AircraftId)) { return nullptr; }
+		const FString Name = FString::Printf(TEXT("T_FPG_AC_%s_%s"), *AircraftId.ToString(), Kind);
+		const FString Path = FString::Printf(TEXT("/Game/FPG/Textures/Aircraft/%s.%s"), *Name, *Name);
+		return Cast<UTexture2D>(StaticLoadObject(UTexture2D::StaticClass(), nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet));
+	}
+
+	bool HasTextures(FName AircraftId)
+	{
+		return HasModel(AircraftId) && GetTexture(AircraftId, TEXT("BaseColor")) && GetTexture(AircraftId, TEXT("Roughness")) && GetTexture(AircraftId, TEXT("Normal"));
+	}
+
+	FLinearColor BakedColor(FName AircraftId, int32 Sec)
+	{
+		// Tools/blender/make_aircraft_real.py STYLE_COLORS (sRGB) — 텍스처를 다시 구우면 같이 맞추십시오.
+		struct FBaked { const TCHAR* Body; const TCHAR* Wing; const TCHAR* Acc; };
+		static const TMap<FName, FBaked> Baked = {
+			{ TEXT("AIRCRAFT_FALCON"),  { TEXT("9AA3AB"), TEXT("8D969E"), TEXT("2F96DA") } },
+			{ TEXT("AIRCRAFT_DART"),    { TEXT("A7ADB3"), TEXT("989FA6"), TEXT("E24A3B") } },
+			{ TEXT("AIRCRAFT_BASTION"), { TEXT("6E7563"), TEXT("646B59"), TEXT("D9A441") } },
+			{ TEXT("AIRCRAFT_WHISPER"), { TEXT("5D5F70"), TEXT("545667"), TEXT("B57BFF") } },
+			{ TEXT("AIRCRAFT_COMET"),   { TEXT("B4BCC2"), TEXT("A5AEB5"), TEXT("2EC4D6") } },
+			{ TEXT("AIRCRAFT_VEX"),     { TEXT("4A4E55"), TEXT("41454C"), TEXT("E5303D") } },
+			{ TEXT("AIRCRAFT_ZENITH"),  { TEXT("C3C7CC"), TEXT("B5BABF"), TEXT("C99A3A") } },
+			{ TEXT("AIRCRAFT_PHANTOM"), { TEXT("2E3238"), TEXT("33373D"), TEXT("F2A93B") } },
+			{ TEXT("AIRCRAFT_ARSENAL"), { TEXT("6B737B"), TEXT("616970"), TEXT("F2A93B") } },
+			{ TEXT("AIRCRAFT_RAPTOR"),  { TEXT("4F5A66"), TEXT("48525D"), TEXT("F2A93B") } },
+		};
+		const FBaked* B = Baked.Find(AircraftId);
+		if (!B) { const FShape& Sh = ShapeFor(AircraftId); return FLinearColor(FColor::FromHex(Sec == SecWing ? Sh.Wing : Sec == SecAccent ? Sh.Acc : Sh.Base)); }
+		return FLinearColor(FColor::FromHex(Sec == SecWing ? B->Wing : Sec == SecAccent ? B->Acc : B->Body));
+	}
+
+	static float Lum(const FLinearColor& C) { return 0.2126f * C.R + 0.7152f * C.G + 0.0722f * C.B; }
+
+	FLinearColor PaintTarget(const FLinearColor& C, float Cap)
+	{
+		const float L = Lum(C);
+		const float K = L > 0.f ? FMath::Min(1.f, Cap / L) : 1.f;
+		const float G = L * K * 0.15f;
+		return FLinearColor(C.R * K * 0.85f + G, C.G * K * 0.85f + G, C.B * K * 0.85f + G, 1.f);
+	}
+
+	float RefLum(const FLinearColor& C)
+	{
+		return FMath::Max(0.02f, FMath::Min(0.30f, Lum(C)));
 	}
 
 	void GetWingTips(FName AircraftId, FVector& OutLeft, FVector& OutRight)

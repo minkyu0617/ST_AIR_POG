@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 
 class UStaticMesh;
+class UTexture2D;
 
 /**
  * 기체 외형 — 디자인 캔버스 "전투기 — 도감" 보드의 렌더 생성기(aircraft_gen.py)와 같은 파라미터로
@@ -50,6 +51,24 @@ namespace FPGAircraftBody
 	 * 수치는 3D 뷰어 시안(emblem_meta2.py)과 같습니다 — 꼬리날개 스팬 10~64% (위쪽 팀 색 띠를 피함).
 	 */
 	FPG_API void GetEmblemSpot(FName AircraftId, FVector& OutCenter, float& OutSizeCm, bool& bOutOnWing);
+
+	/**
+	 * 실사화 텍스처 (D-37) — /Game/FPG/Textures/Aircraft/T_FPG_AC_<ID>_<Kind> (Kind: BaseColor · Roughness · Normal).
+	 * Tools/blender/make_aircraft_real.py 가 굽습니다. 세 장이 다 있어야 텍스처 재질을 씁니다 (없으면 nullptr → 단색 재질).
+	 */
+	FPG_API UTexture2D* GetTexture(FName AircraftId, const TCHAR* Kind);
+	FPG_API bool HasTextures(FName AircraftId);
+
+	/** 텍스처를 구울 때 쓴 도장 색 (선형) — Body · Wing · Accent 슬롯. 도장·팀 색을 바꿀 때 밝기 기준. */
+	FPG_API FLinearColor BakedColor(FName AircraftId, int32 Sec);
+
+	/**
+	 * 도장 바꾸기 (D-37, 3D 뷰어 시안과 같은 식) — 구울 때처럼 너무 밝은 색은 선형 밝기 Cap 까지 회색 쪽으로 낮춥니다.
+	 * 개인 도장 Cap 0.40 · 팀 색 0.30. 재질 M_FPG_AircraftTex 의 PaintColor 에 넣습니다.
+	 */
+	FPG_API FLinearColor PaintTarget(const FLinearColor& Linear, float Cap);
+	/** 재질 RefLum — 구운 도장 색의 선형 밝기 (굽기 상한 0.30). */
+	FPG_API float RefLum(const FLinearColor& Linear);
 
 	/** 좌우 날개 끝 (cm, 기체 로컬) — 항법등. */
 	FPG_API void GetWingTips(FName AircraftId, FVector& OutLeft, FVector& OutRight);

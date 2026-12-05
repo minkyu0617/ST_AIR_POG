@@ -58,13 +58,15 @@ void AFPGFrontEndGameMode::LaunchMatch(const UObject* WorldContext)
 void AFPGFrontEndGameMode::LaunchMatchWith(const UObject* WorldContext, FName ModeId, FName MapId, int32 Bots)
 {
 	FName Aircraft = TEXT("AIRCRAFT_FALCON");
+	FName Paint = TEXT("PAINT_DEFAULT");
 	if (const UFPGProfileSubsystem* Profiles = UFPGProfileSubsystem::Get(WorldContext))
 	{
 		if (Profiles->IsAircraftUnlocked(Profiles->GetProfile()->AircraftId)) { Aircraft = Profiles->GetProfile()->AircraftId; }
+		Paint = Profiles->GetPaint();
 	}
 	const UFPGSquadronSubsystem* Squadrons = UFPGSquadronSubsystem::Get(WorldContext);
-	OpenMatch(WorldContext, FString::Printf(TEXT("game=%s?FPGPlayMode=%s?FPGPlayMap=%s?FPGPlayAircraft=%s?FPGPlayBots=%d%s"),
-		PlayGameModePath, *ModeId.ToString(), *MapId.ToString(), *Aircraft.ToString(), FMath::Max(1, Bots),
+	OpenMatch(WorldContext, FString::Printf(TEXT("game=%s?FPGPlayMode=%s?FPGPlayMap=%s?FPGPlayAircraft=%s?FPGPlayBots=%d?FPGPlayPaint=%s%s"),
+		PlayGameModePath, *ModeId.ToString(), *MapId.ToString(), *Aircraft.ToString(), FMath::Max(1, Bots), *Paint.ToString(),
 		Squadrons ? *Squadrons->BuildPlayUrlOptions() : TEXT("")));
 }
 

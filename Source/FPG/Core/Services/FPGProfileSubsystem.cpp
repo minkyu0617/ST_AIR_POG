@@ -52,6 +52,8 @@ void UFPGProfileSubsystem::Migrate(UFPGProfileSave& InOut) const
 	if (InOut.AircraftId.IsNone()) { InOut.AircraftId = TEXT("AIRCRAFT_FALCON"); }
 	// v2 → v3: 조종사 필드 추가 (D-34). 기본값이 곧 올바른 이전 값입니다.
 	if (InOut.PilotId.IsNone()) { InOut.PilotId = TEXT("PILOT_VEGA"); }
+	// v3 → v4: 기체 도장 (D-37). 기본 도장이 곧 이전 모습입니다.
+	if (InOut.PaintId.IsNone()) { InOut.PaintId = TEXT("PAINT_DEFAULT"); }
 }
 
 bool UFPGProfileSubsystem::Save()
@@ -128,9 +130,28 @@ FString UFPGProfileSubsystem::BuildPlayUrlOptions() const
 	if (!Profile) { return FString(); }
 	// 잠긴 기체(옛 세이브·레벨 곡선 변경)는 기본 기체로 출격합니다 (docs/07 §7.2).
 	const FName Aircraft = IsAircraftUnlocked(Profile->AircraftId) ? Profile->AircraftId : FName(TEXT("AIRCRAFT_FALCON"));
-	return FString::Printf(TEXT("?FPGPlayMode=%s?FPGPlayMap=%s?FPGPlayAircraft=%s?FPGPlayBots=%d"),
+	return FString::Printf(TEXT("?FPGPlayMode=%s?FPGPlayMap=%s?FPGPlayAircraft=%s?FPGPlayBots=%d?FPGPlayPaint=%s"),
 		*Profile->LastModeId.ToString(), *Profile->LastMapId.ToString(),
-		*Aircraft.ToString(), FMath::Max(1, Profile->BotCount));
+		*Aircraft.ToString(), FMath::Max(1, Profile->BotCount), *GetPaint().ToString());
+}
+
+bool UFPGProfileSubsystem::IsPaintUnlocked(FName PaintId) const
+{
+	const UFPGDataRegistry* Reg = RegistryOf(this);
+	const FFPGPaintRow* Row = Reg ? Reg->FindPaint(PaintId) : nullptr;
+	return Row && GetLevel() >= Row->UnlockLevel;
+}
+
+FName UFPGProfileSubsystem::GetPaint() const
+{
+	// 옛 세이브·CSV 변경으로 사라졌거나 잠긴 도장은 기본 도장으로 (조종사 장비와 같은 처리)
+	if (Profile && IsPaintUnlocked(Profile->PaintId)) { return Profile->PaintId; }
+	return TEXT("PAINT_DEFAULT");
+}
+
+void UFPGProfileSubsystem::SetPaint(FName PaintId)
+{
+	if (Profile && IsPaintUnlocked(PaintId)) { Profile->PaintId = PaintId; }
 }
 
 // ─────────────────────────────────────────────────────────────

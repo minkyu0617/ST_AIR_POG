@@ -22,7 +22,48 @@ def main():
         src = os.path.join(ROOT, sub)
         if os.path.isdir(src):
             import_folder(src, dst)
+    tex = os.path.join(ROOT, "Aircraft", "Textures")
+    if os.path.isdir(tex):
+        import_aircraft_textures(tex, "/Game/FPG/Textures/Aircraft")
     unreal.log("FPG import: all done")
+
+
+def import_aircraft_textures(SRC, DST):
+    """실사화 기체 텍스처 (D-37, Tools/blender/make_aircraft_real.py) — T_FPG_AC_<ID>_BaseColor·Roughness·Normal.
+    Blender 노멀맵은 OpenGL(+Y) 이라 초록 채널을 뒤집습니다 (언리얼은 DirectX)."""
+    files = sorted(f for f in os.listdir(SRC) if f.lower().endswith(".png") and f.startswith("T_FPG_AC_")
+                   and f.rsplit("_", 1)[-1][:-4] in ("BaseColor", "Roughness", "Normal"))
+    tasks = []
+    for f in files:
+        t = unreal.AssetImportTask()
+        t.filename = os.path.join(SRC, f)
+        t.destination_path = DST
+        t.destination_name = os.path.splitext(f)[0]
+        t.automated = True
+        t.replace_existing = True
+        t.save = False
+        tasks.append(t)
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks(tasks)
+    for f in files:
+        name = os.path.splitext(f)[0]
+        path = f"{DST}/{name}"
+        tx = EAL.load_asset(path)
+        if not isinstance(tx, unreal.Texture2D):
+            unreal.log_error(f"FPG import: {path} 가 텍스처가 아닙니다 ({tx})")
+            continue
+        kind = name.rsplit("_", 1)[-1]
+        if kind == "Normal":
+            tx.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_NORMALMAP)
+            tx.set_editor_property("srgb", False)
+            tx.set_editor_property("flip_green_channel", True)
+        elif kind == "Roughness":
+            tx.set_editor_property("compression_settings", unreal.TextureCompressionSettings.TC_GRAYSCALE)
+            tx.set_editor_property("srgb", False)
+        else:
+            tx.set_editor_property("srgb", True)
+        tx.set_editor_property("lod_group", unreal.TextureGroup.TEXTUREGROUP_VEHICLE)
+        EAL.save_asset(path, only_if_is_dirty=False)
+        unreal.log(f"FPG import: texture {name}")
 
 
 def import_folder(SRC, DST):

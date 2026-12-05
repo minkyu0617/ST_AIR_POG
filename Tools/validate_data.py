@@ -44,6 +44,7 @@ EXPECTED_TABLES = [
     "DT_MapLayout",  # 레벨 배치 데이터 (docs/05 §5.6) — 상세 규칙은 C++ 테스트 FPG.World.MapLayout
     "DT_Pilot", "DT_PilotGear",  # 조종사·헬멧/옷 (D-34, docs/17 §17.15) — 외형 전용
     "DT_Emblem", "DT_Team", "DT_Squadron",  # 부대 엠블럼·팀 색·시안 부대 (D-35, docs/17 §17.16) — 외형 전용
+    "DT_Paint",  # 기체 도장 (D-37, docs/17 §17.17) — 외형 전용
 ]
 
 EMBLEM_KINDS = {"Frame", "Symbol", "Color"}
@@ -503,6 +504,35 @@ def extra_squadron(tables: dict[str, list[dict]], report: Report) -> None:
     report.finish("E8")
 
 
+def extra_paint(tables: dict[str, list[dict]], report: Report) -> None:
+    """E9. 기체 도장 (D-37) — 능력치·가격 열 금지(P8), 첫 행은 Color 빈 기본 도장, 색 형식, 색 중복, 팀 색과 같은 색 금지."""
+    rows = tables.get("DT_Paint", [])
+    if rows:
+        bad = set(rows[0].keys()) & PILOT_FORBIDDEN_COLUMNS
+        if bad:
+            report.fail("E9", f"DT_Paint: 능력치·가격 열 {sorted(bad)} — 도장은 외형 전용 (P8)")
+        if rows[0].get("Color", ""):
+            report.fail("E9", f"DT_Paint:2: 첫 행({rows[0].get('Id')})은 Color 가 빈 기본 도장이어야 함")
+    else:
+        report.fail("E9", "DT_Paint: 행이 없음")
+    teams = {r.get("Color", "").upper() for r in tables.get("DT_Team", [])}
+    seen: set[str] = set()
+    for i, row in enumerate(rows, start=2):
+        pid, col = row.get("Id", ""), row.get("Color", "")
+        if i > 2 and not re.fullmatch(r"[0-9A-Fa-f]{6}", col):
+            report.fail("E9", f"DT_Paint:{i}: {pid} Color='{col}' 는 RRGGBB 가 아님")
+            continue
+        if col.upper() in seen:
+            report.fail("E9", f"DT_Paint:{i}: {pid} Color 중복")
+        if col and col.upper() in teams:
+            report.fail("E9", f"DT_Paint:{i}: {pid} 팀 색과 같은 도장 — 팀전에서 구분이 안 됨")
+        seen.add(col.upper())
+        lv = to_int(row.get("UnlockLevel", "0"))
+        if lv is None or lv < 0:
+            report.fail("E9", f"DT_Paint:{i}: {pid} UnlockLevel 은 0 이상 정수")
+    report.finish("E9")
+
+
 def extra_numeric_sanity(tables: dict[str, list[dict]], report: Report) -> None:
     """E3. 음수가 들어오면 안 되는 열에 음수가 있는가.
 
@@ -563,7 +593,7 @@ def main() -> int:
         rule_v1_unique_ids, rule_v2_stat_sum, rule_v5_supported_modes,
         rule_v6_drop_rate, rule_v8_unlock_level, rule_v9_speed_order,
         rule_v10_mode_mask, extra_enums, extra_level_curve, extra_flight_keys,
-        extra_health_keys, extra_numeric_sanity, extra_pilots, extra_squadron,
+        extra_health_keys, extra_numeric_sanity, extra_pilots, extra_squadron, extra_paint,
     ):
         rule(tables, report)
 

@@ -25,6 +25,7 @@
 | `DT_DifficultyScaling.csv` | 50km 이후 무한 스케일링 | [04](../../docs/04_game_modes.md) |
 | `DT_Emblem.csv` | 부대 엠블럼 조각 — 틀 4 · 문양 6 · 색 14 (외형 전용) | [17 §17.16](../../docs/17_data_schema.md), [14 D-35](../../docs/14_open_questions.md) |
 | `DT_Team.csv` | 팀전 팀 색 5팀 (행 순서 = 팀 번호) | [17 §17.16](../../docs/17_data_schema.md), [04](../../docs/04_game_modes.md) |
+| `DT_Paint.csv` | 기체 도장 (첫 행 = 기본 도장, 모든 기체 공통, 외형 전용) | [17 §17.17](../../docs/17_data_schema.md), D-37 |
 | `DT_Squadron.csv` | 시안 부대 4종 (매·독수리·번개·별) | [17 §17.16](../../docs/17_data_schema.md) |
 
 ## 파일 규약
