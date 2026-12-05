@@ -1,0 +1,255 @@
+﻿"""
+메타휴먼 조종사 확인용 캡처 (2026-12-05, docs/14 D-32 2차).
+
+에디터(실제 RHI)가 필요합니다 — 커맨드렛(-run=pythonscript)은 렌더링이 안 됩니다.
+실행: Tools/metahuman/capture_pilots_mh.ps1  (에디터를 띄워 이 스크립트를 돌리고 끝나면 닫음)
+  환경변수
+    FPG_CAP_LIST   "이름=에셋경로;이름=에셋경로"  (없으면 /Game/FPG/Characters/Pilots/MHC_* 8명)
+    FPG_CAP_WARMUP 첫 캐릭터 전 대기 초 (셰이더 컴파일, 기본 240)
+    FPG_CAP_WAIT   캐릭터마다 대기 초 (기본 25)
+    FPG_CAP_EV     노출 보정 (기본 0)
+출력: Saved/Screenshots/FPG_Pilot_<이름>_face.png / _body.png (나란히 한 장은 ps1 -Lineup 이 붙임)
+한 세션에서 여러 명을 찍으면 두 번째부터 머리카락이 안 찍힘 → ps1 이 조종사마다 에디터를 새로 띄움.
+
+캐릭터는 MetaHumanCharacterEditorSubsystem.spawn_meta_human_actor 로 띄운 편집 미리보기 액터를 찍습니다
+(빌드된 블루프린트가 아니라 캐릭터 에셋 그대로 — 리깅·텍스처 전후 모두 찍을 수 있음).
+"""
+import os
+import time
+
+import unreal
+
+PILOTS = ["VEGA", "ANVIL", "KESTREL", "MISTRAL", "CIRCUIT", "BLAZE", "AURORA", "RAVEN"]
+ROOT = "/Game/FPG/Characters/Pilots"
+OUT = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir()), "Screenshots")
+SUB = unreal.get_editor_subsystem(unreal.MetaHumanCharacterEditorSubsystem)
+EAS = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+LES = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+WARMUP = float(os.environ.get("FPG_CAP_WARMUP", "240"))
+WAIT = float(os.environ.get("FPG_CAP_WAIT", "25"))
+EV = float(os.environ.get("FPG_CAP_EV", "0"))
+FACE_ONLY = os.environ.get("FPG_CAP_FACEONLY") == "1"
+SHOOT = float(os.environ.get("FPG_CAP_SHOOT", "8"))   # 샷마다 캡처를 반복하는 초
+
+
+def log(m):
+    unreal.log(f"FPG CAP: {m}")
+
+
+def targets():
+    env = os.environ.get("FPG_CAP_LIST", "").strip()
+    if env:
+        out = []
+        for part in env.split(";"):
+            if "=" in part:
+                n, p = part.split("=", 1)
+                out.append((n.strip(), p.strip()))
+        return out
+    return [(cs, f"{ROOT}/MHC_{cs}.MHC_{cs}") for cs in PILOTS]
+
+
+def world():
+    return unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+
+
+def spawn(cls, loc, rot=unreal.Rotator(0, 0, 0)):
+    return EAS.spawn_actor_from_class(cls, loc, rot)
+
+
+def setup_stage():
+    # 빈 맵은 명령줄로 엽니다 (/Engine/Maps/Entry). 파이썬 new_level 은 이 흐름에서 에디터를 크래시시켰음
+    # 3점 조명 + 약한 하늘광, 어두운 회색 배경판
+    key = spawn(unreal.RectLight, unreal.Vector(220, 160, 230), unreal.Rotator(0, -20, -145))
+    kc = key.get_component_by_class(unreal.RectLightComponent)
+    kc.set_editor_property("intensity", 60.0)
+    kc.set_editor_property("source_width", 120.0)
+    kc.set_editor_property("source_height", 120.0)
+    kc.set_editor_property("attenuation_radius", 2000.0)
+    fill = spawn(unreal.RectLight, unreal.Vector(-200, 220, 170), unreal.Rotator(0, -5, -55))
+    fc = fill.get_component_by_class(unreal.RectLightComponent)
+    fc.set_editor_property("intensity", 18.0)
+    fc.set_editor_property("source_width", 150.0)
+    fc.set_editor_property("source_height", 150.0)
+    fc.set_editor_property("attenuation_radius", 2000.0)
+    rim = spawn(unreal.RectLight, unreal.Vector(-60, -220, 240), unreal.Rotator(0, -25, 70))
+    rc = rim.get_component_by_class(unreal.RectLightComponent)
+    rc.set_editor_property("intensity", 35.0)
+    rc.set_editor_property("attenuation_radius", 2000.0)
+    sky = spawn(unreal.SkyLight, unreal.Vector(0, 0, 400))
+    sc = sky.get_component_by_class(unreal.SkyLightComponent)
+    sc.set_editor_property("source_type", unreal.SkyLightSourceType.SLS_SPECIFIED_CUBEMAP)
+    cube = unreal.load_asset("/Engine/MapTemplates/Sky/SunsetAmbientCubemap.SunsetAmbientCubemap")
+    if cube:
+        sc.set_editor_property("cubemap", cube)
+    sc.set_editor_property("intensity", 0.6)
+    sc.recapture_sky()
+    plane = unreal.load_asset("/Engine/BasicShapes/Plane.Plane")
+    back = spawn(unreal.StaticMeshActor, unreal.Vector(0, -250, 0), unreal.Rotator(0, 90, 0))   # 뒤 배경 (Y-)
+    back.static_mesh_component.set_static_mesh(plane)
+    back.set_actor_scale3d(unreal.Vector(30, 30, 1))
+    floor = spawn(unreal.StaticMeshActor, unreal.Vector(0, 0, 0))
+    floor.static_mesh_component.set_static_mesh(plane)
+    floor.set_actor_scale3d(unreal.Vector(30, 30, 1))
+    mat = unreal.load_asset("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")
+    if mat:
+        back.static_mesh_component.set_material(0, mat)
+        floor.static_mesh_component.set_material(0, mat)
+    cap = spawn(unreal.SceneCapture2D, unreal.Vector(0, 300, 160), unreal.Rotator(0, 0, -90))
+    cc = cap.capture_component2d
+    cc.set_editor_property("capture_every_frame", False)
+    cc.set_editor_property("capture_on_movement", False)
+    cc.set_editor_property("capture_source", unreal.SceneCaptureSource.SCS_FINAL_COLOR_LDR)
+    pp = cc.get_editor_property("post_process_settings")
+    pp.set_editor_property("override_auto_exposure_method", True)
+    pp.set_editor_property("auto_exposure_method", unreal.AutoExposureMethod.AEM_MANUAL)
+    pp.set_editor_property("override_auto_exposure_apply_physical_camera_exposure", True)
+    pp.set_editor_property("auto_exposure_apply_physical_camera_exposure", False)
+    pp.set_editor_property("override_auto_exposure_bias", True)
+    pp.set_editor_property("auto_exposure_bias", EV)
+    cc.set_editor_property("post_process_settings", pp)
+    cc.set_editor_property("post_process_blend_weight", 1.0)
+    unreal.SystemLibrary.execute_console_command(None, "r.Streaming.PoolSize 6000")
+    unreal.SystemLibrary.execute_console_command(None, "r.Streaming.FullyLoadUsedTextures 1")
+    return cap
+
+
+def head_location(actor):
+    for comp in actor.get_components_by_class(unreal.SkeletalMeshComponent):
+        if comp.does_socket_exist("head"):
+            return comp.get_socket_location("head")
+    o, e = actor.get_actor_bounds(False)
+    return unreal.Vector(o.x, o.y, o.z + e.z - 12)
+
+
+def aim(cap, look_at, dist, fov, w, h):
+    """카메라를 겨누고 매 프레임 캡처를 켬. 머리카락(헤어 스트랜드)은 캡처를 몇 프레임 돌려야
+    리소스가 올라와 찍힘 — capture_scene() 한 번으로는 수염·머리가 빠짐 (Runner 의 shoot 상태에서 여러 번 호출)."""
+    cc = cap.capture_component2d
+    rt = unreal.RenderingLibrary.create_render_target2d(world(), w, h, unreal.TextureRenderTargetFormat.RTF_RGBA8_SRGB)
+    cc.set_editor_property("texture_target", rt)
+    cc.set_editor_property("fov_angle", fov)
+    loc = unreal.Vector(look_at.x, look_at.y + dist, look_at.z)
+    cap.set_actor_location_and_rotation(loc, unreal.Rotator(0, 0, -90), False, False)
+    return rt
+
+
+def save(cap, rt, name, kind):
+    cap.capture_component2d.capture_scene()
+    fn = f"FPG_Pilot_{name}_{kind}.png"
+    unreal.RenderingLibrary.export_render_target(world(), rt, OUT, fn)
+    log(f"saved {os.path.join(OUT, fn)}")
+
+
+class Runner:
+    def __init__(self):
+        self.items = targets()
+        self.i = 0
+        self.state = "warmup"
+        self.t = time.time()
+        self.cap = None
+        self.actor = None
+        self.ch = None
+        self.busy = False
+        self.handle = unreal.register_slate_post_tick_callback(self.tick)
+
+    def finish(self):
+        unreal.unregister_slate_post_tick_callback(self.handle)
+        log("all done")
+        if os.environ.get("FPG_CAP_NOQUIT") != "1":
+            unreal.SystemLibrary.quit_editor()
+
+    def release(self):
+        if self.actor:
+            EAS.destroy_actor(self.actor)
+        if self.ch and SUB.is_object_added_for_editing(self.ch):
+            SUB.remove_object_to_edit(self.ch)
+        self.actor = None
+        self.ch = None
+
+    def tick(self, dt):
+        # 메타휴먼 편집 열기·스폰은 내부에서 슬레이트를 돌려 이 콜백이 다시 불림 → 재진입 막기
+        if self.busy or self.state == "end":
+            return
+        self.busy = True
+        try:
+            self._tick()
+        except Exception as e:
+            import traceback
+            unreal.log_error(f"FPG CAP: {e}\n{traceback.format_exc()}")
+            self.release()
+            self.i += 1
+            self.state = "spawn"
+        finally:
+            self.busy = False
+
+    def _tick(self):
+        now = time.time()
+        if self.state == "warmup":
+            if self.cap is None:
+                self.cap = setup_stage()
+                log(f"stage ready, {len(self.items)} targets, warmup {WARMUP}s")
+                self.t = now
+            elif now - self.t > 20:   # 에디터 시작 직후 바로 편집을 열면 불안정 — 잠깐 쉼
+                self.state = "spawn"
+            return
+        if self.state == "spawn":
+            if self.i >= len(self.items):
+                self.finish()
+                self.state = "end"
+                return
+            name, path = self.items[self.i]
+            self.ch = unreal.load_asset(path)
+            if self.ch is None:
+                raise RuntimeError(f"{name}: 에셋 없음 {path}")
+            if not SUB.try_add_object_to_edit(self.ch):
+                raise RuntimeError(f"{name}: 편집 열기 실패")
+            self.actor = SUB.spawn_meta_human_actor(self.ch, True)
+            # 머리카락·눈썹·의상은 미리보기 조립을 돌려야 액터에 붙음
+            SUB.assemble_for_preview(character=self.ch)
+            self.actor.set_actor_location(unreal.Vector(0, 0, 0), False, False)
+            log(f"spawned {name} ({self.actor.get_class().get_name()})")
+            self.t = now
+            self.state = "wait"
+            return
+        if self.state == "wait":
+            need = WAIT + (WARMUP if self.i == 0 else 0)
+            if now - self.t < need:
+                return
+            name, _ = self.items[self.i]
+            head = head_location(self.actor)
+            log(f"{name} head at {head}")
+            comps = self.actor.get_components_by_class(unreal.ActorComponent)
+            log(f"{name} components: " + ", ".join(
+                f"{c.get_name()}:{c.get_class().get_name()}"
+                + (f"[{c.get_editor_property('groom_asset').get_name() if c.get_editor_property('groom_asset') else None}"
+                   f" vis={c.is_visible()}]" if isinstance(c, unreal.GroomComponent) else "")
+                for c in comps))
+            self.shots = [(name, "face", unreal.Vector(head.x, head.y, head.z - 2), 95, 30, 1024, 1024)]
+            if not FACE_ONLY:
+                self.shots.append((name, "body", unreal.Vector(head.x, head.y, (head.z + 10) / 2.0), 330, 35, 768, 1152))
+            self.state = "shoot"
+            self.rt = None
+            return
+        if self.state == "shoot":
+            if self.rt is None:
+                n, kind, at, dist, fov, w, h = self.shots[0]
+                self.rt = aim(self.cap, at, dist, fov, w, h)
+                self.t = now
+                self.frames = 0
+                return
+            self.cap.capture_component2d.capture_scene()   # 몇 번 돌려 머리카락 리소스를 올림
+            self.frames += 1
+            if now - self.t < SHOOT or self.frames < 60:
+                return
+            n, kind = self.shots[0][:2]
+            save(self.cap, self.rt, n, kind)
+            self.shots.pop(0)
+            self.rt = None
+            if self.shots:
+                return
+            self.release()
+            self.i += 1
+            self.state = "spawn"
+
+
+RUNNER = Runner()
