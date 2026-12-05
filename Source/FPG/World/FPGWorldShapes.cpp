@@ -156,4 +156,128 @@ namespace FPGWorldShapes
 		Cached = B.Build(TEXT("FPG_SkyPlatform"));
 		return Cached;
 	}
+
+	UStaticMesh* GetAsteroid(uint32 Seed)
+	{
+		static TMap<uint32, UStaticMesh*> Cache;
+		if (UStaticMesh** Found = Cache.Find(Seed)) { return *Found; }
+
+		// 위경도 구를 3D 값 잡음으로 밀고 당깁니다 — 큰 덩어리 굴곡 + 잔 울퉁불퉁 + 몇 개의 움푹한 분화구.
+		constexpr int32 Lat = 18, Lon = 28;
+		auto Noise3 = [Seed](const FVector3f& D, float Freq, uint32 Salt)
+		{
+			// 세 평면 잡음의 평균 — 3D 잡음 대용 (메시 생성은 한 번뿐이라 품질보다 단순함)
+			return (ValueNoise(D.X * Freq + 11.f, D.Y * Freq, Seed + Salt) + ValueNoise(D.Y * Freq, D.Z * Freq + 5.f, Seed + Salt + 7u)
+				+ ValueNoise(D.Z * Freq + 3.f, D.X * Freq, Seed + Salt + 13u)) / 3.f;
+		};
+		// 분화구 3개 — 방향과 크기는 시드로
+		TArray<TPair<FVector3f, float>> Craters;
+		for (int32 c = 0; c < 3; ++c)
+		{
+			const float Th = Hash2(c, 1, Seed) * 2.f * PI, Ph = FMath::Acos(Hash2(c, 2, Seed) * 2.f - 1.f);
+			Craters.Add({ FVector3f(FMath::Sin(Ph) * FMath::Cos(Th), FMath::Sin(Ph) * FMath::Sin(Th), FMath::Cos(Ph)), 0.25f + 0.25f * Hash2(c, 3, Seed) });
+		}
+		// 길쭉한 정도 — 감자 모양
+		const FVector3f Stretch(1.f + 0.45f * Hash2(9, 1, Seed), 0.8f + 0.25f * Hash2(9, 2, Seed), 0.7f + 0.2f * Hash2(9, 3, Seed));
+		auto Radius = [&](const FVector3f& D)
+		{
+			float R = 0.7f + 0.55f * Noise3(D, 1.6f, 0u) + 0.16f * Noise3(D, 4.5f, 31u) + 0.05f * Noise3(D, 11.f, 57u);
+			for (const TPair<FVector3f, float>& C : Craters)
+			{
+				const float Dist = FMath::Acos(FMath::Clamp(FVector3f::DotProduct(D, C.Key), -1.f, 1.f));
+				if (Dist < C.Value) { const float T = Dist / C.Value; R -= 0.12f * (1.f - T * T); }
+			}
+			return R;
+		};
+		auto Pos = [&](int32 i, int32 j)
+		{
+			const float Ph = PI * i / Lat, Th = 2.f * PI * j / Lon;
+			const FVector3f D(FMath::Sin(Ph) * FMath::Cos(Th), FMath::Sin(Ph) * FMath::Sin(Th), FMath::Cos(Ph));
+			return D * Radius(D) * Stretch;
+		};
+
+		TArray<FVector3f> P, N;
+		TArray<FVector2f> UV;
+		TArray<int32> Tris;
+		for (int32 i = 0; i <= Lat; ++i)
+		{
+			for (int32 j = 0; j < Lon; ++j)
+			{
+				P.Add(Pos(i, j));
+				UV.Add(FVector2f(j / float(Lon), i / float(Lat)));
+			}
+		}
+		auto Idx = [](int32 i, int32 j) { return i * Lon + ((j + Lon) % Lon); };
+		// 법선 — 이웃 점으로 (극점은 바깥 방향)
+		for (int32 i = 0; i <= Lat; ++i)
+		{
+			for (int32 j = 0; j < Lon; ++j)
+			{
+				const FVector3f C = P[Idx(i, j)];
+				FVector3f Nrm = C.GetSafeNormal();
+				if (i > 0 && i < Lat)
+				{
+					const FVector3f T1 = P[Idx(i, j + 1)] - P[Idx(i, j - 1)];
+					const FVector3f T2 = P[Idx(i + 1, j)] - P[Idx(i - 1, j)];
+					FVector3f X = FVector3f::CrossProduct(T2, T1).GetSafeNormal();
+					if (FVector3f::DotProduct(X, C) < 0.f) { X = -X; }
+					if (!X.IsNearlyZero()) { Nrm = X; }
+				}
+				N.Add(Nrm);
+			}
+		}
+		for (int32 i = 0; i < Lat; ++i)
+		{
+			for (int32 j = 0; j < Lon; ++j)
+			{
+				Tris.Append({ Idx(i, j), Idx(i + 1, j), Idx(i + 1, j + 1) });
+				Tris.Append({ Idx(i, j), Idx(i + 1, j + 1), Idx(i, j + 1) });
+			}
+		}
+
+		FFPGMeshBuilder B(1);
+		B.AddMesh(0, P, N, UV, Tris);
+		UStaticMesh* Mesh = B.Build(FString::Printf(TEXT("FPG_Asteroid_%u"), Seed));
+		Cache.Add(Seed, Mesh);
+		return Mesh;
+	}
+
+	UStaticMesh* GetAnnulus(float InnerRatio)
+	{
+		static TMap<int32, UStaticMesh*> Cache;
+		const int32 Key = FMath::RoundToInt(InnerRatio * 1000.f);
+		if (UStaticMesh** Found = Cache.Find(Key)) { return *Found; }
+
+		constexpr int32 Segs = 128;
+		FFPGMeshBuilder B(3);
+		// 띠 경계 — 안쪽 · 가운데 두 줄 · 바깥 (띠 사이에 좁은 틈: 카시니 간극 비슷하게)
+		const float R0 = InnerRatio, R3 = 1.f;
+		const float Bands[3][2] = { { R0, R0 + (R3 - R0) * 0.42f }, { R0 + (R3 - R0) * 0.46f, R0 + (R3 - R0) * 0.78f }, { R0 + (R3 - R0) * 0.8f, R3 } };
+		for (int32 s = 0; s < 3; ++s)
+		{
+			for (const float Up : { 1.f, -1.f })
+			{
+				TArray<FVector3f> P, N;
+				TArray<FVector2f> UV;
+				TArray<int32> Tris;
+				for (int32 k = 0; k <= Segs; ++k)
+				{
+					const float A = 2.f * PI * k / Segs;
+					const FVector3f D(FMath::Cos(A), FMath::Sin(A), 0.f);
+					P.Add(D * Bands[s][0]); N.Add(FVector3f(0.f, 0.f, Up)); UV.Add(FVector2f(k / float(Segs), 0.f));
+					P.Add(D * Bands[s][1]); N.Add(FVector3f(0.f, 0.f, Up)); UV.Add(FVector2f(k / float(Segs), 1.f));
+				}
+				for (int32 k = 0; k < Segs; ++k)
+				{
+					const int32 a = k * 2, b = a + 1, c = a + 2, d = a + 3;
+					Tris.Append({ a, b, d });
+					Tris.Append({ a, d, c });
+				}
+				B.AddMesh(s, P, N, UV, Tris);   // 감는 방향은 법선(Up) 쪽으로 자동
+			}
+		}
+		UStaticMesh* Mesh = B.Build(FString::Printf(TEXT("FPG_Annulus_%d"), Key));
+		Cache.Add(Key, Mesh);
+		return Mesh;
+	}
 }

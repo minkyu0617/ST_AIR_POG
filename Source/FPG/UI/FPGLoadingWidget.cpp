@@ -94,6 +94,7 @@ FText UFPGLoadingWidget::GetMapDisplayName(FName InMapId)
 	if (InMapId == TEXT("MAP_LONDON"))   { return LOCTEXT("MapLondon", "런던"); }
 	if (InMapId == TEXT("MAP_SHANGHAI")) { return LOCTEXT("MapShanghai", "상하이"); }
 	if (InMapId == TEXT("MAP_KENYA"))    { return LOCTEXT("MapKenya", "케냐"); }
+	if (InMapId == TEXT("MAP_SPACE"))    { return LOCTEXT("MapSpace", "우주"); }
 	if (InMapId.IsNone())                { return LOCTEXT("MapNone", "출격 준비"); }
 	return FText::FromName(InMapId);
 }
@@ -105,6 +106,7 @@ FText UFPGLoadingWidget::GetMapSubtitle(FName InMapId)
 	if (InMapId == TEXT("MAP_LONDON"))   { return LOCTEXT("SubLondon", "LONDON · 템스 강의 굽이를 따라"); }
 	if (InMapId == TEXT("MAP_SHANGHAI")) { return LOCTEXT("SubShanghai", "SHANGHAI · 황푸 강 양안의 스카이라인"); }
 	if (InMapId == TEXT("MAP_KENYA"))    { return LOCTEXT("SubKenya", "KENYA · 대지구대와 사바나"); }
+	if (InMapId == TEXT("MAP_SPACE"))    { return LOCTEXT("SubSpace", "SPACE · 소행성대를 가르는 궤도 전투"); }
 	return LOCTEXT("SubNone", "활주로에서 구름 위로");
 }
 

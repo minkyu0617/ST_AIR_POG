@@ -77,8 +77,13 @@ public:
 	/** 전투 공역 경계 (Zone/Boundary). 없으면 false. */
 	bool GetBoundary(FVector& OutCenter, double& OutRadius) const;
 
+	/** 우주 맵인가 (DT_MapLayout 에 Zone/Space 행이 있음, D-36). Build() 후에 유효. */
+	bool IsSpaceMap() const { return bSpaceMap; }
+	/** 이 맵의 태양(항성) 방향광 회전 — ApplyMood 와 같은 값 */
+	FRotator GetSunRotation() const;
+
 protected:
-	/** D-17 예약 ID — MAP_NEW_YORK / MAP_LONDON / MAP_SHANGHAI / MAP_KENYA / MAP_SEOUL */
+	/** D-17 예약 ID — MAP_NEW_YORK / MAP_LONDON / MAP_SHANGHAI / MAP_KENYA / MAP_SEOUL · 우주 MAP_SPACE (D-36) */
 	UPROPERTY(EditAnywhere, Category = "FPG|Map")
 	FName MapId = TEXT("MAP_SEOUL");
 
@@ -228,6 +233,36 @@ private:
 	void BuildBridge(const FFPGMapLayoutRow& Row, const TArray<FVector2D>& Pts);
 	/** 케냐 대지구대 단층애 — 평평한 대지 + 수직 암벽 + 너덜 사면 모델을 이어 붙임 (D-26). 모델이 없으면 false */
 	bool BuildEscarpment(const FFPGMapLayoutRow& Row, const TArray<FVector2D>& Pts);
+
+	// ── 우주 맵 (2026-12-05, D-36) — FPGMapSpace.cpp ──
+	/** Zone/Space 행이 있는 맵: 대기·구름·안개 끄고 바닥 대신 보이지 않는 경계 */
+	bool bSpaceMap = false;
+	/** 데이터에 Zone/Space 행이 있는지 */
+	bool DetectSpaceMap() const;
+	/** 단일 메시 컴포넌트 (행성·고리 등 인스턴스가 필요 없는 큰 것). 그림자·충돌 없음 */
+	class UStaticMeshComponent* AddSingleMesh(UStaticMesh* Mesh, const FTransform& Xf);
+	/** 하늘·구름·안개·보조광·노출을 우주/행성 대기 중 하나로 맞춥니다 (맵을 바꿔도 되돌아가게) */
+	void ApplySpaceEnvironment(bool bSpace);
+	/** 바닥 대신: 보이지 않는 충돌 경계(Z=0) + 흐린 홀로그램 격자 */
+	void BuildSpaceFloor();
+	/** Zone/Space — 별 수천 개 + 항성 원반 */
+	void BuildStarfield(const FFPGMapLayoutRow& Row);
+	/** Zone/Nebula — 겹친 반투명 발광 구름 */
+	void BuildNebula(const FFPGMapLayoutRow& Row);
+	/** Zone/Planet — 거대 행성 (+고리) */
+	void BuildPlanet(const FFPGMapLayoutRow& Row);
+	/** Zone/Wreck — 중립 난파 정거장 (거점 아님) */
+	void BuildWreck(const FFPGMapLayoutRow& Row);
+	/** Zone/Boundary (우주) — 기둥 대신 여러 고도의 발광 표지 */
+	void BuildSpaceBoundary(const FFPGMapLayoutRow& Row);
+	/** Cluster/Asteroid — 다각형 띠 안에 소행성 (충돌 있음) */
+	void BuildAsteroids(const FFPGMapLayoutRow& Row, FRandomStream& Stream);
+	/** Landmark/Station — 대형 우주정거장 (팀전 거점 랜드마크). Count 0 = 고리형 전진 기지, 1 = 요새형 */
+	void BuildStation(const FFPGMapLayoutRow& Row);
+	/** 수평 고리 (정거장 거주 고리) — 상자 조각 */
+	void AddFlatRing(const FLinearColor& Color, const FVector& Center, double Diameter, double Thickness, double Height, int32 Segments = 32);
+	/** 보조광 (우주 맵에서만 켬) — 항성 반대쪽에서 아주 약한 푸른 빛. 그림자 없음 */
+	UPROPERTY(Transient) TObjectPtr<class UDirectionalLightComponent> SpaceFill;
 
 	UPROPERTY(Transient) TArray<TObjectPtr<UActorComponent>> Generated;
 	UPROPERTY(Transient) TMap<FString, TObjectPtr<UInstancedStaticMeshComponent>> Batches;

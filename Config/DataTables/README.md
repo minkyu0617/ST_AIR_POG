@@ -136,13 +136,17 @@ py Tools/validate_data.py
 | `Meta` (맵당 1개) | — | `Points`=원점 px, `Width`=m/px 배율, `Height`=면 격자(m), `Count`=시드, `Color`=바닥색 |
 | `Area` | `Polygon` / `Ellipse`(`중심;반지름` px) / `River` | `Width`=강폭(m), `Color`. `Count>0`이면 **건물 금지 구역**(공원·호수) |
 | `Cluster` | `Box` / `Sphere` / `Cylinder` | 점 1개=원(`Width`=반경 m), 점 3개 이상=다각형. `Count`=개수, `Altitude`~`Height`=높이 범위(m) |
+| `Cluster` | `Asteroid` (우주, D-36) | 점 3개 이상 다각형 띠. `Width`=최대 지름(m), `Altitude`~`Height`=고도 범위(m), `Count`=개수. **충돌 있음**(보이지 않는 구) |
 | `Landmark` | `Box` / `Cylinder` / `Cone` / `Sphere` / `Bridge`(점 2개) / `Ring` | `Width`=폭·지름, `Height`, `Altitude`=바닥 고도. Box의 `Count`=깊이(m) |
+| `Landmark` | `Station` (우주정거장, D-36) | `Width`=지름, `Height`, `Altitude`=바닥 고도, `Count` 0=링형 전진 기지 · 1=요새, `Color`=팀 색 발광 |
 | `Mountain` | `Cone` | `Width`=밑면 지름, `Height`=표고 |
 | `Wall` | — | 폴리라인, `Width`=두께, `Height` |
 | `Gate` | `Start`(맵당 1개) / `Checkpoint` / `Finish` | `Points`=위치;향할 점, `Width`, `Altitude`=중심 고도 |
 | `Route` | — | 경로 안내 구슬. `Altitude`, `Count`=간격(m), `Width`>0이면 그 폭만큼 건물을 비움 |
 | `Poi` | `RepairBay` / `WeaponShop` / `AircraftStore` | `Altitude`는 **L2(5,000~9,000 m)** 안 — 테스트가 검사 |
 | `Zone` | `Boundary`(전투 공역) / `Fog` / `Dust` / `Thermal` 등 | `Width`=지름 |
+| `Zone` | `Space` (맵당 1개면 **우주 맵**, D-36) | 대기·구름·안개 끔, 지면 대신 Z=0 보이지 않는 충돌판. `Width`=별 껍질 거리(m, 최소 50 km), `Count`=별 수(>0), `Height`=항성 원반 지름(m), `Color`=별빛 |
+| `Zone` | `Nebula` / `Planet` / `Wreck` (우주) | Nebula: `Width`=크기, `Altitude`=중심 고도, `Count`=덩어리 수 · Planet: `Width`=지름, `Height`>0이면 고리 바깥 지름, `Altitude`=중심 고도, `Count`=고리 기울기(°) · Wreck: `Width`=지름, `Altitude` (충돌 없음) |
 
 **맵 성립 규칙** (`FPG.World.MapLayout.Data` 테스트): Meta 1개 · Start 1개 · Finish(레이스) 또는 Boundary(전투) 필수 · POI는 L2.
 

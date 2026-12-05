@@ -231,7 +231,28 @@ uint8 UFPGBotPilotComponent::Steer(const FVector& Target, float DesiredSpeed, bo
 	if (!Mv) { return 0; }
 
 	const FVector Loc = Me->GetActorLocation();
-	const FRotator Want = (Target - Loc).Rotation();
+
+	// 장애물 회피 (2026-12-05, D-36) — 충돌이 켜진 지형지물(우주 소행성대 등). 4 프레임마다 2.5 초 앞을 구로 훑어
+	// 막히면 맞은 면 바깥쪽으로 1.5 초쯤 비켜 갑니다. 평평한 바닥(법선이 위)은 아래 "지면 회피"가 맡습니다.
+	// 충돌이 꺼진 도시 맵에서는 걸리는 것이 지면뿐이라 동작이 바뀌지 않습니다.
+	if ((Frame % 4) == 0 && GetWorld())
+	{
+		const FVector Vel = Mv->GetStateSnapshot().Velocity;
+		FHitResult Hit;
+		FCollisionQueryParams Q(SCENE_QUERY_STAT(FPGBotAvoid), false, Me);
+		if (Vel.SizeSquared() > 1.f
+			&& GetWorld()->SweepSingleByChannel(Hit, Loc, Loc + Vel * 2.5f, FQuat::Identity, ECC_WorldStatic, FCollisionShape::MakeSphere(30.f * M), Q)
+			&& Hit.bBlockingHit && Hit.ImpactNormal.Z < 0.85f && !Cast<AFPGAircraftPawn>(Hit.GetActor()))
+		{
+			FVector Away = Hit.ImpactNormal - Vel.GetSafeNormal() * FVector::DotProduct(Hit.ImpactNormal, Vel.GetSafeNormal());
+			if (Away.IsNearlyZero()) { Away = FVector::UpVector; }
+			AvoidDir = (Vel.GetSafeNormal() + Away.GetSafeNormal() * 1.4f).GetSafeNormal();
+			AvoidUntilFrame = Frame + 90;
+		}
+	}
+	const FVector Aim = (Frame < AvoidUntilFrame && !AvoidDir.IsNearlyZero()) ? Loc + AvoidDir * 2000.f * M : Target;
+
+	const FRotator Want = (Aim - Loc).Rotation();
 	const FRotator Cur = Me->GetActorRotation();
 	float DesiredPitch = FMath::Clamp(Want.Pitch, -40.f, 40.f);
 

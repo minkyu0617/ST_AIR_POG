@@ -64,5 +64,8 @@ private:
 	FVector AimJitter = FVector::ZeroVector;
 	float JitterIn = 0.f;
 	uint32 Frame = 0;
+	/** 장애물 회피 (D-36 우주 소행성대) — 비켜 갈 방향과 그 프레임까지 */
+	FVector AvoidDir = FVector::ZeroVector;
+	uint32 AvoidUntilFrame = 0;
 	FRandomStream Rng;
 };

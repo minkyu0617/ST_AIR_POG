@@ -21,9 +21,9 @@ bool FFPGMapLayoutDataTest::RunTest(const FString&)
 	for (const FString& E : Errors) { AddError(E); }
 	TestTrue(TEXT("DT_MapLayout 을 읽어야 합니다"), bLoaded);
 
-	// D-17 예약 ID 5종이 전부 있어야 합니다.
+	// D-17 예약 ID 5종 + 우주(D-36)가 전부 있어야 합니다.
 	const FName Expected[] = {
-		TEXT("MAP_NEW_YORK"), TEXT("MAP_LONDON"), TEXT("MAP_SHANGHAI"), TEXT("MAP_KENYA"), TEXT("MAP_SEOUL") };
+		TEXT("MAP_NEW_YORK"), TEXT("MAP_LONDON"), TEXT("MAP_SHANGHAI"), TEXT("MAP_KENYA"), TEXT("MAP_SEOUL"), TEXT("MAP_SPACE") };
 	for (const FName& Id : Expected)
 	{
 		const FPGMapLayout::FMapData* Map = Maps.Find(Id);
@@ -38,6 +38,25 @@ bool FFPGMapLayoutDataTest::RunTest(const FString&)
 		const double WidthKm = Map->CanvasPx.X * Map->Frame.MetersPerPx / 1000.0;
 		TestTrue(*FString::Printf(TEXT("%s 맵 폭 %.1fkm 가 5~25km 범위"), *Id.ToString(), WidthKm),
 			WidthKm >= 5.0 && WidthKm <= 25.0);
+	}
+
+	// 우주 맵 (D-36): 팀전 거점 랜드마크(정거장) 2기가 양 끝에, 고도 하한 위에 떠 있어야 합니다.
+	if (const FPGMapLayout::FMapData* Space = Maps.Find(TEXT("MAP_SPACE")))
+	{
+		TArray<FVector2D> Bases;
+		for (int32 i = 0; i < Space->Rows.Num(); ++i)
+		{
+			const FFPGMapLayoutRow& R = Space->Rows[i];
+			if (R.Kind != FPGMapLayout::KindLandmark) { continue; }
+			TestEqual(*FString::Printf(TEXT("우주 랜드마크 %s 는 Station"), *Space->RowIds[i].ToString()), R.Shape, FName(TEXT("Station")));
+			TestTrue(TEXT("정거장은 바닥 경계(Z=0) 위에 떠 있어야 합니다"), R.Altitude >= 300.f);
+			TArray<FVector2D> Pts;
+			if (FPGMapLayout::ParsePoints(R.Points, Pts)) { Bases.Add(Space->Frame.ToWorld(Pts[0])); }
+		}
+		if (TestEqual(TEXT("우주 거점 정거장 2기"), Bases.Num(), 2))
+		{
+			TestTrue(TEXT("두 거점 사이 7km 이상"), FVector2D::Distance(Bases[0], Bases[1]) >= 700000.0);
+		}
 	}
 	return true;
 }

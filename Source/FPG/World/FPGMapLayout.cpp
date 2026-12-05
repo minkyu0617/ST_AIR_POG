@@ -208,6 +208,22 @@ namespace FPGMapLayout
 			{
 				++Boundaries;
 			}
+			// 우주 맵 (D-36) — 소행성대는 다각형 띠 + 고도 범위, 별 하늘은 거리·개수가 있어야 합니다
+			else if (Row.Kind == KindCluster && Row.Shape == TEXT("Asteroid"))
+			{
+				Need(3, TEXT("소행성대 다각형"));
+				if (Row.Width <= 0.f || Row.Height <= Row.Altitude)
+				{
+					OutErrors.Add(FString::Printf(TEXT("%s: Asteroid '%s' — Width(최대 지름)>0, Height(최고 고도)>Altitude(최저 고도) 필요"), *Id, *Row.Label));
+				}
+			}
+			else if (Row.Kind == KindZone && Row.Shape == TEXT("Space"))
+			{
+				if (Row.Width <= 0.f || Row.Count <= 0)
+				{
+					OutErrors.Add(FString::Printf(TEXT("%s: Space — Width(별 거리 m)·Count(별 수)는 0보다 커야 합니다"), *Id));
+				}
+			}
 		}
 
 		if (Metas != 1) { OutErrors.Add(FString::Printf(TEXT("%s: Meta 행은 정확히 1개여야 합니다 (%d)"), *Id, Metas)); }
