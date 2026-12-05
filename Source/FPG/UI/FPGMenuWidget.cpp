@@ -644,9 +644,8 @@ UWidget* UFPGMenuWidget::BuildNav()
 	UTextBlock* Wordmark = MakeText(T, GameTitle(), Numeric(46.f), Ink());
 	Wordmark->SetAutoWrapText(true);
 	Wordmark->SetLineHeightPercentage(0.9f);
-	V->AddChildToVerticalBox(Wordmark);
-	V->AddChildToVerticalBox(MakeText(T, Str(TEXT("GAME_TAGLINE")), Font(22.f, "Medium"), Record()))
-		->SetPadding(FMargin(4.f, 4.f, 0.f, 36.f));
+	// 메뉴 화면에는 부제를 넣지 않습니다 (사용자 결정 2026-12-05).
+	V->AddChildToVerticalBox(Wordmark)->SetPadding(FMargin(0.f, 0.f, 0.f, 36.f));
 
 	struct FNav { FText Label; FText Hint; EPage Page; };
 	const FNav Items[] = {
