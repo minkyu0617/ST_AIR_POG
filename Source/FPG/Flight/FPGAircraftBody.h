@@ -29,11 +29,16 @@ namespace FPGAircraftBody
 
 	/** 재질 슬롯 순서 */
 	enum ESection : int32 { SecBody, SecWing, SecAccent, SecCanopy, SecMetal, SecCount };
+	/** 가져온 모델의 슬롯 이름 (ESection 순서) */
+	inline const TCHAR* SlotName(int32 Sec) { static const TCHAR* N[] = { TEXT("Body"), TEXT("Wing"), TEXT("Accent"), TEXT("Canopy"), TEXT("Metal") }; return N[Sec]; }
 
 	/** 모르는 ID 면 FALCON. */
 	FPG_API const FShape& ShapeFor(FName AircraftId);
 
-	/** 기체별 메시 (처음 요청 때 만들고 캐시). */
+	/**
+	 * 기체별 메시 (처음 요청 때 만들고 캐시). Blender 모델 /Game/FPG/Meshes/Aircraft/SM_FPG_AC_<ID> 가 있으면 그것을,
+	 * 없으면 절차적 곡면 기체를 씁니다. 재질 슬롯 이름은 Body · Wing · Accent · Canopy · Metal (ESection 순서).
+	 */
 	FPG_API UStaticMesh* GetMesh(FName AircraftId);
 
 	/** 엔진 노즐 중심 (cm, 기체 로컬). 분사광 위치. */

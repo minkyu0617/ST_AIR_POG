@@ -27,6 +27,47 @@ namespace FPGAircraftBody
 
 namespace FPGAircraftBody { namespace
 {
+	/**
+	 * Blender 모델(SourceArt/Aircraft, Tools/blender/make_aircraft.py)의 노즐·날개 끝 — 디자인 m.
+	 * 모델을 쓰는 기체만 있습니다. make_aircraft.py 의 SPEC 을 바꾸면 여기도 갱신하십시오.
+	 */
+	struct FModelFit
+	{
+		float NozX, NozY, NozZ, NozR; int32 NozCount;   // 노즐 출구 x · 좌우 간격 y(1기면 0) · 높이 · 반지름 · 개수
+		float TipX, TipY, TipZ;                          // 오른쪽 날개 끝
+	};
+
+	const FModelFit* FitFor(FName Id)
+	{
+		static const TMap<FName, FModelFit> Fits = {
+			{ TEXT("AIRCRAFT_FALCON"),  { -7.64f, 0.00f, 0.00f, 0.52f, 1, -2.80f, 5.24f, -0.09f } },
+			{ TEXT("AIRCRAFT_DART"),    { -8.65f, 0.00f, 0.00f, 0.60f, 1, -5.50f, 4.19f,  0.00f } },
+			{ TEXT("AIRCRAFT_BASTION"), { -5.45f, 1.87f, 1.05f, 0.50f, 2,  0.09f, 7.88f, -0.50f } },
+			{ TEXT("AIRCRAFT_WHISPER"), { -7.64f, 0.36f, 0.00f, 0.38f, 2, -0.71f, 6.25f, -0.04f } },
+			{ TEXT("AIRCRAFT_COMET"),   { -7.53f, 3.56f, 0.00f, 0.50f, 2, -7.41f, 6.04f, -0.06f } },
+			{ TEXT("AIRCRAFT_VEX"),     { -8.41f, 0.55f, 0.00f, 0.45f, 2, -3.45f, 6.18f,  0.08f } },
+			{ TEXT("AIRCRAFT_ZENITH"),  { -7.65f, 0.00f, 0.00f, 0.42f, 1, -0.65f, 7.04f,  0.10f } },
+			{ TEXT("AIRCRAFT_PHANTOM"), { -6.00f, 1.00f, 0.63f, 0.30f, 2, -5.02f, 9.65f,  0.00f } },
+			{ TEXT("AIRCRAFT_ARSENAL"), { -8.92f, 1.07f, 0.00f, 0.52f, 2, -4.32f, 7.48f,  0.23f } },
+			{ TEXT("AIRCRAFT_RAPTOR"),  { -8.41f, 0.56f, 0.00f, 0.42f, 2, -3.95f, 6.40f,  0.09f } },
+		};
+		return Fits.Find(Id);
+	}
+
+	/** /Game/FPG/Meshes/Aircraft/SM_FPG_AC_<ID> — 가져온 모델이 없으면 nullptr (절차적 메시로 대체). */
+	UStaticMesh* LoadModel(FName Id)
+	{
+		if (!FitFor(Id)) { return nullptr; }
+		const FString Name = FString::Printf(TEXT("SM_FPG_AC_%s"), *Id.ToString());
+		const FString Path = FString::Printf(TEXT("/Game/FPG/Meshes/Aircraft/%s.%s"), *Name, *Name);
+		return Cast<UStaticMesh>(StaticLoadObject(UStaticMesh::StaticClass(), nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet));
+	}
+
+	bool HasModel(FName Id) { return LoadModel(Id) != nullptr; }
+} }
+
+namespace FPGAircraftBody { namespace
+{
 
 	FVector3f V(float X, float Y, float Z) { return FVector3f(X, Y, Z) * Scale; }
 
@@ -189,15 +230,26 @@ namespace FPGAircraftBody
 	{
 		static TMap<FName, UStaticMesh*> Cache;   // 메시는 Build 에서 루트에 묶입니다
 		if (UStaticMesh** Found = Cache.Find(AircraftId)) { return *Found; }
-		UStaticMesh* Mesh = BuildMesh(AircraftId);
+		// Blender 모델이 있으면 그것을, 없으면 절차적 곡면 기체를 씁니다
+		UStaticMesh* Mesh = LoadModel(AircraftId);
+		if (!Mesh) { Mesh = BuildMesh(AircraftId); }
 		Cache.Add(AircraftId, Mesh);
 		return Mesh;
 	}
 
 	void GetNozzles(FName AircraftId, TArray<FVector>& Out, float& OutRadiusCm)
 	{
-		const FShape& Sh = ShapeFor(AircraftId);
 		Out.Reset();
+		if (HasModel(AircraftId))
+		{
+			const FModelFit& F = *FitFor(AircraftId);
+			const float X = (F.NozX - 0.3f) * Scale;
+			if (F.NozCount <= 1) { Out.Add(FVector(X, 0, F.NozZ * Scale)); }
+			else { Out.Add(FVector(X, -F.NozY * Scale, F.NozZ * Scale)); Out.Add(FVector(X, F.NozY * Scale, F.NozZ * Scale)); }
+			OutRadiusCm = F.NozR * Scale;
+			return;
+		}
+		const FShape& Sh = ShapeFor(AircraftId);
 		const float X = (-Sh.L * 0.5f - 0.3f) * Scale;
 		const float Rn = Sh.R * 0.72f * 0.8f;
 		if (Sh.Eng <= 1) { Out.Add(FVector(X, 0, 0)); OutRadiusCm = Rn * Scale; }
@@ -211,6 +263,13 @@ namespace FPGAircraftBody
 
 	void GetWingTips(FName AircraftId, FVector& OutLeft, FVector& OutRight)
 	{
+		if (HasModel(AircraftId))
+		{
+			const FModelFit& F = *FitFor(AircraftId);
+			OutLeft = FVector(F.TipX * Scale, -F.TipY * Scale, F.TipZ * Scale);
+			OutRight = FVector(F.TipX * Scale, F.TipY * Scale, F.TipZ * Scale);
+			return;
+		}
 		const FShape& Sh = ShapeFor(AircraftId);
 		const float X = (Sh.Tle + Sh.Tte) * 0.5f * Scale;
 		OutLeft = FVector(X, -(Sh.Span + 0.05f) * Scale, -Sh.R * 0.05f * Scale);

@@ -12,7 +12,8 @@ import unreal
 ROOT = os.path.normpath(os.path.join(os.path.dirname(__file__), "..", "..", "SourceArt"))
 # 원본 폴더 → 에셋 폴더 (나무·관목은 D-25, 랜드마크는 D-26)
 FOLDERS = [("Buildings", "/Game/FPG/Meshes/Buildings"), ("Props", "/Game/FPG/Meshes/Props"),
-           ("Landmarks", "/Game/FPG/Meshes/Landmarks")]   # 랜드마크·다리 주탑·절벽 (D-26)
+           ("Landmarks", "/Game/FPG/Meshes/Landmarks"),   # 랜드마크·다리 주탑·절벽 (D-26)
+           ("Aircraft", "/Game/FPG/Meshes/Aircraft")]     # 전투기 10종 (make_aircraft.py)
 EAL = unreal.EditorAssetLibrary
 
 
@@ -55,7 +56,8 @@ def import_folder(SRC, DST):
             unreal.log_error(f"FPG import: {path} 가 StaticMesh 가 아닙니다 ({mesh})")
             continue
         nanite = mesh.get_editor_property("nanite_settings")
-        nanite.set_editor_property("enabled", True)
+        # 전투기는 수천 삼각형이고 캐노피 재질이 따로라 Nanite 를 쓰지 않습니다
+        nanite.set_editor_property("enabled", not DST.endswith("Aircraft"))
         mesh.set_editor_property("nanite_settings", nanite)
         if DST.endswith("Buildings"):
             # 장애물 충돌(bObstacleCollision)용 단순 상자 충돌 — 나무는 충돌 없음

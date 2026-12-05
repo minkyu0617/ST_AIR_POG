@@ -4,6 +4,7 @@
 #include "Camera/CameraComponent.h"
 #include "Combat/FPGHealthComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Core/Services/FPGDataRegistry.h"
 #include "Core/Types/FPGDataRowTypes.h"
 #include "Engine/GameInstance.h"
@@ -919,11 +920,17 @@ void AFPGAircraftPawn::BuildBody(FName ForAircraft)
 	Body->SetStaticMesh(FPGAircraftBody::GetMesh(ForAircraft));
 	using namespace FPGMaterials;
 	const FLinearColor Base(FColor::FromHex(Sh.Base)), WingC(FColor::FromHex(Sh.Wing)), Acc(FColor::FromHex(Sh.Acc));
-	Body->SetMaterial(FPGAircraftBody::SecBody, MakeSurface(this, Base, FPaint::Jet(), EKind::Aircraft));
-	Body->SetMaterial(FPGAircraftBody::SecWing, MakeSurface(this, WingC, FPaint::Jet(), EKind::Aircraft));
-	Body->SetMaterial(FPGAircraftBody::SecAccent, MakeSurface(this, Acc, FPaint::Jet(), EKind::Aircraft));
-	Body->SetMaterial(FPGAircraftBody::SecCanopy, MakeSurface(this, FLinearColor(0.02f, 0.05f, 0.09f), FPaint::Canopy()));
-	Body->SetMaterial(FPGAircraftBody::SecMetal, MakeSurface(this, FLinearColor(0.06f, 0.06f, 0.065f), FPaint::Metal()));
+	// 가져온 Blender 모델은 슬롯 이름으로, 절차적 메시는 순서로 찾습니다
+	auto Paint = [&](int32 Sec, UMaterialInterface* M)
+	{
+		const int32 ByName = Body->GetMaterialIndex(FName(FPGAircraftBody::SlotName(Sec)));
+		Body->SetMaterial(ByName != INDEX_NONE ? ByName : Sec, M);
+	};
+	Paint(FPGAircraftBody::SecBody, MakeSurface(this, Base, FPaint::Jet(), EKind::Aircraft));
+	Paint(FPGAircraftBody::SecWing, MakeSurface(this, WingC, FPaint::Jet(), EKind::Aircraft));
+	Paint(FPGAircraftBody::SecAccent, MakeSurface(this, Acc, FPaint::Jet(), EKind::Aircraft));
+	Paint(FPGAircraftBody::SecCanopy, MakeSurface(this, FLinearColor(0.02f, 0.05f, 0.09f), FPaint::Canopy()));
+	Paint(FPGAircraftBody::SecMetal, MakeSurface(this, FLinearColor(0.06f, 0.06f, 0.065f), FPaint::Metal()));
 	Attach(Body);
 
 	UStaticMesh* Cyl = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));

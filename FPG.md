@@ -160,6 +160,8 @@
 ## 5. 다음에 할 일 (우선순위 순)
 
 ### 즉시 (2026-12-02 갱신)
+- [x] ~~전투기 10종 디자인 · 3D 모델~~ → 2026-12-05 (D-33). 모델을 바꾸려면 `Tools/blender/make_aircraft.py` 수정 후 `Tools/blender/make_aircraft.ps1` (`-Render` 로 미리보기). 노즐·날개 끝을 옮기면 `FPGAircraftBody.cpp` 의 `FModelFit` 도 갱신
+- [ ] 전투기 표시 이름(HALCYON 등) 문자열 반영 · HAULER 처리 (D-33 미결정)
 - [x] ~~코인·전투기·맵 그래픽, HUD 다듬기~~ → 2026-12-02 (D-21). 재질을 고치면 `.Toolsmake_materials.ps1` 다시 실행
 - [ ] **D-19 ①~④ · D-20 ④ 결정** — 특히 코인 수입 대비 기체 가격 (한 판에 상위 기체를 거의 못 삼)
 - [ ] **레벨 저장** — 아직 `Template_Default` 로 기동. `Content/Maps/` 에 저장된 레벨 필요

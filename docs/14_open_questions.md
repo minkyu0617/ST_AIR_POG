@@ -518,6 +518,18 @@ UBT가 생성한 `.vsconfig`의 요구 컴포넌트(`Component.Unreal.Ide`, `Com
 
 ---
 
+### D-33. 전투기 10종 디자인 · 3D 모델 1차 🟡 **잠정 적용 · 아트 확정 시 재검토** (2026-12-05)
+| | |
+|---|---|
+| **문제** | 기체가 코드 절차 메시(`FPGAircraftBody`) 한 가지 틀로만 그려져 기체별 개성이 약함. 사용자가 영화 속 전투기를 참고한 10종 디자인과 3D 에셋을 요청 |
+| **결정** | 기존 ID·스탯(총합 100)은 그대로, 표시 이름·외형만 교체 — FALCON→HALCYON · DART→STILETTO · BASTION→BULWARK · WHISPER→MANTIS · COMET→NOVA · VEX→BRAVADO · ZENITH→SOLSTICE · PHANTOM→NOCTURNE · ARSENAL→WARDEN · RAPTOR→SERAPH. 영화 기체(탑건·파이어폭스·스텔스·아이언 이글·트랜스포머·비상: 태양 가까이 등)는 실루엣·역할만 참고한 오리지널. 3D 는 `Tools/blender/make_aircraft.py` 절차 생성(평면도 → 익형 날개·동체 로프트·흡입구·노즐·미사일), 기체당 4~8천 삼각형, 재질 슬롯 Body·Wing·Accent·Canopy·Metal. 원본 `SourceArt/Aircraft/SM_FPG_AC_<ID>.fbx`, 언리얼 `/Game/FPG/Meshes/Aircraft` (`Tools/blender/make_aircraft.ps1`). 모델이 없으면 기존 절차 메시로 대체 |
+| **근거** | ① 사용자 요청 ② 건물·랜드마크·조종사와 같은 Blender 스크립트 방식(D-24, D-32) ③ 노즐 분사광·항법등 위치는 `FPGAircraftBody.cpp` 의 `FModelFit` 표로 모델과 맞춤 |
+| **한계** | 프로그래머 아트 — 텍스처·패널 라인 없음, 단색 3재질. 디자인 시안은 디자인 캔버스 "LAF 전투기 10종 디자인 시안" |
+| **미결정** | HAULER 처리(WARDEN 에 합칠지 — 조종사 CIRCUIT 의 짝 기체라 D-32 와 같이 결정) · 표시 이름 문자열 테이블 반영 · 상표 확인(이름) |
+| **영향 문서** | [07 §7.8](07_progression_economy.md) 기체 외형 |
+
+---
+
 ## 설계 검토 시 확인된 원안의 공백 (요약)
 
 이 프로젝트 설계 과정에서 원 요구사항에 **명시되지 않아 설계자가 판단해 채운 항목**입니다. 의도와 다르면 알려주세요.
