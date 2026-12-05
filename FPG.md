@@ -199,6 +199,7 @@
 
 - [x] ~~조종사 캐릭터 8명 (여 4·남 4) 시안 · 3D 모델 1차~~ → 2026-12-05 (D-32). 모델을 바꾸려면 `Tools/blender/make_pilots.py` 수정 후 `Tools/blender/make_pilots.ps1` (FBX·미리보기 렌더 + 언리얼 가져오기). 미리보기 `SourceArt/Pilots/_preview*.png`
 - [x] ~~조종사 8명 메타휴먼으로 다시 만들기~~ → 2026-12-05 (D-32 2차). 1차 Blender 모델은 기각. 다시 만들려면 `.\Tools\metahuman\make_pilots_mh.ps1` (에디터를 띄워 프리셋 복제·얼굴 섞기·머리·의상 → Epic 클라우드 리깅·텍스처 → 빌드·저장, 처음엔 Chrome 에 Epic 로그인 페이지가 뜸), 확인은 `.\Tools\metahuman\capture_pilots_mh.ps1 -Lineup`. 게임용 블루프린트 `/Game/FPG/Characters/Pilots/Built/<콜사인>/MHC_<콜사인>/BP_MHC_<콜사인>`, 스크린샷 `SourceArt/Pilots/MetaHuman/`
+- [x] ~~조종사 웹 3D 뷰어용 GLB~~ → 2026-12-05. `.\Tools\metahuman\export_pilots_glb.ps1` → `Saved/PilotViewer/<CS>.glb` (git 에 넣지 않음, D-32 2차 한계 ⑧)
 - [ ] 조종사 비행복·헬멧·장갑 (메타휴먼 기본 의상은 티셔츠·반바지) · 1차 Blender 조종사 모델(`/Game/FPG/Meshes/Pilots`) 정리 여부 (D-32 2차 한계)
 - [ ] 조종사 남은 것 (D-32 미결정) — 이름·콜사인 확인, `DT_Pilot.csv` + 홈 화면 조종사 선택, 조종석 탑승·이젝션 애니메이션, 최종 아트 톤
 
