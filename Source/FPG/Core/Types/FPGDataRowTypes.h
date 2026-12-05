@@ -329,3 +329,63 @@ struct FFPGPilotGearRow : public FTableRowBase
 	UPROPERTY(EditAnywhere) bool HideOutfit = false;
 	UPROPERTY(EditAnywhere) int32 UnlockLevel = 0;
 };
+
+/**
+ * DT_Emblem.csv — 부대 엠블럼 조각 (docs/17 §17.16, D-35).
+ * 엠블럼은 자유 업로드가 아니라 틀(Frame) · 문양(Symbol) · 색(Color) 세 종류 조각의 조합입니다.
+ * 🔴 P8 — 외형 전용. 스탯 열 금지.
+ */
+USTRUCT(BlueprintType)
+struct FFPGEmblemPartRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	/** Frame · Symbol · Color */
+	UPROPERTY(EditAnywhere) FName Kind;
+	/** 표시 이름 — TODO(M2): 문자열 테이블 키로 바꿉니다 (docs/09 §9.8). */
+	UPROPERTY(EditAnywhere) FString DisplayName;
+	/**
+	 * 모양 (Frame·Symbol) — 100×100 칸(위가 y=0)의 다각형 꼭짓점 `x y x y ...`.
+	 * 다각형이 여럿이면 ` / ` 로 나눕니다. `*` 로 시작하는 다각형은 테두리 색(장식)으로 칠합니다.
+	 */
+	UPROPERTY(EditAnywhere) FString Shape;
+	/** RRGGBB (Color) */
+	UPROPERTY(EditAnywhere) FString Color;
+	/** Frame 전용 — 문양을 가운데 기준으로 줄이는 비율 (틀 안에 들어가게). 다른 행은 1. 아트 값. */
+	UPROPERTY(EditAnywhere) float SymbolScale = 1.f;
+	UPROPERTY(EditAnywhere) int32 UnlockLevel = 0;
+};
+
+/** DT_Team.csv — 팀전 팀 색 (docs/04 §4.6, D-35). 행 순서 = 팀 번호(0부터). 최대 5팀. */
+USTRUCT(BlueprintType)
+struct FFPGTeamRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere) FString DisplayName;
+	/** 이름표·로비에 쓰는 짧은 영문 표기 (기본 폰트에 한글이 없는 곳). */
+	UPROPERTY(EditAnywhere) FString Label;
+	/** RRGGBB — 기체 강조색(Accent)·이름표·로비 표시 */
+	UPROPERTY(EditAnywhere) FString Color;
+};
+
+/**
+ * DT_Squadron.csv — 미리 만들어 둔 시안 부대 (매·독수리·번개·별, D-35).
+ * 오프라인 스텁(M3 전)에서는 가입해 볼 수 있는 부대이자 봇의 소속 부대입니다. 부대장·부대원은 가상 조종사.
+ */
+USTRUCT(BlueprintType)
+struct FFPGSquadronPresetRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere) FString Name;
+	/** 부대 태그 — 대문자·숫자 2~5자 (이름표 `[HAWK]`) */
+	UPROPERTY(EditAnywhere) FString Tag;
+	UPROPERTY(EditAnywhere) FName Frame;
+	UPROPERTY(EditAnywhere) FName Symbol;
+	UPROPERTY(EditAnywhere) FName FieldColor;
+	UPROPERTY(EditAnywhere) FName SymbolColor;
+	UPROPERTY(EditAnywhere) FName RimColor;
+	/** 가상 부대원 콜사인 `A;B;C` — 첫 번째가 부대장 */
+	UPROPERTY(EditAnywhere) FString Members;
+};

@@ -6,6 +6,8 @@
 #include "Net/FPGRoomSubsystem.h"
 #include "UI/FPGMenuWidget.h"
 #include "World/FPGMapLayout.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -37,8 +39,23 @@ namespace
 
 	const FName LobbyModes[] = { TEXT("SpeedSolo"), TEXT("SpeedTeam"), TEXT("BattleFFA"), TEXT("BattleTeam") };
 
-	FLinearColor TeamColor(int32 Team) { return Team == 0 ? Hex(TEXT("FF5A64")) : Hex(TEXT("4DA3FF")); }
-	FText TeamLabel(int32 Team) { return Team == 0 ? FText::FromString(TEXT("RED")) : FText::FromString(TEXT("BLUE")); }
+	// 팀 색·표기 — DT_Team (D-35). 기체 강조색·이름표와 같은 값.
+	const UFPGDataRegistry* RegistryOf(const UObject* Ctx)
+	{
+		const UWorld* W = Ctx ? Ctx->GetWorld() : nullptr;
+		const UGameInstance* GI = W ? W->GetGameInstance() : nullptr;
+		return GI ? GI->GetSubsystem<UFPGDataRegistry>() : nullptr;
+	}
+	FLinearColor TeamColor(const UObject* Ctx, int32 Team)
+	{
+		const UFPGDataRegistry* Reg = RegistryOf(Ctx);
+		return Reg ? Reg->GetTeamColor(Team) : FLinearColor::Gray;
+	}
+	FText TeamLabel(const UObject* Ctx, int32 Team)
+	{
+		const UFPGDataRegistry* Reg = RegistryOf(Ctx);
+		return FText::FromString(Reg ? Reg->GetTeamLabel(Team) : FString::Printf(TEXT("T%d"), Team + 1));
+	}
 }
 
 UFPGRoomSubsystem* UFPGLobbyWidget::Room() const
@@ -388,7 +405,8 @@ UWidget* UFPGLobbyWidget::BuildPlayerRow(int32 SeatIndex)
 		if (!R || !R->GetState().Players.IsValidIndex(SeatIndex)) { return LOCTEXT("EmptySeat", "＋ 빈 자리"); }
 		const FFPGRoomPlayer& P = R->GetState().Players[SeatIndex];
 		const bool bHost = P.Id == R->GetState().HostId;
-		return FText::FromString(FString::Printf(TEXT("%s%s%s"), bHost ? TEXT("♛ ") : TEXT(""), *P.Nickname,
+		return FText::FromString(FString::Printf(TEXT("%s%s%s%s"), bHost ? TEXT("♛ ") : TEXT(""),
+			P.SquadronTag.IsEmpty() ? TEXT("") : *FString::Printf(TEXT("[%s] "), *P.SquadronTag), *P.Nickname,
 			P.Id == R->GetLocalId() ? TEXT("  (나)") : TEXT("")));
 	}, Font(24.f, "Bold"), Ink()));
 	Who->AddChildToVerticalBox(MakeDynText([this, SeatIndex]()
@@ -526,8 +544,8 @@ void UFPGLobbyWidget::UpdateRows()
 		const FFPGRoomPlayer& P = S.Players[i];
 		Row.Status->SetText(P.bReady ? LOCTEXT("StReady", "✔ 준비") : LOCTEXT("StWait", "대기"));
 		Row.Status->SetColorAndOpacity(FSlateColor(P.bReady ? Climb() : InkSub()));
-		Row.Team->SetText(bTeam ? TeamLabel(P.Team) : FText::FromString(FString::Printf(TEXT("%02d"), i + 1)));
-		Row.Team->SetColorAndOpacity(FSlateColor(bTeam ? TeamColor(P.Team) : InkSub()));
+		Row.Team->SetText(bTeam ? TeamLabel(this, P.Team) : FText::FromString(FString::Printf(TEXT("%02d"), i + 1)));
+		Row.Team->SetColorAndOpacity(FSlateColor(bTeam ? TeamColor(this, P.Team) : InkSub()));
 	}
 }
 

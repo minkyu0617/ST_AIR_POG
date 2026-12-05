@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import csv
 import io
+import re
 import sys
 from pathlib import Path
 
@@ -42,7 +43,11 @@ EXPECTED_TABLES = [
     "DT_Enemy", "DT_DifficultyScaling", "DT_Flight", "DT_Health",
     "DT_MapLayout",  # 레벨 배치 데이터 (docs/05 §5.6) — 상세 규칙은 C++ 테스트 FPG.World.MapLayout
     "DT_Pilot", "DT_PilotGear",  # 조종사·헬멧/옷 (D-34, docs/17 §17.15) — 외형 전용
+    "DT_Emblem", "DT_Team", "DT_Squadron",  # 부대 엠블럼·팀 색·시안 부대 (D-35, docs/17 §17.16) — 외형 전용
 ]
+
+EMBLEM_KINDS = {"Frame", "Symbol", "Color"}
+TEAM_MAX = 5  # docs/04 — 최대 5팀
 
 PILOT_GEAR_SLOT = {"Helmet", "Suit"}
 # 조종사·장비 표에 있으면 안 되는 열 — P8 (조종사는 외형만, 능력치 없음)
@@ -413,6 +418,91 @@ def extra_pilots(tables: dict[str, list[dict]], report: Report) -> None:
     report.finish("E7")
 
 
+def _polygons(shape: str) -> list[tuple[bool, list[tuple[float, float]]]] | None:
+    """DT_Emblem.Shape → [(장식?, [(x, y)…])…]. 형식 오류면 None."""
+    out = []
+    for chunk in shape.split("/"):
+        chunk = chunk.strip()
+        if not chunk:
+            continue
+        accent = chunk.startswith("*")
+        nums = chunk.lstrip("*").split()
+        if len(nums) % 2:
+            return None
+        try:
+            pts = [(float(nums[k]), float(nums[k + 1])) for k in range(0, len(nums), 2)]
+        except ValueError:
+            return None
+        out.append((accent, pts))
+    return out
+
+
+def extra_squadron(tables: dict[str, list[dict]], report: Report) -> None:
+    """E8. 부대 엠블럼·팀 색·시안 부대 (D-35) — 능력치 열 금지(P8), 조각 종류, 도형 형식, 색 형식, 참조, 태그 형식."""
+    emblem, teams, squads = tables.get("DT_Emblem", []), tables.get("DT_Team", []), tables.get("DT_Squadron", [])
+    for name, rows in (("DT_Emblem", emblem), ("DT_Team", teams), ("DT_Squadron", squads)):
+        if rows:
+            bad = set(rows[0].keys()) & PILOT_FORBIDDEN_COLUMNS
+            if bad:
+                report.fail("E8", f"{name}: 능력치·가격 열 {sorted(bad)} — 부대·엠블럼은 외형 전용 (P8)")
+    kinds: dict[str, str] = {}
+    for i, row in enumerate(emblem, start=2):
+        pid, kind = row.get("Id", ""), row.get("Kind", "")
+        kinds[pid] = kind
+        if kind not in EMBLEM_KINDS:
+            report.fail("E8", f"DT_Emblem:{i}: {pid} Kind='{kind}' 는 Frame·Symbol·Color 가 아님")
+            continue
+        if kind == "Color":
+            if not re.fullmatch(r"[0-9A-Fa-f]{6}", row.get("Color", "")):
+                report.fail("E8", f"DT_Emblem:{i}: {pid} Color='{row.get('Color')}' 는 RRGGBB 가 아님")
+            continue
+        polys = _polygons(row.get("Shape", ""))
+        if not polys:
+            report.fail("E8", f"DT_Emblem:{i}: {pid} Shape 형식 오류 (x y 쌍, 다각형은 ' / ', 장식은 '*')")
+            continue
+        for accent, pts in polys:
+            if len(pts) < 3:
+                report.fail("E8", f"DT_Emblem:{i}: {pid} 다각형 꼭짓점 {len(pts)}개 (3개 이상)")
+            if any(not (0 <= x <= 100 and 0 <= y <= 100) for x, y in pts):
+                report.fail("E8", f"DT_Emblem:{i}: {pid} 좌표가 0~100 칸 밖")
+            if kind == "Frame" and accent:
+                report.fail("E8", f"DT_Emblem:{i}: {pid} 틀에는 장식(*) 다각형을 쓰지 않음")
+        if kind == "Frame":
+            scale = to_float(row.get("SymbolScale", ""))
+            if scale is None or not (0.3 <= scale <= 1.0):
+                report.fail("E8", f"DT_Emblem:{i}: {pid} SymbolScale='{row.get('SymbolScale')}' 는 0.3~1.0")
+    for need in EMBLEM_KINDS:
+        if emblem and need not in kinds.values():
+            report.fail("E8", f"DT_Emblem: Kind={need} 행이 하나도 없음")
+    if not (2 <= len(teams) <= TEAM_MAX):
+        report.fail("E8", f"DT_Team: 팀 {len(teams)}개 (2~{TEAM_MAX})")
+    colors = [r.get("Color", "").upper() for r in teams]
+    for i, row in enumerate(teams, start=2):
+        if not re.fullmatch(r"[0-9A-Fa-f]{6}", row.get("Color", "")):
+            report.fail("E8", f"DT_Team:{i}: {row.get('Id')} Color 형식 오류")
+        if not re.fullmatch(r"[A-Z0-9]{1,8}", row.get("Label", "")):
+            report.fail("E8", f"DT_Team:{i}: {row.get('Id')} Label='{row.get('Label')}' 는 영문 대문자·숫자 (이름표 기본 폰트에 한글 없음)")
+    if len(set(colors)) != len(colors):
+        report.fail("E8", "DT_Team: 팀 색이 겹침")
+    tags: set[str] = set()
+    for i, row in enumerate(squads, start=2):
+        sid, tag = row.get("Id", ""), row.get("Tag", "")
+        if not re.fullmatch(r"[A-Z0-9]{2,5}", tag):
+            report.fail("E8", f"DT_Squadron:{i}: {sid} Tag='{tag}' 는 영문 대문자·숫자 2~5자")
+        if tag in tags:
+            report.fail("E8", f"DT_Squadron:{i}: {sid} Tag='{tag}' 중복")
+        tags.add(tag)
+        for col, want in (("Frame", "Frame"), ("Symbol", "Symbol"), ("FieldColor", "Color"),
+                          ("SymbolColor", "Color"), ("RimColor", "Color")):
+            if kinds.get(row.get(col, "")) != want:
+                report.fail("E8", f"DT_Squadron:{i}: {sid} {col}='{row.get(col)}' 가 DT_Emblem {want} 가 아님")
+        if row.get("FieldColor") == row.get("SymbolColor"):
+            report.fail("E8", f"DT_Squadron:{i}: {sid} 바탕색과 문양색이 같음 (문양이 안 보임)")
+        if not [m for m in row.get("Members", "").split(";") if m.strip()]:
+            report.fail("E8", f"DT_Squadron:{i}: {sid} Members 가 비어 있음 (첫 번째가 부대장)")
+    report.finish("E8")
+
+
 def extra_numeric_sanity(tables: dict[str, list[dict]], report: Report) -> None:
     """E3. 음수가 들어오면 안 되는 열에 음수가 있는가.
 
@@ -473,7 +563,7 @@ def main() -> int:
         rule_v1_unique_ids, rule_v2_stat_sum, rule_v5_supported_modes,
         rule_v6_drop_rate, rule_v8_unlock_level, rule_v9_speed_order,
         rule_v10_mode_mask, extra_enums, extra_level_curve, extra_flight_keys,
-        extra_health_keys, extra_numeric_sanity, extra_pilots,
+        extra_health_keys, extra_numeric_sanity, extra_pilots, extra_squadron,
     ):
         rule(tables, report)
 

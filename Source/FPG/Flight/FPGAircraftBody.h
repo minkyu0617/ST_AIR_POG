@@ -44,6 +44,13 @@ namespace FPGAircraftBody
 	/** 엔진 노즐 중심 (cm, 기체 로컬). 분사광 위치. */
 	FPG_API void GetNozzles(FName AircraftId, TArray<FVector>& Out, float& OutRadiusCm);
 
+	/**
+	 * 부대 엠블럼 자리 (D-35, cm, 기체 로컬) — 꼬리날개 가운데 높이(bOnWing=false) 또는 꼬리날개가 없는
+	 * 기체의 날개 윗면(bOnWing=true, Center.Y = 한쪽 날개 가운데). 실제 표면은 폰이 이 점에서 옆·위로 쏘아 찾습니다.
+	 * 수치는 3D 뷰어 시안(emblem_meta2.py)과 같습니다 — 꼬리날개 스팬 10~64% (위쪽 팀 색 띠를 피함).
+	 */
+	FPG_API void GetEmblemSpot(FName AircraftId, FVector& OutCenter, float& OutSizeCm, bool& bOutOnWing);
+
 	/** 좌우 날개 끝 (cm, 기체 로컬) — 항법등. */
 	FPG_API void GetWingTips(FName AircraftId, FVector& OutLeft, FVector& OutRight);
 }

@@ -1,4 +1,5 @@
 #include "Gameplay/FPGMatchDirector.h"
+#include "Squadron/FPGEmblem.h"
 #include "Core/FPGActorIterator.h"
 
 #include "Gameplay/FPGBotPilotComponent.h"
@@ -404,6 +405,17 @@ void AFPGMatchDirector::BeginBattle()
 		if (AFPGAircraftPawn* Bot = SpawnBot(i, Loc, P->GetActorRotation()))
 		{
 			Register(Bot, BotColors[i % UE_ARRAY_COUNT(BotColors)]);
+			// 봇 소속 부대 — 시안 부대(DT_Squadron)를 돌아가며. 외형만 (D-35, P8)
+			if (const UFPGDataRegistry* Reg = FPGItems::Registry(this))
+			{
+				const TArray<FName> Presets = Reg->GetSquadronPresetIds();
+				if (Presets.Num() > 0)
+				{
+					const FName Pick = Presets[i % Presets.Num()];
+					const FFPGSquadronPresetRow* Row = Reg->FindSquadronPreset(Pick);
+					Bot->SetInsignia(FPGEmblem::FromPreset(Pick, Reg).ToCode(), -1, Row ? Row->Tag : FString());
+				}
+			}
 			// 시작 기체 — 기본 등급 2종 번갈아 (마켓·랜덤박스로 올라가게)
 			Bot->ChangeAircraft(i % 2 == 0 ? FName(TEXT("AIRCRAFT_DART")) : FName(TEXT("AIRCRAFT_FALCON")));
 			// 테스트: 처음 35 초는 파밍·쇼핑만 (아이템을 갖춘 뒤 교전이 일어나게)

@@ -27,6 +27,9 @@ struct FFPGRoomPlayer
 	FString Nickname;
 	FName AircraftId;
 	int32 Team = 0;
+	/** 부대 태그 · 엠블럼 코드 (D-35). 비면 무소속. M3 에서는 서버가 부대 DB 와 대조해 채웁니다. */
+	FString SquadronTag;
+	FString EmblemCode;
 	int32 PingMs = 0;
 	bool bReady = false;
 	bool bBot = false;

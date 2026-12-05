@@ -1,4 +1,5 @@
 #include "Modes/FPGFrontEndGameMode.h"
+#include "Squadron/FPGSquadronSubsystem.h"
 
 #include "Core/Services/FPGProfileSubsystem.h"
 #include "UI/FPGMenuWidget.h"
@@ -50,6 +51,7 @@ void AFPGFrontEndGameMode::LaunchMatch(const UObject* WorldContext)
 	{
 		Options += Profiles->BuildPlayUrlOptions();
 	}
+	if (const UFPGSquadronSubsystem* Squadrons = UFPGSquadronSubsystem::Get(WorldContext)) { Options += Squadrons->BuildPlayUrlOptions(); }
 	OpenMatch(WorldContext, Options);
 }
 
@@ -60,8 +62,10 @@ void AFPGFrontEndGameMode::LaunchMatchWith(const UObject* WorldContext, FName Mo
 	{
 		if (Profiles->IsAircraftUnlocked(Profiles->GetProfile()->AircraftId)) { Aircraft = Profiles->GetProfile()->AircraftId; }
 	}
-	OpenMatch(WorldContext, FString::Printf(TEXT("game=%s?FPGPlayMode=%s?FPGPlayMap=%s?FPGPlayAircraft=%s?FPGPlayBots=%d"),
-		PlayGameModePath, *ModeId.ToString(), *MapId.ToString(), *Aircraft.ToString(), FMath::Max(1, Bots)));
+	const UFPGSquadronSubsystem* Squadrons = UFPGSquadronSubsystem::Get(WorldContext);
+	OpenMatch(WorldContext, FString::Printf(TEXT("game=%s?FPGPlayMode=%s?FPGPlayMap=%s?FPGPlayAircraft=%s?FPGPlayBots=%d%s"),
+		PlayGameModePath, *ModeId.ToString(), *MapId.ToString(), *Aircraft.ToString(), FMath::Max(1, Bots),
+		Squadrons ? *Squadrons->BuildPlayUrlOptions() : TEXT("")));
 }
 
 void AFPGFrontEndGameMode::Relaunch(const UObject* WorldContext)
@@ -244,7 +248,7 @@ void AFPGFrontEndPlayerController::TakeNextShot()
 		TEXT("0_title"),
 		TEXT("1_play"), TEXT("2_pilot_profile"), TEXT("3_pilot_aircraft"), TEXT("4_pilot_loadout"),
 		TEXT("5_env_graphics"), TEXT("6_env_sound"), TEXT("7_env_controls"),
-		TEXT("8_lobby"), TEXT("9_lobby_ready"), TEXT("10_practice"), TEXT("11_pilot_select") };
+		TEXT("8_lobby"), TEXT("9_lobby_ready"), TEXT("10_practice"), TEXT("11_pilot_select"), TEXT("12_pilot_squadron") };
 	constexpr int32 NumShots = static_cast<int32>(UE_ARRAY_COUNT(Names));
 
 	const int32 Index = ShotStep / 2;

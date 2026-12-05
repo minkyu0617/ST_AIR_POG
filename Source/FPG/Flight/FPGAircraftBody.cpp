@@ -261,6 +261,41 @@ namespace FPGAircraftBody
 		}
 	}
 
+	void GetEmblemSpot(FName AircraftId, FVector& OutCenter, float& OutSizeCm, bool& bOutOnWing)
+	{
+		// 디자인 m — x 기수 방향 · h 높이 · size 엠블럼 한 변 (wing 이면 h 자리에 반폭 위치).
+		// 3D 뷰어 시안 emblem_meta2.py 값 — 꼬리날개 스팬 10~64% 안 (72% 위 팀 색 띠와 겹치지 않게).
+		struct FSpot { float X, H, Size; bool bWing; };
+		static const TMap<FName, FSpot> Spots = {
+			{ TEXT("AIRCRAFT_FALCON"),  { -5.753f, 1.475f, 1.458f, false } },
+			{ TEXT("AIRCRAFT_DART"),    { -6.182f, 1.781f, 1.728f, false } },
+			{ TEXT("AIRCRAFT_BASTION"), { -7.517f, 0.039f, 1.026f, false } },
+			{ TEXT("AIRCRAFT_WHISPER"), { -5.818f, 1.247f, 1.184f, false } },
+			{ TEXT("AIRCRAFT_COMET"),   { -6.105f, 1.330f, 1.121f, false } },
+			{ TEXT("AIRCRAFT_VEX"),     { -6.081f, 1.748f, 1.404f, false } },
+			{ TEXT("AIRCRAFT_ZENITH"),  { -6.912f, 0.942f, 0.993f, false } },
+			{ TEXT("AIRCRAFT_PHANTOM"), { -2.800f, 5.200f, 1.600f, true  } },
+			{ TEXT("AIRCRAFT_ARSENAL"), { -6.337f, 2.002f, 1.404f, false } },
+			{ TEXT("AIRCRAFT_RAPTOR"),  { -5.517f, 1.602f, 1.192f, false } },
+		};
+		if (HasModel(AircraftId))
+		{
+			if (const FSpot* S = Spots.Find(AircraftId))
+			{
+				bOutOnWing = S->bWing;
+				OutCenter = S->bWing ? FVector(S->X * Scale, S->H * Scale, 0.f) : FVector(S->X * Scale, 0.f, S->H * Scale);
+				OutSizeCm = S->Size * Scale;
+				return;
+			}
+		}
+		// 절차적 기체 — 꼬리 위쪽 (꼬리가 없으면 날개 윗면)
+		const FShape& Sh = ShapeFor(AircraftId);
+		bOutOnWing = Sh.Tails == TailNone;
+		OutCenter = bOutOnWing ? FVector((Sh.Rte + Sh.Tte) * 0.5f * Scale, Sh.Span * 0.5f * Scale, 0.f)
+		                       : FVector(-Sh.L * 0.42f * Scale, 0.f, Sh.R * 1.6f * Scale);
+		OutSizeCm = Sh.R * 1.2f * Scale;
+	}
+
 	void GetWingTips(FName AircraftId, FVector& OutLeft, FVector& OutRight)
 	{
 		if (HasModel(AircraftId))

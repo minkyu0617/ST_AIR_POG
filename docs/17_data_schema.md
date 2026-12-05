@@ -603,3 +603,48 @@ CI와 에디터 시작 시 자동 실행되며, 하나라도 실패하면 **빌�
 | `UnlockLevel` | int | 0 = 기본 제공 |
 
 검증 E7(`Tools/validate_data.py`): 능력치·가격 열 금지, `Slot` 값, 색 형식, 헬멧 경로에 `{CS}` 금지, `DefaultHelmet`·`DefaultSuit` 슬롯 일치, `PairAircraft` 존재, `HelmetFit` 형식.
+
+## 17.16 DT_Emblem / DT_Team / DT_Squadron — 부대 엠블럼 · 팀 색 · 시안 부대 (2026-12-05 신설, D-35)
+
+> 🔴 **P8** — 부대·엠블럼·팀 색은 **외형만** 바꿉니다. 능력치·가격 열을 넣지 마십시오 (검증 **E8** 이 막음).
+> 엠블럼은 자유 이미지 업로드가 아니라 **조각 조합**입니다. 조합은 코드 한 줄 `FRAME.SYMBOL.FIELD.SYMBOLCOLOR.RIM` 로 오갑니다
+> (예: `FRAME_SHIELD.SYM_HAWK.C_MAROON.C_IVORY.C_GOLD`) — 방 참가자 정보·맵 URL 옵션 `?FPGPlayEmblem=`·부대 DB 에 그대로 실립니다.
+
+### DT_Emblem.csv — 엠블럼 조각
+| 열 | 타입 | 설명 |
+|---|---|---|
+| `Id` | FName | `FRAME_SHIELD`, `SYM_HAWK`, `C_GOLD` 등 |
+| `Kind` | FName | `Frame`(틀) · `Symbol`(문양) · `Color`(색) |
+| `DisplayName` | FString | 표시 이름 (TODO M2: 문자열 테이블 키) |
+| `Shape` | 점 목록 | Frame·Symbol — 100×100 칸(위가 y=0)의 다각형 꼭짓점 `x y x y …`. 다각형이 여럿이면 ` / `, `*` 로 시작하면 테두리 색 장식(예: 매의 부리). 단순 다각형(자기 교차 없음)이어야 함 |
+| `Color` | RRGGBB | Color 행만 |
+| `SymbolScale` | float | Frame 행만 — 문양을 가운데(50,50) 기준으로 줄이는 비율 0.3~1.0 (틀 안에 들어가게). 다른 행은 1. 아트 값 |
+| `UnlockLevel` | int | 0 = 기본 제공 |
+
+틀은 테두리(테두리색) + 안쪽 88% 바탕(바탕색) 두 층, 문양은 문양색, 장식은 테두리색으로 칠합니다 (`FPGEmblem::FieldInset`).
+기체 위 메시와 UI 그림을 **같은 도형**에서 만들므로 화면마다 모양이 어긋나지 않습니다.
+
+### DT_Team.csv — 팀 색
+| 열 | 타입 | 설명 |
+|---|---|---|
+| `Id` | FName | `TEAM_RED` 등. **행 순서 = 팀 번호(0부터)** |
+| `DisplayName` | FString | 레드 팀 등 |
+| `Label` | FString | 이름표·로비용 영문 대문자 (`RED`) — 이름표 기본 폰트에 한글이 없음 |
+| `Color` | RRGGBB | 기체 강조색(Accent 슬롯: 꼬리 끝·날개 끝 띠)·이름표·로비 |
+
+### DT_Squadron.csv — 시안 부대
+| 열 | 타입 | 설명 |
+|---|---|---|
+| `Id` | FName | `SQ_HAWK` 등 — 부대 DB 의 부대 ID 로도 씀 |
+| `Name` | FString | 매 부대 등 |
+| `Tag` | FString | 영문 대문자·숫자 2~5자, 이름표 `[HAWK]` |
+| `Frame` · `Symbol` | FName | DT_Emblem 의 Frame · Symbol 행 |
+| `FieldColor` · `SymbolColor` · `RimColor` | FName | DT_Emblem 의 Color 행. 바탕색 ≠ 문양색 |
+| `Members` | `A;B;C` | 가상 부대원 콜사인. 첫 번째가 부대장 |
+
+검증 E8(`Tools/validate_data.py`): 능력치·가격 열 금지, `Kind` 값, 도형 형식·0~100 범위, 색 형식, 팀 2~5개·색 중복 금지·`Label` 형식, 부대 태그 형식·중복, 조각 참조·종류, 바탕색≠문양색, 부대원 1명 이상.
+
+### 부대 DB (세이브 슬롯 `FPGSquadronDb`, M3 전 오프라인 대역)
+`UFPGSquadronDb` — `SaveVersion`(첫 필드) · `Squadrons[]`(Id·Name·Tag·EmblemCode·Members[]·PresetId·Version) · `Serial`.
+`Members[0]` 이 부대장. 시안 부대는 시작할 때 DT_Squadron 으로 다시 채우되, 가입한 실제 플레이어는 남깁니다.
+규칙(설계 값): 부대원 최대 30 · 이름 2~16자 · 태그 2~5자 · 한 사람 한 부대 · 엠블럼 변경은 부대장만 · 시안 부대 엠블럼 잠금.

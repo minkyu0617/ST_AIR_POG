@@ -1,5 +1,8 @@
 #include "Net/FPGRoomSubsystem.h"
 
+#include "Core/Services/FPGDataRegistry.h"
+#include "Squadron/FPGEmblem.h"
+#include "Squadron/FPGSquadronSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
 
@@ -77,6 +80,10 @@ void UFPGRoomSubsystem::CreateLocalRoom(const FString& LocalId, const FString& N
 	Me.Id = LocalId;
 	Me.Nickname = Nickname;
 	Me.AircraftId = AircraftId;
+	if (const UFPGSquadronSubsystem* Sq = GetGameInstance() ? GetGameInstance()->GetSubsystem<UFPGSquadronSubsystem>() : nullptr)
+	{
+		if (const FFPGSquadronRecord* Mine = Sq->FindByMember(LocalId)) { Me.SquadronTag = Mine->Tag; Me.EmblemCode = Mine->EmblemCode; }
+	}
 	State.Players.Add(Me);
 	for (int32 i = 0; i < FMath::Clamp(Bots, 0, MaxPlayers - 1); ++i) { AddBotInternal(); }
 	Changed();
@@ -110,6 +117,17 @@ void UFPGRoomSubsystem::AddBotInternal()
 	Bot.AircraftId = BotAircraft[(Serial - 1) % UE_ARRAY_COUNT(BotAircraft)];
 	Bot.PingMs = 24 + (Serial * 17) % 70;                      // 표시용 가짜 핑
 	Bot.bBot = true;
+	// 봇 소속 부대 — 경기 안(FPGMatchDirector)과 같은 순서로 시안 부대를 돌아가며
+	if (const UFPGDataRegistry* Reg = GetGameInstance() ? GetGameInstance()->GetSubsystem<UFPGDataRegistry>() : nullptr)
+	{
+		const TArray<FName> Presets = Reg->GetSquadronPresetIds();
+		if (Presets.Num() > 0)
+		{
+			const FName Pick = Presets[(Serial - 1) % Presets.Num()];
+			if (const FFPGSquadronPresetRow* Row = Reg->FindSquadronPreset(Pick)) { Bot.SquadronTag = Row->Tag; }
+			Bot.EmblemCode = FPGEmblem::FromPreset(Pick, Reg).ToCode();
+		}
+	}
 	Bot.BotReadyIn = BotReadyDelay * (0.6f + 0.25f * Serial);
 	State.Players.Add(Bot);
 }

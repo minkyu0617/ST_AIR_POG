@@ -11,6 +11,7 @@
 #include "UI/FPGPilotPreview.h"
 #include "Pilots/FPGPilotAppearance.h"
 #include "Pilots/FPGPilotStudio.h"
+#include "Squadron/FPGSquadronSubsystem.h"
 #include "World/FPGMapLayout.h"
 
 #include "Blueprint/WidgetTree.h"
@@ -43,6 +44,7 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"
+#include "Engine/Texture2D.h"
 
 #define LOCTEXT_NAMESPACE "FPGMenu"
 
@@ -860,12 +862,13 @@ UWidget* UFPGMenuWidget::BuildPilotPage()
 	UWidgetTree* T = WidgetTree;
 	UVerticalBox* V = T->ConstructWidget<UVerticalBox>();
 	V->AddChildToVerticalBox(MakeHeader(LOCTEXT("PilotTitle", "개인 설정"), LOCTEXT("PilotSub", "콜사인 · 조종사 · 기체 · 로드아웃은 이 PC 에 저장됩니다.")));
-	V->AddChildToVerticalBox(MakeTabs({ LOCTEXT("Tab_Profile", "프로필"), LOCTEXT("Tab_PilotSel", "조종사"), LOCTEXT("Tab_Aircraft", "기체"), LOCTEXT("Tab_Loadout", "로드아웃") }, &PilotTab));
+	V->AddChildToVerticalBox(MakeTabs({ LOCTEXT("Tab_Profile", "프로필"), LOCTEXT("Tab_PilotSel", "조종사"), LOCTEXT("Tab_Aircraft", "기체"), LOCTEXT("Tab_Loadout", "로드아웃"), LOCTEXT("Tab_Squadron", "부대") }, &PilotTab));
 	PilotSwitcher = T->ConstructWidget<UWidgetSwitcher>();
 	PilotSwitcher->AddChild(BuildProfileTab());
 	PilotSwitcher->AddChild(BuildPilotSelectTab());
 	PilotSwitcher->AddChild(BuildAircraftTab());
 	PilotSwitcher->AddChild(BuildLoadoutTab());
+	PilotSwitcher->AddChild(BuildSquadronTab());
 	V->AddChildToVerticalBox(PilotSwitcher)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	return V;
 }
@@ -876,21 +879,7 @@ UWidget* UFPGMenuWidget::BuildProfileTab()
 	UVerticalBox* V = T->ConstructWidget<UVerticalBox>();
 
 	V->AddChildToVerticalBox(MakeSectionLabel(LOCTEXT("Callsign", "콜사인")));
-	CallsignBox = T->ConstructWidget<UEditableTextBox>();
-	{
-		FEditableTextBoxStyle St = FCoreStyle::Get().GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox");
-		St.SetBackgroundImageNormal(RoundedBrush(Hex(TEXT("0A1A2E"), 0.70f), 10.f, Hex(TEXT("FFFFFF"), 0.22f), 1.f));
-		St.SetBackgroundImageHovered(RoundedBrush(Hex(TEXT("0A1A2E"), 0.80f), 10.f, Hex(TEXT("FFFFFF"), 0.42f), 1.f));
-		St.SetBackgroundImageFocused(RoundedBrush(Hex(TEXT("0A1A2E"), 0.85f), 10.f, Select(), 2.f));
-		St.SetBackgroundImageReadOnly(RoundedBrush(Hex(TEXT("0A1A2E"), 0.40f), 10.f));
-		St.SetFont(Font(28.f, "Bold"));
-		St.SetForegroundColor(FSlateColor(Ink()));
-		St.SetFocusedForegroundColor(FSlateColor(Ink()));
-		St.SetBackgroundColor(FSlateColor(FLinearColor::White));
-		St.SetPadding(FMargin(18.f, 12.f));
-		CallsignBox->SetWidgetStyle(St);
-	}
-	CallsignBox->SetHintText(LOCTEXT("CallsignHint", "콜사인을 입력하고 Enter"));
+	CallsignBox = MakeInputBox(LOCTEXT("CallsignHint", "콜사인을 입력하고 Enter"), 28.f);
 	if (const UFPGProfileSubsystem* P = Profiles()) { CallsignBox->SetText(FText::FromString(P->GetProfile()->PilotName)); }
 	CallsignBox->OnTextCommitted.AddUniqueDynamic(this, &UFPGMenuWidget::HandleCallsignCommitted);
 	V->AddChildToVerticalBox(Sized(T, CallsignBox, 560.f, 0.f))->SetHorizontalAlignment(HAlign_Left);
@@ -1287,6 +1276,274 @@ UWidget* UFPGMenuWidget::BuildLoadoutTab()
 	return V;
 }
 
+// ── 부대 탭 (D-35) ────────────────────────────────────────
+// 왼쪽: 엠블럼 · 소속 부대 · 부대원 · 탈퇴 / 오른쪽: 엠블럼 조합 · 결성 · 시안 부대 가입
+// 🔴 P3 — 버튼 비활성은 편의. 실제 거부는 UFPGSquadronSubsystem::Request* 가 합니다 (거부 사유를 그대로 보여 줌).
+// 🔴 P8 — 부대는 외형(엠블럼·태그)만. 이 탭에 능력치를 보여 주지 마십시오.
+
+UFPGSquadronSubsystem* UFPGMenuWidget::Squadrons() const
+{
+	return UFPGSquadronSubsystem::Get(this);
+}
+
+UEditableTextBox* UFPGMenuWidget::MakeInputBox(const FText& Hint, float FontPx)
+{
+	UEditableTextBox* Box = WidgetTree->ConstructWidget<UEditableTextBox>();
+	FEditableTextBoxStyle St = FCoreStyle::Get().GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox");
+	St.SetBackgroundImageNormal(RoundedBrush(Hex(TEXT("0A1A2E"), 0.70f), 10.f, Hex(TEXT("FFFFFF"), 0.22f), 1.f));
+	St.SetBackgroundImageHovered(RoundedBrush(Hex(TEXT("0A1A2E"), 0.80f), 10.f, Hex(TEXT("FFFFFF"), 0.42f), 1.f));
+	St.SetBackgroundImageFocused(RoundedBrush(Hex(TEXT("0A1A2E"), 0.85f), 10.f, Select(), 2.f));
+	St.SetBackgroundImageReadOnly(RoundedBrush(Hex(TEXT("0A1A2E"), 0.40f), 10.f));
+	St.SetFont(Font(FontPx, "Bold"));
+	St.SetForegroundColor(FSlateColor(Ink()));
+	St.SetFocusedForegroundColor(FSlateColor(Ink()));
+	St.SetBackgroundColor(FSlateColor(FLinearColor::White));
+	St.SetPadding(FMargin(18.f, 12.f));
+	Box->SetWidgetStyle(St);
+	Box->SetHintText(Hint);
+	return Box;
+}
+
+UWidget* UFPGMenuWidget::ShowIf(UWidget* W, TFunction<bool()> Visible)
+{
+	DynVis.Add({ W, MoveTemp(Visible) });
+	return W;
+}
+
+UImage* UFPGMenuWidget::MakeEmblemImage(TFunction<FFPGEmblem()> Get, float SizePx)
+{
+	UImage* Img = WidgetTree->ConstructWidget<UImage>();
+	DynEmblems.Add({ Img, MoveTemp(Get), FString(), SizePx });
+	return Img;
+}
+
+UWidget* UFPGMenuWidget::BuildSquadronTab()
+{
+	UWidgetTree* T = WidgetTree;
+	const UFPGDataRegistry* Reg = Registry();
+
+	// 처음 엠블럼 초안 — 소속 부대의 엠블럼, 없으면 첫 시안 부대(매 부대)
+	if (const UFPGSquadronSubsystem* Sq = Squadrons(); Sq && Sq->GetLocalSquadron())
+	{
+		DraftEmblem = Sq->GetLocalSquadron()->GetEmblem();
+	}
+	else if (Reg && Reg->GetSquadronPresetIds().Num() > 0)
+	{
+		DraftEmblem = FPGEmblem::FromPreset(Reg->GetSquadronPresetIds()[0], Reg);
+	}
+
+	auto Mine = [this]() -> const FFPGSquadronRecord* { const UFPGSquadronSubsystem* Sq = Squadrons(); return Sq ? Sq->GetLocalSquadron() : nullptr; };
+	auto CanEdit = [this, Mine]()
+	{
+		const FFPGSquadronRecord* R = Mine();
+		return !R || (R->PresetId.IsNone() && R->LeaderId() == UFPGSquadronSubsystem::LocalPlayerId);
+	};
+	auto Nickname = [this]()
+	{
+		const UFPGProfileSubsystem* P = Profiles();
+		const FString N = P ? P->GetProfile()->PilotName : FString();
+		return N.IsEmpty() ? FString(TEXT("PILOT")) : N;
+	};
+	auto Say = [this](EFPGSquadronReject R, const FText& Ok)
+	{
+		SquadronMsg = R == EFPGSquadronReject::None ? Ok : UFPGSquadronSubsystem::RejectText(R);
+		bConfirmLeave = false;
+	};
+
+	auto TextBtn = [this, T](const FText& Label, TFunction<void()> OnClick, EButtonKind Kind, float Px)
+	{
+		UTextBlock* Lb = MakeText(T, Label, Font(Px, "Bold"), Kind == EButtonKind::Primary ? TextOnPrimary() : Ink());
+		Lb->SetJustification(ETextJustify::Center);
+		if (Kind == EButtonKind::Primary) { Lb->SetShadowColorAndOpacity(FLinearColor::Transparent); }
+		return MakeButton(Lb, MoveTemp(OnClick), nullptr, nullptr, Kind);
+	};
+
+	UHorizontalBox* H = T->ConstructWidget<UHorizontalBox>();
+
+	// ── 왼쪽: 엠블럼 · 소속 ──
+	UVerticalBox* L = T->ConstructWidget<UVerticalBox>();
+	{
+		UImage* Big = MakeEmblemImage([this, Mine, CanEdit]()
+		{
+			const FFPGSquadronRecord* R = Mine();
+			return (R && !CanEdit()) ? R->GetEmblem() : DraftEmblem;
+		}, 256.f);
+		L->AddChildToVerticalBox(Sized(T, Big, 256.f, 256.f))->SetHorizontalAlignment(HAlign_Center);
+
+		UTextBlock* Title = MakeDynText([Mine]()
+		{
+			const FFPGSquadronRecord* R = Mine();
+			return R ? FText::FromString(FString::Printf(TEXT("[%s]  %s"), *R->Tag, *R->Name)) : LOCTEXT("SqNone", "소속 부대 없음");
+		}, Font(30.f, "Bold"), Ink());
+		Title->SetJustification(ETextJustify::Center);
+		L->AddChildToVerticalBox(Title)->SetPadding(FMargin(0.f, 16.f, 0.f, 4.f));
+
+		UTextBlock* Sub = MakeDynText([Mine]()
+		{
+			const FFPGSquadronRecord* R = Mine();
+			if (!R) { return LOCTEXT("SqNoneSub", "부대를 결성하거나 시안 부대에 가입하세요.\n같은 부대원은 기체 꼬리날개에 같은 엠블럼을 답니다."); }
+			const FString Leader = R->Members.Num() > 0 ? R->Members[0].Nickname : FString();
+			return FText::Format(LOCTEXT("SqSub", "부대원 {0}/{1}명  ·  부대장 {2}{3}"), FText::AsNumber(R->Members.Num()),
+				FText::AsNumber(UFPGSquadronSubsystem::MaxMembers), FText::FromString(Leader),
+				R->LeaderId() == UFPGSquadronSubsystem::LocalPlayerId ? LOCTEXT("SqMeLeader", " (나)") : FText::GetEmpty());
+		}, Font(20.f), InkSub());
+		Sub->SetJustification(ETextJustify::Center);
+		Sub->SetAutoWrapText(true);
+		L->AddChildToVerticalBox(Sub)->SetPadding(FMargin(0.f, 0.f, 0.f, 12.f));
+
+		// 부대원 목록 (앞 10명)
+		UTextBlock* Roster = MakeDynText([Mine]()
+		{
+			const FFPGSquadronRecord* R = Mine();
+			if (!R) { return FText::GetEmpty(); }
+			FString Out;
+			for (int32 i = 0; i < FMath::Min(R->Members.Num(), 10); ++i)
+			{
+				const FFPGSquadronMember& M = R->Members[i];
+				Out += FString::Printf(TEXT("%s%s%s\n"), i == 0 ? TEXT("♛ ") : TEXT("· "), *M.Nickname,
+					M.Id == UFPGSquadronSubsystem::LocalPlayerId ? TEXT("  (나)") : TEXT(""));
+			}
+			if (R->Members.Num() > 10) { Out += FString::Printf(TEXT("… 외 %d명"), R->Members.Num() - 10); }
+			return FText::FromString(Out.TrimEnd());
+		}, Font(20.f, "Medium"), Ink());
+		L->AddChildToVerticalBox(ShowIf(MakePlate(T, Roster, FMargin(20.f, 12.f), Hex(TEXT("0A1A2E"), 0.40f), 10.f, Hex(TEXT("FFFFFF"), 0.08f)),
+			[Mine]() { return Mine() != nullptr; }))->SetPadding(FMargin(0.f, 0.f, 0.f, 12.f));
+
+		UTextBlock* Msg = MakeDynText([this]() { return SquadronMsg; }, Font(20.f, "Bold"), Hex(TEXT("FFB347")));
+		Msg->SetAutoWrapText(true);
+		Msg->SetJustification(ETextJustify::Center);
+		L->AddChildToVerticalBox(Msg)->SetPadding(FMargin(0.f, 0.f, 0.f, 12.f));
+
+		UTextBlock* LeaveLabel = MakeDynText([this]()
+		{
+			return bConfirmLeave ? LOCTEXT("SqLeaveConfirm", "한 번 더 누르면 탈퇴") : LOCTEXT("SqLeave", "부대 탈퇴");
+		}, Font(22.f, "Bold"), Ink());
+		LeaveLabel->SetJustification(ETextJustify::Center);
+		UFPGMenuButton* Leave = MakeButton(LeaveLabel, [this, Say]()
+		{
+			UFPGSquadronSubsystem* Sq = Squadrons();
+			if (!Sq) { return; }
+			if (!bConfirmLeave)
+			{
+				// 혼자 남은 부대장이 나가면 부대가 해산됩니다 — 되돌릴 수 없으니 한 번 더 묻습니다.
+				const FFPGSquadronRecord* R = Sq->GetLocalSquadron();
+				SquadronMsg = (R && R->PresetId.IsNone() && R->Members.Num() <= 1)
+					? LOCTEXT("SqDisbandWarn", "혼자 남은 부대입니다. 탈퇴하면 부대가 해산됩니다.")
+					: LOCTEXT("SqLeaveWarn", "탈퇴하면 기체의 부대 엠블럼이 사라집니다.");
+				bConfirmLeave = true;
+				return;
+			}
+			Say(Sq->RequestLeave(UFPGSquadronSubsystem::LocalPlayerId), LOCTEXT("SqLeft", "부대에서 탈퇴했습니다."));
+		});
+		L->AddChildToVerticalBox(ShowIf(Leave, [Mine]() { return Mine() != nullptr; }));
+	}
+	H->AddChildToHorizontalBox(Sized(T, L, 420.f, 0.f))->SetPadding(FMargin(0.f, 0.f, 36.f, 0.f));
+
+	// ── 오른쪽: 엠블럼 조합 · 결성 · 가입 ──
+	UVerticalBox* R = T->ConstructWidget<UVerticalBox>();
+	{
+		UVerticalBox* Editor = T->ConstructWidget<UVerticalBox>();
+		Editor->AddChildToVerticalBox(MakeSectionLabel(LOCTEXT("SqEmblem", "엠블럼 조합")));
+		auto PartRow = [&](const FText& Label, FName Kind, FName FFPGEmblem::* Field)
+		{
+			const TArray<FName> Ids = Reg ? Reg->GetEmblemPartIds(Kind) : TArray<FName>();
+			Editor->AddChildToVerticalBox(MakeStepperRow(Label,
+				[this, Field]()
+				{
+					const FFPGEmblemPartRow* Row = Registry() ? Registry()->FindEmblemPart(DraftEmblem.*Field) : nullptr;
+					return Row ? FText::FromString(Row->DisplayName) : FText::FromName(DraftEmblem.*Field);
+				},
+				[this, Field, Ids](int32 Dir)
+				{
+					if (Ids.Num() == 0) { return; }
+					const int32 Cur = FMath::Max(0, Ids.IndexOfByKey(DraftEmblem.*Field));
+					DraftEmblem.*Field = Ids[WrapIndex(Cur + Dir, Ids.Num())];
+					SquadronMsg = FText::GetEmpty();
+				}));
+		};
+		PartRow(LOCTEXT("SqFrame", "틀"), TEXT("Frame"), &FFPGEmblem::Frame);
+		PartRow(LOCTEXT("SqSymbol", "문양"), TEXT("Symbol"), &FFPGEmblem::Symbol);
+		PartRow(LOCTEXT("SqField", "바탕색"), TEXT("Color"), &FFPGEmblem::FieldColor);
+		PartRow(LOCTEXT("SqInk", "문양색"), TEXT("Color"), &FFPGEmblem::SymbolColor);
+		PartRow(LOCTEXT("SqRim", "테두리색"), TEXT("Color"), &FFPGEmblem::RimColor);
+
+		// 부대장 — 엠블럼 저장 (부대원 모두의 기체에 반영)
+		UFPGMenuButton* SaveEmblem = TextBtn(LOCTEXT("SqSaveEmblem", "엠블럼 저장 · 부대원 전체에 적용"), [this, Say]()
+		{
+			if (UFPGSquadronSubsystem* Sq = Squadrons())
+			{
+				Say(Sq->RequestSetEmblem(UFPGSquadronSubsystem::LocalPlayerId, DraftEmblem), LOCTEXT("SqEmblemSaved", "엠블럼을 바꿨습니다."));
+			}
+		}, EButtonKind::Primary, 22.f);
+		Editor->AddChildToVerticalBox(ShowIf(SaveEmblem, [Mine]() { return Mine() != nullptr; }))->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
+		R->AddChildToVerticalBox(ShowIf(Editor, CanEdit));
+
+		// 결성 — 이름 · 태그
+		UVerticalBox* Create = T->ConstructWidget<UVerticalBox>();
+		Create->AddChildToVerticalBox(MakeSectionLabel(LOCTEXT("SqCreate", "부대 결성")))->SetPadding(FMargin(0.f, 16.f, 0.f, 0.f));
+		UHorizontalBox* Inputs = T->ConstructWidget<UHorizontalBox>();
+		SquadronNameBox = MakeInputBox(FText::Format(LOCTEXT("SqNameHint", "부대 이름 ({0}~{1}자)"),
+			FText::AsNumber(UFPGSquadronSubsystem::NameMinLen), FText::AsNumber(UFPGSquadronSubsystem::NameMaxLen)), 24.f);
+		SquadronTagBox = MakeInputBox(LOCTEXT("SqTagHint", "태그 (영문 2~5)"), 24.f);
+		Inputs->AddChildToHorizontalBox(SquadronNameBox)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		Inputs->AddChildToHorizontalBox(Sized(T, SquadronTagBox, 220.f, 0.f))->SetPadding(FMargin(10.f, 0.f, 10.f, 0.f));
+		Inputs->AddChildToHorizontalBox(TextBtn(LOCTEXT("SqCreateBtn", "결성"), [this, Say, Nickname]()
+		{
+			UFPGSquadronSubsystem* Sq = Squadrons();
+			if (!Sq || !SquadronNameBox || !SquadronTagBox) { return; }
+			Say(Sq->RequestCreate(UFPGSquadronSubsystem::LocalPlayerId, Nickname(), SquadronNameBox->GetText().ToString(),
+				SquadronTagBox->GetText().ToString(), DraftEmblem), LOCTEXT("SqCreated", "부대를 결성했습니다. 이제 출격하면 꼬리날개에 엠블럼이 붙습니다."));
+		}, EButtonKind::Primary, 24.f));
+		Create->AddChildToVerticalBox(Inputs);
+		R->AddChildToVerticalBox(ShowIf(Create, [Mine]() { return Mine() == nullptr; }));
+
+		// 시안 부대 — 가입
+		UVerticalBox* Presets = T->ConstructWidget<UVerticalBox>();
+		Presets->AddChildToVerticalBox(MakeSectionLabel(LOCTEXT("SqPresets", "시안 부대 (가입해 보기)")))->SetPadding(FMargin(0.f, 20.f, 0.f, 0.f));
+		for (const FName PresetId : Reg ? Reg->GetSquadronPresetIds() : TArray<FName>())
+		{
+			const FFPGSquadronPresetRow* Row = Reg->FindSquadronPreset(PresetId);
+			if (!Row) { continue; }
+			UHorizontalBox* PH = T->ConstructWidget<UHorizontalBox>();
+			const FFPGEmblem PE = FPGEmblem::FromPreset(PresetId, Reg);
+			PH->AddChildToHorizontalBox(Sized(T, MakeEmblemImage([PE]() { return PE; }, 64.f), 64.f, 64.f))->SetVerticalAlignment(VAlign_Center);
+			UVerticalBox* Info = T->ConstructWidget<UVerticalBox>();
+			Info->AddChildToVerticalBox(MakeText(T, FText::FromString(FString::Printf(TEXT("[%s]  %s"), *Row->Tag, *Row->Name)), Font(24.f, "Bold"), Ink()));
+			const FString Id = PresetId.ToString();
+			Info->AddChildToVerticalBox(MakeDynText([this, Id]()
+			{
+				const UFPGSquadronSubsystem* Sq = Squadrons();
+				const FFPGSquadronRecord* Rec = Sq ? Sq->Find(Id) : nullptr;
+				return Rec ? FText::Format(LOCTEXT("SqPresetSub", "부대원 {0}명 · 부대장 {1}"), FText::AsNumber(Rec->Members.Num()),
+					FText::FromString(Rec->Members.Num() > 0 ? Rec->Members[0].Nickname : FString())) : FText::GetEmpty();
+			}, Font(20.f), InkSub()));
+			UHorizontalBoxSlot* InfoSlot = PH->AddChildToHorizontalBox(Info);
+			InfoSlot->SetPadding(FMargin(16.f, 0.f));
+			InfoSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+			InfoSlot->SetVerticalAlignment(VAlign_Center);
+			PH->AddChildToHorizontalBox(TextBtn(LOCTEXT("SqJoin", "가입"), [this, Say, Nickname, Id]()
+			{
+				if (UFPGSquadronSubsystem* Sq = Squadrons())
+				{
+					Say(Sq->RequestJoin(UFPGSquadronSubsystem::LocalPlayerId, Nickname(), Id), LOCTEXT("SqJoined", "부대에 가입했습니다."));
+				}
+			}, EButtonKind::Normal, 22.f))->SetVerticalAlignment(VAlign_Center);
+			Presets->AddChildToVerticalBox(MakePlate(T, PH, FMargin(16.f, 10.f), Hex(TEXT("0A1A2E"), 0.40f), 10.f, Hex(TEXT("FFFFFF"), 0.08f)))
+				->SetPadding(FMargin(0.f, 0.f, 0.f, 8.f));
+		}
+		R->AddChildToVerticalBox(ShowIf(Presets, [Mine]() { return Mine() == nullptr; }));
+
+		R->AddChildToVerticalBox(T->ConstructWidget<USpacer>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		UTextBlock* Note = MakeText(T, LOCTEXT("SqNote",
+			"팀전에서는 기체 강조색(꼬리 끝·날개 끝)이 팀 색으로 바뀌고, 부대 엠블럼은 꼬리날개에 그대로 남습니다. "
+			"부대는 외형만 바꿉니다. 온라인 부대 목록·초대는 멀티플레이(M3)와 함께 열립니다."), Font(20.f), InkSub());
+		Note->SetAutoWrapText(true);
+		R->AddChildToVerticalBox(Note);
+	}
+	H->AddChildToHorizontalBox(R)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	return H;
+}
+
 // ── 환경 설정 ─────────────────────────────────────────────
 
 UWidget* UFPGMenuWidget::BuildEnvPage()
@@ -1528,6 +1785,21 @@ void UFPGMenuWidget::Refresh()
 
 	for (FDynText& D : DynTexts) { if (D.Widget && D.Get) { D.Widget->SetText(D.Get()); } }
 	for (FDynBar& B : DynBars)   { if (B.Widget && B.Get) { B.Widget->SetPercent(B.Get()); } }
+	for (FDynVis& V : DynVis)
+	{
+		if (V.Widget && V.Visible) { V.Widget->SetVisibility(V.Visible() ? ESlateVisibility::Visible : ESlateVisibility::Collapsed); }
+	}
+	for (FDynEmblem& E : DynEmblems)
+	{
+		if (!E.Widget || !E.Get) { continue; }
+		const FFPGEmblem Emblem = E.Get();
+		const FString Code = Emblem.ToCode();
+		if (Code == E.Last) { continue; }
+		E.Last = Code;
+		UTexture2D* Tex = FPGEmblem::GetTexture(Emblem, Registry(), FMath::RoundToInt(E.Size));
+		E.Widget->SetBrushFromTexture(Tex, /*bMatchSize=*/false);
+		E.Widget->SetRenderOpacity(Tex ? 1.f : 0.f);
+	}
 	for (FSelectable& S : Selectables)
 	{
 		if (!S.Button) { continue; }
@@ -1587,6 +1859,7 @@ void UFPGMenuWidget::ShowPageForCapture(int32 Index)
 	if (Index <= 0)      { Page = EPage::Play; }
 	else if (Index <= 3) { Page = EPage::Pilot; PilotTab = (Index == 1) ? 0 : Index; }   // 1 프로필 · 2 기체 · 3 로드아웃
 	else if (Index == 10) { Page = EPage::Pilot; PilotTab = PilotTabIndex; }
+	else if (Index == 11) { Page = EPage::Pilot; PilotTab = SquadronTabIndex; }
 	else if (Index <= 6) { Page = EPage::Env; EnvTab = FMath::Clamp(Index - 4, 0, 2); }
 	else if (Index == 7) { Page = EPage::Lobby; if (UFPGRoomSubsystem* R = UFPGRoomSubsystem::Get(this)) { R->LeaveRoom(); } }
 	else if (Index == 8) { Page = EPage::Lobby; if (Lobby) { Lobby->CreateRoom(); Lobby->DemoChangeMap(); } }

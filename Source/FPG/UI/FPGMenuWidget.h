@@ -4,6 +4,7 @@
 //   출격      — 모드 선택(DT_Mode) · 맵 선택(DT_MapLayout Meta 행) · 봇 수 → 경기 레벨로 이동
 //   개인 설정 — 프로필(콜사인) · 조종사(DT_Pilot 8명 + 헬멧·옷 DT_PilotGear, 3D 미리보기 D-34)
 //              · 기체(DT_Aircraft, 격납고 기체) · 로드아웃(DT_Module 부품 2칸)
+//              · 부대(결성·가입·엠블럼 조합 DT_Emblem, 시안 부대 DT_Squadron — D-35)
 //   환경 설정 — 그래픽(UGameUserSettings) · 사운드 · 조작
 //
 // 인게임 HUD(UFPGHudWidget)와 같은 방식으로 .uasset 없이 C++ 로 위젯 트리를 만들고,
@@ -17,6 +18,7 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "Components/Button.h"
+#include "Squadron/FPGEmblem.h"
 #include "FPGMenuWidget.generated.h"
 
 class UBorder;
@@ -28,6 +30,8 @@ class UFPGProfileSubsystem;
 class UFPGDataRegistry;
 class UFPGLobbyWidget;
 class UFPGPilotPreview;
+class UImage;
+class UFPGSquadronSubsystem;
 
 /** 람다를 받는 버튼 — 버튼마다 UFUNCTION 을 따로 만들지 않기 위해 씁니다. */
 UCLASS()
@@ -66,7 +70,8 @@ public:
 	enum class EPage : uint8 { Play, Pilot, Env, Lobby };
 
 	/** 자동 촬영용 — 0 출격 · 1~3 개인 설정(프로필·기체·로드아웃) · 4~6 환경 설정(그래픽·사운드·조작)
-	 *  · 7 멀티 방 목록 · 8 방 로비(맵 변경 토스트) · 9 첫 출격 "조작 연습" 선택창 · 10 개인 설정 조종사 탭. */
+	 *  · 7 멀티 방 목록 · 8 방 로비(맵 변경 토스트) · 9 첫 출격 "조작 연습" 선택창 · 10 개인 설정 조종사 탭
+	 *  · 11 개인 설정 부대 탭. */
 	void ShowPageForCapture(int32 Index);
 
 	/** 자동 촬영용 — 조종사 탭에서 조종사·헬멧·옷(None = DT_Pilot 기본값)·시점을 바꿉니다.
@@ -95,6 +100,14 @@ private:
 	void SyncPilotStudio();
 	UWidget* BuildAircraftTab();
 	UWidget* BuildLoadoutTab();
+	/** 부대 탭 (D-35) — 소속 부대 · 엠블럼 조합 · 결성 · 시안 부대 가입. */
+	UWidget* BuildSquadronTab();
+	/** 엠블럼 그림 (Refresh 가 Get() 의 코드가 바뀔 때만 다시 칠함). */
+	UImage* MakeEmblemImage(TFunction<FFPGEmblem()> Get, float SizePx);
+	/** Refresh 때 Visible() 로 보이기/접기. 감싼 위젯을 그대로 돌려줍니다. */
+	UWidget* ShowIf(UWidget* W, TFunction<bool()> Visible);
+	class UEditableTextBox* MakeInputBox(const FText& Hint, float FontPx);
+	UFPGSquadronSubsystem* Squadrons() const;
 	UWidget* BuildGraphicsTab();
 	UWidget* BuildSoundTab();
 	UWidget* BuildControlsTab();
@@ -153,8 +166,14 @@ private:
 	FName InspectPilot;
 	/** 스튜디오에 마지막으로 세운 상태 (같으면 다시 입히지 않음). */
 	FString StudioShown;
-	/** 탭 순서: 프로필 · 조종사 · 기체 · 로드아웃. */
+	/** 탭 순서: 프로필 · 조종사 · 기체 · 로드아웃 · 부대. */
 	static constexpr int32 PilotTabIndex = 1;
+	static constexpr int32 SquadronTabIndex = 4;
+
+	/** 부대 탭 — 만들고 있는 엠블럼 · 안내 문구 · 탈퇴 확인 대기. */
+	FFPGEmblem DraftEmblem;
+	FText SquadronMsg;
+	bool bConfirmLeave = false;
 
 	struct FDynText { UTextBlock* Widget = nullptr; TFunction<FText()> Get; };
 	struct FDynBar { UProgressBar* Widget = nullptr; TFunction<float()> Get; };
@@ -169,11 +188,17 @@ private:
 	TArray<FDynText> DynTexts;
 	TArray<FDynBar> DynBars;
 	TArray<FSelectable> Selectables;
+	struct FDynVis { UWidget* Widget = nullptr; TFunction<bool()> Visible; };
+	struct FDynEmblem { UImage* Widget = nullptr; TFunction<FFPGEmblem()> Get; FString Last; float Size = 128.f; };
+	TArray<FDynVis> DynVis;
+	TArray<FDynEmblem> DynEmblems;
 
 	UPROPERTY(Transient) TObjectPtr<UWidgetSwitcher> PageSwitcher;
 	UPROPERTY(Transient) TObjectPtr<UWidgetSwitcher> PilotSwitcher;
 	UPROPERTY(Transient) TObjectPtr<UWidgetSwitcher> EnvSwitcher;
 	UPROPERTY(Transient) TObjectPtr<UEditableTextBox> CallsignBox;
+	UPROPERTY(Transient) TObjectPtr<UEditableTextBox> SquadronNameBox;
+	UPROPERTY(Transient) TObjectPtr<UEditableTextBox> SquadronTagBox;
 	UPROPERTY(Transient) TObjectPtr<UWidget> PracticeModal;
 	UPROPERTY(Transient) TObjectPtr<UFPGLobbyWidget> Lobby;
 	UPROPERTY(Transient) TObjectPtr<UFPGPilotPreview> PilotPreview;

@@ -35,6 +35,7 @@
 #include "Items/FPGItemVisuals.h"
 #include "Core/Visual/FPGMaterials.h"
 #include "Flight/FPGAircraftBody.h"
+#include "Squadron/FPGEmblem.h"
 #include "UI/FPGHUD.h"
 #include "UI/FPGLoadingScreen.h"
 
@@ -124,6 +125,15 @@ void AFPGAircraftPawn::BeginPlay()
 		if (!Wanted.IsEmpty() && Reg && Reg->FindAircraft(FName(*Wanted)))
 		{
 			AircraftId = FName(*Wanted);
+		}
+		// 부대 엠블럼·태그 (D-35) — `?FPGPlayEmblem=FRAME_SHIELD.SYM_HAWK.…?FPGPlayTag=HAWK`.
+		// 조각이 DT_Emblem 에 없으면 받지 않습니다 (M3: 서버가 부대 DB 와 대조).
+		FFPGEmblem Emblem;
+		if (FFPGEmblem::FromCode(UGameplayStatics::ParseOption(LaunchOptions, TEXT("FPGPlayEmblem")), Emblem)
+			&& FPGEmblem::Validate(Emblem, Reg) == EFPGEmblemProblem::None)
+		{
+			EmblemCode = Emblem.ToCode();
+			SquadronTag = UGameplayStatics::ParseOption(LaunchOptions, TEXT("FPGPlayTag")).Left(5);
 		}
 	}
 
@@ -752,10 +762,47 @@ void AFPGAircraftPawn::ConfigureAsBot(const FString& InName, const FLinearColor&
 	NameTag->SetUsingAbsoluteRotation(true);
 	NameTag->SetHorizontalAlignment(EHTA_Center);
 	NameTag->SetWorldSize(900.f);
-	NameTag->SetTextRenderColor(InColor.ToFColor(true));
-	NameTag->SetText(FText::FromString(InName));
+	NameTagBase = InName;
+	NameTagColor = InColor;
 	NameTag->RegisterComponent();
 	AddInstanceComponent(NameTag);
+	RefreshNameTag();
+}
+
+void AFPGAircraftPawn::RefreshNameTag()
+{
+	if (!NameTag) { return; }
+	const UFPGDataRegistry* Reg = GetGameInstance() ? GetGameInstance()->GetSubsystem<UFPGDataRegistry>() : nullptr;
+	const FLinearColor Color = (TeamIndex >= 0 && Reg) ? Reg->GetTeamColor(TeamIndex) : NameTagColor;
+	NameTag->SetTextRenderColor(Color.ToFColor(true));
+	NameTag->SetText(FText::FromString(SquadronTag.IsEmpty() ? NameTagBase : FString::Printf(TEXT("[%s] %s"), *SquadronTag, *NameTagBase)));
+}
+
+void AFPGAircraftPawn::SetInsignia(const FString& InEmblemCode, int32 InTeamIndex, const FString& InTag)
+{
+	FFPGEmblem Parsed;
+	EmblemCode = FFPGEmblem::FromCode(InEmblemCode, Parsed) ? Parsed.ToCode() : FString();
+	TeamIndex = FMath::Clamp(InTeamIndex, -1, 4);   // DT_Team 최대 5팀 (docs/04)
+	SquadronTag = InTag.Left(5);
+	if (BodyParts.Num() > 0) { BuildBody(AircraftId); }
+	RefreshNameTag();
+}
+
+void AFPGAircraftPawn::FPGSetTeam(int32 InTeamIndex)
+{
+	SetTeam(InTeamIndex);
+}
+
+void AFPGAircraftPawn::FPGSetEmblem(const FString& CodeOrPreset)
+{
+	const UFPGDataRegistry* Reg = GetGameInstance() ? GetGameInstance()->GetSubsystem<UFPGDataRegistry>() : nullptr;
+	if (CodeOrPreset.Equals(TEXT("none"), ESearchCase::IgnoreCase)) { SetInsignia(FString(), TeamIndex, FString()); return; }
+	if (const FFPGSquadronPresetRow* Row = Reg ? Reg->FindSquadronPreset(FName(*CodeOrPreset.ToUpper())) : nullptr)
+	{
+		SetInsignia(FPGEmblem::FromPreset(FName(*CodeOrPreset.ToUpper()), Reg).ToCode(), TeamIndex, Row->Tag);
+		return;
+	}
+	SetInsignia(CodeOrPreset, TeamIndex, SquadronTag);
 }
 
 bool AFPGAircraftPawn::IsAutoPiloted() const
@@ -919,7 +966,10 @@ void AFPGAircraftPawn::BuildBody(FName ForAircraft)
 	UStaticMeshComponent* Body = NewObject<UStaticMeshComponent>(this);
 	Body->SetStaticMesh(FPGAircraftBody::GetMesh(ForAircraft));
 	using namespace FPGMaterials;
-	const FLinearColor Base(FColor::FromHex(Sh.Base)), WingC(FColor::FromHex(Sh.Wing)), Acc(FColor::FromHex(Sh.Acc));
+	const FLinearColor Base(FColor::FromHex(Sh.Base)), WingC(FColor::FromHex(Sh.Wing));
+	// 팀전이면 강조색(꼬리·날개 끝 띠) 자리를 팀 색으로 — 고유 색 자리를 쓰므로 기체 실루엣은 그대로 (D-35)
+	const UFPGDataRegistry* InsigniaReg = GetGameInstance() ? GetGameInstance()->GetSubsystem<UFPGDataRegistry>() : nullptr;
+	const FLinearColor Acc = (TeamIndex >= 0 && InsigniaReg) ? InsigniaReg->GetTeamColor(TeamIndex) : FLinearColor(FColor::FromHex(Sh.Acc));
 	// 가져온 Blender 모델은 슬롯 이름으로, 절차적 메시는 순서로 찾습니다
 	auto Paint = [&](int32 Sec, UMaterialInterface* M)
 	{
@@ -931,7 +981,23 @@ void AFPGAircraftPawn::BuildBody(FName ForAircraft)
 	Paint(FPGAircraftBody::SecAccent, MakeSurface(this, Acc, FPaint::Jet(), EKind::Aircraft));
 	Paint(FPGAircraftBody::SecCanopy, MakeSurface(this, FLinearColor(0.02f, 0.05f, 0.09f), FPaint::Canopy()));
 	Paint(FPGAircraftBody::SecMetal, MakeSurface(this, FLinearColor(0.06f, 0.06f, 0.065f), FPaint::Metal()));
-	Attach(Body);
+	if (!EmblemCode.IsEmpty())
+	{
+		// 엠블럼 자리를 찾는 선 추적용 — 질의만, 모든 채널 무시 (게임플레이 충돌은 Hull 이 맡음)
+		Body->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+		Body->SetCollisionResponseToAllChannels(ECR_Ignore);
+		Body->SetCanEverAffectNavigation(false);
+		Body->SetupAttachment(Hull);
+		Body->SetUsingAbsoluteScale(true);
+		Body->RegisterComponent();
+		AddInstanceComponent(Body);
+		BodyParts.Add(Body);
+		AttachEmblems(Body, ForAircraft);
+	}
+	else
+	{
+		Attach(Body);
+	}
 
 	UStaticMesh* Cyl = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	UStaticMesh* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
@@ -963,6 +1029,69 @@ void AFPGAircraftPawn::BuildBody(FName ForAircraft)
 	FPGAircraftBody::GetWingTips(ForAircraft, TipL, TipR);
 	Prop(Sphere, Make(this, EKind::Glow, FLinearColor(1.f, 0.08f, 0.05f) * 30.f), TipL, FVector(22.f), FRotator::ZeroRotator);
 	Prop(Sphere, Make(this, EKind::Glow, FLinearColor(0.1f, 1.f, 0.25f) * 30.f), TipR, FVector(22.f), FRotator::ZeroRotator);
+}
+
+void AFPGAircraftPawn::AttachEmblems(UStaticMeshComponent* Body, FName ForAircraft)
+{
+	const UFPGDataRegistry* Reg = GetGameInstance() ? GetGameInstance()->GetSubsystem<UFPGDataRegistry>() : nullptr;
+	FFPGEmblem Emblem;
+	if (!Body || !FFPGEmblem::FromCode(EmblemCode, Emblem) || FPGEmblem::Validate(Emblem, Reg) != EFPGEmblemProblem::None) { return; }
+	UStaticMesh* Mesh = FPGEmblem::GetMesh(Emblem, Reg);
+	if (!Mesh) { return; }
+
+	FLinearColor Colors[FPGEmblem::LayerCount];
+	FPGEmblem::LayerColors(Emblem, Reg, Colors);
+	using namespace FPGMaterials;
+	UMaterialInstanceDynamic* Mats[FPGEmblem::LayerCount];
+	for (int32 L = 0; L < FPGEmblem::LayerCount; ++L) { Mats[L] = MakeSurface(this, Colors[L], FPaint::Paint()); }
+
+	FVector Spot; float SizeCm = 70.f; bool bOnWing = false;
+	FPGAircraftBody::GetEmblemSpot(ForAircraft, Spot, SizeCm, bOnWing);
+
+	// 3D 뷰어 시안과 같은 방식 — 기체 밖에서 표면 쪽으로 쏘아 맞은 점·법선에 붙입니다.
+	// 꼬리날개: 좌우 바깥에서 안쪽으로 (쌍수직꼬리는 바깥 날개의 바깥면). 날개: 위에서 아래로, 좌우 각각.
+	const FTransform BodyXf = Body->GetComponentTransform();
+	const float Far = 4000.f;
+	for (const float Side : { -1.f, 1.f })
+	{
+		FVector StartL, EndL, UpL;
+		if (bOnWing)
+		{
+			StartL = FVector(Spot.X, Side * Spot.Y, Far);
+			EndL = FVector(Spot.X, Side * Spot.Y, -Far);
+			UpL = FVector(1.f, 0.f, 0.f);   // 엠블럼 위쪽 = 기수
+		}
+		else
+		{
+			StartL = FVector(Spot.X, Side * Far, Spot.Z);
+			EndL = FVector(Spot.X, 0.f, Spot.Z);
+			UpL = FVector(0.f, 0.f, 1.f);
+		}
+		FHitResult Hit;
+		FCollisionQueryParams Q(SCENE_QUERY_STAT(FPGEmblemSpot), /*bTraceComplex=*/true);
+		if (!Body->LineTraceComponent(Hit, BodyXf.TransformPosition(StartL), BodyXf.TransformPosition(EndL), Q))
+		{
+			continue;   // 표면을 못 찾으면 붙이지 않습니다 (공중에 뜬 엠블럼보다 없는 편이 낫습니다)
+		}
+		const FVector N = Hit.ImpactNormal.GetSafeNormal();
+		const FVector Up = BodyXf.TransformVectorNoScale(UpL);
+		const FRotator Rot = FRotationMatrix::MakeFromXZ(N, Up).Rotator();
+
+		UStaticMeshComponent* C = NewObject<UStaticMeshComponent>(this);
+		C->SetStaticMesh(Mesh);
+		for (int32 L = 0; L < FPGEmblem::LayerCount; ++L) { C->SetMaterial(L, Mats[L]); }
+		C->SetCastShadow(false);
+		C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		C->SetupAttachment(Body);
+		C->SetUsingAbsoluteScale(true);
+		C->SetWorldLocationAndRotation(Hit.ImpactPoint, Rot);
+		C->SetWorldScale3D(FVector(SizeCm / 100.f));
+		C->RegisterComponent();
+		AddInstanceComponent(C);
+		BodyParts.Add(C);
+	}
+	// 추적이 끝났으니 다시 충돌 없음 — 오브젝트 종류 질의(탄·획득물)에 걸리지 않게
+	Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 }
 
 // ─────────────────────────────────────────────────────────────

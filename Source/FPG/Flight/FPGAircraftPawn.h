@@ -68,6 +68,28 @@ public:
 	/** 콘솔 `FPGChangeAircraft AIRCRAFT_PHANTOM` — 개발용. */
 	UFUNCTION(Exec)
 	void FPGChangeAircraft(const FString& Id);
+
+	/**
+	 * 부대 엠블럼 · 팀 색 (D-35) — 외형 전용 (P8).
+	 *   EmblemCode  FFPGEmblem::ToCode() — 비면 엠블럼 없음. 꼬리날개 양쪽(꼬리가 없으면 날개 윗면)에 붙습니다.
+	 *   TeamIndex   DT_Team 행 순서. 0 이상이면 기체 강조색(Accent)·이름표가 팀 색. -1 = 기체 고유 색.
+	 *   Tag         부대 태그 — 이름표 앞에 [TAG].
+	 * 기체를 바꿔도 유지됩니다 (BuildBody 가 다시 붙임).
+	 */
+	void SetInsignia(const FString& InEmblemCode, int32 InTeamIndex, const FString& InTag);
+	const FString& GetEmblemCode() const { return EmblemCode; }
+	/** 팀 (DT_Team 행 순서, -1 = 개인전). 팀전 규칙(아군 오사 없음·적 판별)도 이 값을 씁니다. */
+	int32 GetTeam() const { return TeamIndex; }
+	/** 팀만 바꿉니다 (엠블럼·태그 유지) — 매치 진행자가 스폰 직후 부릅니다. 강조색·이름표가 팀 색이 됩니다. */
+	void SetTeam(int32 InTeamIndex) { SetInsignia(EmblemCode, InTeamIndex, SquadronTag); }
+	const FString& GetSquadronTag() const { return SquadronTag; }
+
+	/** 콘솔 `FPGSetTeam 1` (−1 = 팀 없음) — 개발용. 팀전 규칙(M3) 전에 팀 색을 눈으로 확인합니다. */
+	UFUNCTION(Exec)
+	void FPGSetTeam(int32 InTeamIndex);
+	/** 콘솔 `FPGSetEmblem SQ_HAWK` (시안 부대) 또는 엠블럼 코드, `none` = 지움 — 개발용. */
+	UFUNCTION(Exec)
+	void FPGSetEmblem(const FString& CodeOrPreset);
 	bool IsBot() const { return bIsBot; }
 	/** 봇이거나 자동 조종(테스트) 중 — 무기점에서 자동 구매. */
 	bool IsAutoPiloted() const;
@@ -155,6 +177,17 @@ protected:
 
 	/** 기체별 블록아웃 외형 — 디자인 캔버스 "전투기" 렌더와 같은 파라미터 (07 §7.8). */
 	void BuildBody(FName ForAircraft);
+	/** 부대 엠블럼 메시를 기체 표면에 붙입니다 (D-35). Body = 기체 메시 컴포넌트. */
+	void AttachEmblems(UStaticMeshComponent* Body, FName ForAircraft);
+	/** 이름표 글자·색 (부대 태그·팀 색 반영). */
+	void RefreshNameTag();
+
+	FString EmblemCode;
+	int32 TeamIndex = -1;
+	FString SquadronTag;
+	/** 이름표 기본 글자 (ConfigureAsBot). */
+	FString NameTagBase;
+	FLinearColor NameTagColor = FLinearColor::White;
 
 	/** docs/03 §3.5 — 리바인딩 가능해야 하므로 데이터로 둡니다. */
 	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input")

@@ -32,6 +32,10 @@ public:
 	const FFPGModuleRow*   FindModule(FName Id) const;
 	const FFPGPilotRow*    FindPilot(FName Id) const;
 	const FFPGPilotGearRow* FindPilotGear(FName Id) const;
+	/** 부대 엠블럼 조각 · 팀 색 · 시안 부대 (D-35). */
+	const FFPGEmblemPartRow* FindEmblemPart(FName Id) const;
+	const FFPGTeamRow* FindTeam(FName Id) const;
+	const FFPGSquadronPresetRow* FindSquadronPreset(FName Id) const;
 
 	/** DT_Flight 등 `Id,Value` 표의 값. 없으면 Fallback을 돌려줍니다. */
 	float GetFlightValue(FName Key, float Fallback) const;
@@ -70,6 +74,16 @@ public:
 	TArray<FName> GetPilotIds() const;
 	/** DT_PilotGear 중 Slot(Helmet·Suit) 이 같은 행 ID (CSV 순서). */
 	TArray<FName> GetPilotGearIds(FName Slot) const;
+	/** DT_Emblem 중 Kind(Frame·Symbol·Color) 가 같은 행 ID (CSV 순서). */
+	TArray<FName> GetEmblemPartIds(FName Kind) const;
+	/** DT_Team 행 ID (CSV 순서 = 팀 번호). */
+	TArray<FName> GetTeamIds() const;
+	/** 팀 번호(0부터)의 색. 없으면 회색. */
+	FLinearColor GetTeamColor(int32 TeamIndex) const;
+	/** 팀 번호의 짧은 표기(RED·BLUE…). 없으면 "T<n>". */
+	FString GetTeamLabel(int32 TeamIndex) const;
+	/** DT_Squadron 행 ID (CSV 순서). */
+	TArray<FName> GetSquadronPresetIds() const;
 
 	/** DT_Health를 읽어 손상 상태 효과 수치를 만듭니다. 값이 없으면 인자의 기존 값 유지. */
 	void BuildHealthTuning(struct FFPGHealthTuning& Out) const;
@@ -126,4 +140,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UDataTable> LevelCurveTable;
 	UPROPERTY(Transient) TObjectPtr<UDataTable> PilotTable;
 	UPROPERTY(Transient) TObjectPtr<UDataTable> PilotGearTable;
+	UPROPERTY(Transient) TObjectPtr<UDataTable> EmblemTable;
+	UPROPERTY(Transient) TObjectPtr<UDataTable> TeamTable;
+	UPROPERTY(Transient) TObjectPtr<UDataTable> SquadronTable;
 };

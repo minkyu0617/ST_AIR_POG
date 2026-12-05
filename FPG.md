@@ -203,6 +203,10 @@
 - [x] ~~조종사 선택 화면 · 헬멧/비행복 갈아입히기~~ → 2026-12-05 (D-34). 개인 설정 → 조종사 탭. 데이터 `DT_Pilot.csv`·`DT_PilotGear.csv`, 에셋 다시 만들기 `.\Tools\metahuman\make_pilot_gear.ps1` (헬멧 3모양 + 조종사별 비행복 2모양 + `HelmetFit` 채움). 촬영 `-FPGMenuShot` 의 `FPG_Home_11_pilot_select.png`, 장비 조합 촬영 `-FPGPilotShot` (19장, `SourceArt/Pilots/Gear/`) · 재시작 저장 유지 확인 `-FPGPilotShotCommit` → `-FPGMenuShot`. **2026-12-05 로컬 PC 에서 생성·게임 화면 확인 완료** (docs/14 D-34 적용 확인 행)
 - [ ] 조종사 남은 것 (D-32·D-34 미결정) — 이름·콜사인 확인, 조종사·장비 해금 규칙, 경기 안 반영(조종석 탑승·이젝션·결과 화면), 대기 애니메이션, 최종 아트 톤(비행복 주름·지퍼·패치, 셔츠 밑단 자리 단차), 웹 뷰어용 장비 착용 GLB, 1차 Blender 조종사 모델(`/Game/FPG/Meshes/Pilots`) 정리
 
+- [x] ~~부대(클랜) · 엠블럼 · 팀 색~~ → 2026-12-05 (D-35). 개인 설정 → 부대 탭. 엠블럼 조각 `DT_Emblem.csv` · 팀 색 `DT_Team.csv` · 시안 부대 `DT_Squadron.csv`(매·독수리·번개·별). 경기 콘솔 `FPGSetEmblem SQ_HAWK` · `FPGSetTeam 1`
+- [ ] **D-35 로컬 확인** — 빌드·테스트(FPG.Squadron.*) · 부대 탭 촬영 · 꼬리날개 엠블럼 위치(특히 BASTION·PHANTOM)
+- [ ] 부대 남은 것 (D-35 미결정) — 온라인 부대 백엔드(M3) · 초대·가입 신청 · 금칙어 · 엠블럼 조각 해금
+
 ### 게임 제목 (M4 전까지, 개발과 병행)
 - [x] ~~후보 3종 검토~~ → 2026-12-04 사용자가 **`Legend of the Air Force`** 로 결정 (D-07). 아래 검증은 이 제목으로 진행
 - [ ] **5중 검증**: ① Steam ② 타 플랫폼 게임 ③ 회사·법인명 ④ 도메인 ⑤ 상표 DB

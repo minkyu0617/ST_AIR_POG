@@ -121,6 +121,9 @@ bool UFPGDataRegistry::LoadFromDirectory(const FString& Directory, TArray<FStrin
 	LevelCurveTable  = LoadTable(Directory, TEXT("DT_LevelCurve"),  FFPGLevelCurveRow::StaticStruct(), OutProblems);
 	PilotTable       = LoadTable(Directory, TEXT("DT_Pilot"),       FFPGPilotRow::StaticStruct(),      OutProblems);
 	PilotGearTable   = LoadTable(Directory, TEXT("DT_PilotGear"),   FFPGPilotGearRow::StaticStruct(),  OutProblems);
+	EmblemTable      = LoadTable(Directory, TEXT("DT_Emblem"),      FFPGEmblemPartRow::StaticStruct(), OutProblems);
+	TeamTable        = LoadTable(Directory, TEXT("DT_Team"),        FFPGTeamRow::StaticStruct(),       OutProblems);
+	SquadronTable    = LoadTable(Directory, TEXT("DT_Squadron"),    FFPGSquadronPresetRow::StaticStruct(), OutProblems);
 
 	// DT_Map·DT_Enemy·DT_LevelCurve 는 아직 읽지 않습니다. 그 값을 쓰는 시스템
 	// (맵 선택·적기·진행도)을 만들 때 여기에 한 줄씩 추가하십시오.
@@ -253,6 +256,57 @@ const FFPGPilotRow* UFPGDataRegistry::FindPilot(FName Id) const
 const FFPGPilotGearRow* UFPGDataRegistry::FindPilotGear(FName Id) const
 {
 	return PilotGearTable ? PilotGearTable->FindRow<FFPGPilotGearRow>(Id, TEXT("FindPilotGear"), false) : nullptr;
+}
+
+const FFPGEmblemPartRow* UFPGDataRegistry::FindEmblemPart(FName Id) const
+{
+	return EmblemTable ? EmblemTable->FindRow<FFPGEmblemPartRow>(Id, TEXT("FindEmblemPart"), false) : nullptr;
+}
+
+const FFPGTeamRow* UFPGDataRegistry::FindTeam(FName Id) const
+{
+	return TeamTable ? TeamTable->FindRow<FFPGTeamRow>(Id, TEXT("FindTeam"), false) : nullptr;
+}
+
+const FFPGSquadronPresetRow* UFPGDataRegistry::FindSquadronPreset(FName Id) const
+{
+	return SquadronTable ? SquadronTable->FindRow<FFPGSquadronPresetRow>(Id, TEXT("FindSquadronPreset"), false) : nullptr;
+}
+
+TArray<FName> UFPGDataRegistry::GetEmblemPartIds(FName Kind) const
+{
+	TArray<FName> Out;
+	if (!EmblemTable) { return Out; }
+	for (const FName Id : EmblemTable->GetRowNames())
+	{
+		const FFPGEmblemPartRow* Row = FindEmblemPart(Id);
+		if (Row && Row->Kind == Kind) { Out.Add(Id); }
+	}
+	return Out;
+}
+
+TArray<FName> UFPGDataRegistry::GetTeamIds() const
+{
+	return TeamTable ? TeamTable->GetRowNames() : TArray<FName>();
+}
+
+FLinearColor UFPGDataRegistry::GetTeamColor(int32 TeamIndex) const
+{
+	const TArray<FName> Ids = GetTeamIds();
+	const FFPGTeamRow* Row = Ids.IsValidIndex(TeamIndex) ? FindTeam(Ids[TeamIndex]) : nullptr;
+	return (Row && Row->Color.Len() == 6) ? FLinearColor(FColor::FromHex(Row->Color)) : FLinearColor(0.6f, 0.62f, 0.66f);
+}
+
+FString UFPGDataRegistry::GetTeamLabel(int32 TeamIndex) const
+{
+	const TArray<FName> Ids = GetTeamIds();
+	const FFPGTeamRow* Row = Ids.IsValidIndex(TeamIndex) ? FindTeam(Ids[TeamIndex]) : nullptr;
+	return Row ? Row->Label : FString::Printf(TEXT("T%d"), TeamIndex + 1);
+}
+
+TArray<FName> UFPGDataRegistry::GetSquadronPresetIds() const
+{
+	return SquadronTable ? SquadronTable->GetRowNames() : TArray<FName>();
 }
 
 TArray<FName> UFPGDataRegistry::GetPilotIds() const
