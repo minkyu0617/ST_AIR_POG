@@ -132,6 +132,10 @@ void AFPGFrontEndPlayerController::BeginPlay()
 	{
 		FPGMenuShot();
 	}
+	else if (FParse::Param(FCommandLine::Get(), TEXT("FPGPilotShot")))
+	{
+		FPGPilotShot();
+	}
 #endif
 }
 
@@ -160,6 +164,74 @@ void AFPGFrontEndPlayerController::FPGMenuShot()
 	ShotStep = 0;
 	// 첫 프레임은 폰트 캐시·레이아웃이 덜 잡혀 있습니다. 잠시 기다립니다.
 	GetWorldTimerManager().SetTimer(ShotTimer, this, &AFPGFrontEndPlayerController::TakeNextShot, 1.5f, true, 2.0f);
+}
+
+namespace
+{
+	/** 조종사 탭 촬영 목록 (D-34). 빈 장비 = DT_Pilot 기본값. Yaw = 회전판 각도(도, 0 = 정면). */
+	struct FPilotShot { const TCHAR* Pilot; const TCHAR* Helmet; const TCHAR* Suit; bool bClose; float Yaw; const TCHAR* Name; };
+	const FPilotShot PilotShots[] = {
+		{ TEXT("PILOT_VEGA"),    TEXT(""), TEXT(""), false, 18.f, TEXT("01_VEGA_default") },
+		{ TEXT("PILOT_ANVIL"),   TEXT(""), TEXT(""), false, 18.f, TEXT("02_ANVIL_default") },
+		{ TEXT("PILOT_KESTREL"), TEXT(""), TEXT(""), false, 18.f, TEXT("03_KESTREL_default") },
+		{ TEXT("PILOT_MISTRAL"), TEXT(""), TEXT(""), false, 18.f, TEXT("04_MISTRAL_default") },
+		{ TEXT("PILOT_CIRCUIT"), TEXT(""), TEXT(""), false, 18.f, TEXT("05_CIRCUIT_default") },
+		{ TEXT("PILOT_BLAZE"),   TEXT(""), TEXT(""), false, 18.f, TEXT("06_BLAZE_default") },
+		{ TEXT("PILOT_AURORA"),  TEXT(""), TEXT(""), false, 18.f, TEXT("07_AURORA_default") },
+		{ TEXT("PILOT_RAVEN"),   TEXT(""), TEXT(""), false, 18.f, TEXT("08_RAVEN_default") },
+		{ TEXT("PILOT_VEGA"), TEXT("HELMET_NONE"),          TEXT(""), true, 18.f, TEXT("11_VEGA_helmet_NONE") },
+		{ TEXT("PILOT_VEGA"), TEXT("HELMET_JET_GREY"),      TEXT(""), true, 18.f, TEXT("12_VEGA_helmet_JET") },
+		{ TEXT("PILOT_VEGA"), TEXT("HELMET_OPEN_PILOT"),    TEXT(""), true, 18.f, TEXT("13_VEGA_helmet_OPEN") },
+		{ TEXT("PILOT_VEGA"), TEXT("HELMET_CLASSIC_BROWN"), TEXT(""), true, 18.f, TEXT("14_VEGA_helmet_CLASSIC") },
+		{ TEXT("PILOT_VEGA"), TEXT("HELMET_JET_WHITE"),     TEXT(""), true, 75.f, TEXT("15_VEGA_helmet_JET_side") },
+		{ TEXT("PILOT_ANVIL"), TEXT("HELMET_NONE"), TEXT("SUIT_CASUAL"),          false, 18.f, TEXT("21_ANVIL_suit_CASUAL") },
+		{ TEXT("PILOT_ANVIL"), TEXT("HELMET_NONE"), TEXT("SUIT_COVERALL_OLIVE"),  false, 18.f, TEXT("22_ANVIL_suit_COVERALL") },
+		{ TEXT("PILOT_ANVIL"), TEXT("HELMET_NONE"), TEXT("SUIT_TACTICAL_DESERT"), false, 18.f, TEXT("23_ANVIL_suit_TACTICAL") },
+		{ TEXT("PILOT_ANVIL"), TEXT("HELMET_NONE"), TEXT("SUIT_TACTICAL_DESERT"), false, 160.f, TEXT("24_ANVIL_suit_TACTICAL_back") },
+		{ TEXT("PILOT_KESTREL"), TEXT("HELMET_JET_WHITE"), TEXT("SUIT_TACTICAL_GREY"), false, 35.f, TEXT("31_KESTREL_full_gear") },
+		{ TEXT("PILOT_BLAZE"), TEXT("HELMET_OPEN_PILOT"), TEXT("SUIT_COVERALL_ORANGE"), true, 30.f, TEXT("32_BLAZE_open_closeup") },
+	};
+}
+
+void AFPGFrontEndPlayerController::FPGPilotShot()
+{
+	ShotStep = 0;
+	// 메타휴먼은 처음 세울 때 무겁습니다 — 첫 촬영 전에 넉넉히 기다리고, 조합마다 3초.
+	GetWorldTimerManager().SetTimer(ShotTimer, this, &AFPGFrontEndPlayerController::TakeNextPilotShot, 3.0f, true, 4.0f);
+}
+
+void AFPGFrontEndPlayerController::TakeNextPilotShot()
+{
+	if (!Menu) { return; }
+	constexpr int32 NumShots = static_cast<int32>(UE_ARRAY_COUNT(PilotShots));
+	const int32 Index = ShotStep / 2;
+	if (Index >= NumShots)
+	{
+		GetWorldTimerManager().ClearTimer(ShotTimer);
+		if (FParse::Param(FCommandLine::Get(), TEXT("FPGPilotShotCommit")))
+		{
+			// 저장 유지 확인: 다음 실행의 FPG_Home_11_pilot_select 에 RAVEN·검정 헬멧·검정 비행복이 보여야 함
+			Menu->ShowPilotForCapture(TEXT("PILOT_RAVEN"), TEXT("HELMET_JET_BLACK"), TEXT("SUIT_COVERALL_BLACK"), false, 18.f, /*bCommit=*/true);
+		}
+		if (FParse::Param(FCommandLine::Get(), TEXT("FPGPilotShot")))
+		{
+			FPlatformMisc::RequestExit(false, TEXT("FPGPilotShot"));
+		}
+		return;
+	}
+	if (Title) { DismissTitle(); }
+	const FPilotShot& S = PilotShots[Index];
+	if (ShotStep % 2 == 0)
+	{
+		Menu->ShowPilotForCapture(S.Pilot, S.Helmet, S.Suit, S.bClose, S.Yaw, /*bCommit=*/false);
+	}
+	else
+	{
+		const FString Path = FPaths::Combine(FPaths::ScreenShotDir(), FString::Printf(TEXT("FPG_Gear_%s.png"), S.Name));
+		FScreenshotRequest::RequestScreenshot(Path, /*bShowUI=*/true, /*bAddFilenameSuffix=*/false);
+		UE_LOG(LogTemp, Display, TEXT("FPGPilotShot: %s"), *Path);
+	}
+	++ShotStep;
 }
 
 void AFPGFrontEndPlayerController::TakeNextShot()

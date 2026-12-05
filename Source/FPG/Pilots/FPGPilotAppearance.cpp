@@ -213,6 +213,12 @@ namespace FPGPilotAppearance
 		// 4) 메타휴먼 기본 옷·머리카락 표시
 		const bool bHideOutfit = bSuitOn && Suit->HideOutfit;
 		const bool bHideHair = bHelmetOn && Helmet->HideHair;
+
+		// 비행복은 목 아래 전신(장갑·부츠 포함)을 덮습니다. 빌드된 메타휴먼 몸은 기본 옷 밑이 잘려 있어
+		// 잘린 가장자리가 옷 밖으로 비치므로, 옷을 입으면 몸 피부는 그리지 않습니다.
+		// 몸은 리더 포즈(옷·얼굴이 따라감)라 숨겨도 뼈는 계속 갱신해야 합니다.
+		Body->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+		Body->SetVisibility(!bSuitOn, /*bPropagateToChildren=*/false);
 		TArray<USceneComponent*> Scene;
 		Character->GetComponents(Scene);
 		for (USceneComponent* C : Scene)

@@ -73,7 +73,8 @@ void AFPGPilotStudio::BuildSet()
 	// 기본 도형: Cylinder 100×100×100 cm (원점 중심), Plane 100×100 cm (+Z 법선)
 	AddShape(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"), FTransform(FRotator::ZeroRotator, FVector(0, 0, -2.0), FVector(1.7, 1.7, 0.04)), Hex(TEXT("1B2B40")), 0.6f);
 	AddShape(TEXT("/Engine/BasicShapes/Plane.Plane"), FTransform(FRotator::ZeroRotator, FVector(0, 0, -4.0), FVector(20, 20, 1)), Hex(TEXT("0D1A2B")), 0.9f);
-	AddShape(TEXT("/Engine/BasicShapes/Plane.Plane"), FTransform(FRotator(0, 0, 90), FVector(-260.0, 0, 400.0), FVector(20, 20, 1)), Hex(TEXT("112238")), 0.95f);
+	// 뒷벽: 평면(+Z 법선)을 피치 −90° 로 세워 법선이 카메라(+X) 쪽을 보게 합니다.
+	AddShape(TEXT("/Engine/BasicShapes/Plane.Plane"), FTransform(FRotator(-90, 0, 0), FVector(-260.0, 0, 400.0), FVector(20, 20, 1)), Hex(TEXT("112238")), 0.95f);
 
 	// ── 조명: 주광(앞 왼쪽 위) · 보조광 · 역광 2개 ──
 	auto AddLight = [this](const FVector& At, const FLinearColor& Color, float Candela, bool bShadow)
@@ -92,7 +93,7 @@ void AFPGPilotStudio::BuildSet()
 		AddInstanceComponent(L);
 	};
 	AddLight(FVector(260.0, 170.0, 260.0), Hex(TEXT("FFF1E2")), 260.f, true);
-	AddLight(FVector(230.0, -220.0, 140.0), Hex(TEXT("BFD4FF")), 70.f, false);
+	AddLight(FVector(230.0, -220.0, 140.0), Hex(TEXT("BFD4FF")), 150.f, false);
 	AddLight(FVector(-180.0, 140.0, 230.0), Hex(TEXT("FFFFFF")), 160.f, false);
 	AddLight(FVector(-180.0, -140.0, 200.0), Hex(TEXT("9FC8FF")), 110.f, false);
 
@@ -203,6 +204,12 @@ void AFPGPilotStudio::Frame()
 void AFPGPilotStudio::AddYaw(float Degrees)
 {
 	if (Turntable) { Turntable->AddRelativeRotation(FRotator(0.0, Degrees, 0.0)); }
+	if (Capture && !Capture->bCaptureEveryFrame) { Capture->CaptureScene(); }
+}
+
+void AFPGPilotStudio::SetYaw(float Degrees)
+{
+	if (Turntable) { Turntable->SetRelativeRotation(FRotator(0.0, Degrees, 0.0)); }
 	if (Capture && !Capture->bCaptureEveryFrame) { Capture->CaptureScene(); }
 }
 

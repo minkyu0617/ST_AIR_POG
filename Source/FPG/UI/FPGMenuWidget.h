@@ -69,6 +69,10 @@ public:
 	 *  · 7 멀티 방 목록 · 8 방 로비(맵 변경 토스트) · 9 첫 출격 "조작 연습" 선택창 · 10 개인 설정 조종사 탭. */
 	void ShowPageForCapture(int32 Index);
 
+	/** 자동 촬영용 — 조종사 탭에서 조종사·헬멧·옷(None = DT_Pilot 기본값)·시점을 바꿉니다.
+	 *  bCommit = false 면 세이브에 쓰지 않습니다 (메모리의 프로필만 바뀜). */
+	void ShowPilotForCapture(FName PilotId, FName HelmetId, FName SuitId, bool bCloseUp, float Yaw, bool bCommit);
+
 	/** 멀티 페이지로 (경기 결과의 "로비로"). 방이 있으면 방 로비로 돌아갑니다. */
 	void OpenLobby();
 

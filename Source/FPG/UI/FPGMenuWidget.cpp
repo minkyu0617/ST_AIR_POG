@@ -1025,6 +1025,7 @@ UWidget* UFPGMenuWidget::BuildPilotSelectTab()
 	// ── 가운데: 3D 미리보기 ──
 	UVerticalBox* M = T->ConstructWidget<UVerticalBox>();
 	PilotPreview = CreateWidget<UFPGPilotPreview>(this, UFPGPilotPreview::StaticClass());
+	PilotPreview->OnViewChanged = [this]() { Refresh(); };
 	UScaleBox* Fit = T->ConstructWidget<UScaleBox>();
 	Fit->SetStretch(EStretch::ScaleToFit);
 	Fit->AddChild(PilotPreview);
@@ -1035,7 +1036,7 @@ UWidget* UFPGMenuWidget::BuildPilotSelectTab()
 	auto ViewBtn = [this, T, ViewRow](const FText& Label, bool bClose)
 	{
 		ViewRow->AddChildToHorizontalBox(MakeButton(MakeText(T, Label, Font(20.f, "Medium"), Ink()),
-			[this, bClose]() { if (AFPGPilotStudio* S = AFPGPilotStudio::Get(GetWorld())) { S->SetCloseUp(bClose); } },
+			[this, bClose]() { if (AFPGPilotStudio* S = AFPGPilotStudio::Get(GetWorld())) { S->SetCloseUp(bClose); } Refresh(); },
 			[this, bClose]() { const AFPGPilotStudio* S = PilotPreview ? PilotPreview->GetStudio() : nullptr; return S && S->IsCloseUp() == bClose; },
 			nullptr, EButtonKind::Normal, FMargin(16.f, 6.f)))->SetPadding(FMargin(0.f, 0.f, 8.f, 0.f));
 	};
@@ -1557,6 +1558,28 @@ FReply UFPGMenuWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEv
 		return FReply::Handled();
 	}
 	return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
+}
+
+void UFPGMenuWidget::ShowPilotForCapture(FName PilotId, FName HelmetId, FName SuitId, bool bCloseUp, float Yaw, bool bCommit)
+{
+	if (PracticeModal) { PracticeModal->SetVisibility(ESlateVisibility::Collapsed); }
+	Page = EPage::Pilot;
+	PilotTab = PilotTabIndex;
+	InspectPilot = PilotId;
+	const FFPGPilotRow* Row = Registry() ? Registry()->FindPilot(PilotId) : nullptr;
+	if (UFPGProfileSubsystem* P = Profiles(); P && Row)
+	{
+		P->SetPilotGear(PilotId, HelmetId.IsNone() ? Row->DefaultHelmet : HelmetId);
+		P->SetPilotGear(PilotId, SuitId.IsNone() ? Row->DefaultSuit : SuitId);
+		if (bCommit) { P->GetProfile()->PilotId = PilotId; Commit(); }
+	}
+	Refresh();
+	if (AFPGPilotStudio* S = AFPGPilotStudio::Get(GetWorld()))
+	{
+		S->SetCloseUp(bCloseUp);
+		S->SetYaw(Yaw);
+	}
+	Refresh();   // 전신/얼굴 버튼 강조
 }
 
 void UFPGMenuWidget::ShowPageForCapture(int32 Index)

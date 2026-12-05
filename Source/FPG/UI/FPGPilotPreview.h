@@ -20,6 +20,9 @@ public:
 	void SetStudio(AFPGPilotStudio* InStudio);
 	AFPGPilotStudio* GetStudio() const { return Studio.Get(); }
 
+	/** 휠로 전신/얼굴을 바꿨을 때 (메뉴가 버튼 강조를 다시 그림). */
+	TFunction<void()> OnViewChanged;
+
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;

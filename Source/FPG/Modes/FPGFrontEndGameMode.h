@@ -82,6 +82,11 @@ public:
 	UFUNCTION(Exec)
 	void FPGMenuShot();
 
+	/** `FPGPilotShot` — 조종사 탭에서 조종사·헬멧·옷 조합을 차례로 촬영하고 종료 (명령줄 `-FPGPilotShot`, D-34).
+	 *  세이브에 쓰지 않습니다. `-FPGPilotShotCommit` 을 함께 주면 마지막에 RAVEN·검정 장비를 저장합니다 (저장 유지 확인용). */
+	UFUNCTION(Exec)
+	void FPGPilotShot();
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -99,4 +104,5 @@ private:
 	int32 ShotStep = 0;
 	FTimerHandle ShotTimer;
 	void TakeNextShot();
+	void TakeNextPilotShot();
 };

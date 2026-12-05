@@ -33,6 +33,8 @@ public:
 
 	/** 턴테이블 회전 (도). */
 	void AddYaw(float Degrees);
+	/** 턴테이블 각도 지정 (도, 0 = 정면). */
+	void SetYaw(float Degrees);
 
 	/** true = 얼굴·헬멧 가까이, false = 전신. */
 	void SetCloseUp(bool bClose);

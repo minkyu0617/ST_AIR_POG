@@ -66,6 +66,7 @@ FReply UFPGPilotPreview::NativeOnMouseWheel(const FGeometry& InGeometry, const F
 	if (Studio.IsValid())
 	{
 		Studio->SetCloseUp(InMouseEvent.GetWheelDelta() > 0.f);
+		if (OnViewChanged) { OnViewChanged(); }
 		return FReply::Handled();
 	}
 	return Super::NativeOnMouseWheel(InGeometry, InMouseEvent);
