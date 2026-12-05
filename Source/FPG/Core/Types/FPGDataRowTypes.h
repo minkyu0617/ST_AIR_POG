@@ -269,3 +269,63 @@ struct FFPGMapLayoutRow : public FTableRowBase
 	/** #RRGGBB */
 	UPROPERTY(EditAnywhere) FString Color;
 };
+
+/**
+ * DT_Pilot.csv — 조종사 8명 (docs/17 §17.15, D-32 · D-34).
+ * 🔴 P8 — 조종사는 외형·연출만 바꿉니다. 능력치 열을 추가하지 마십시오 (Tools/validate_data.py E7).
+ */
+USTRUCT(BlueprintType)
+struct FFPGPilotRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere) FString Callsign;
+	/** 표시 이름 — TODO(M2): 문자열 테이블 키로 바꿉니다 (docs/09 §9.8). */
+	UPROPERTY(EditAnywhere) FString DisplayName;
+	/** F · M */
+	UPROPERTY(EditAnywhere) FName Sex;
+	/** ISO 3166-1 alpha-2 */
+	UPROPERTY(EditAnywhere) FName Origin;
+	/** 짝 기체 — 표시·추천용. 고른 기체를 바꾸지 않습니다. */
+	UPROPERTY(EditAnywhere) FName PairAircraft;
+	/** 메타휴먼 블루프린트 클래스 경로 (…/BP_MHC_<CS>.BP_MHC_<CS>_C). */
+	UPROPERTY(EditAnywhere) FString CharacterClass;
+	/** RRGGBB — 개인 색 (비행운·장비 강조색 "PILOT"). */
+	UPROPERTY(EditAnywhere) FString SignatureColor;
+	UPROPERTY(EditAnywhere) int32 UnlockLevel = 0;
+	UPROPERTY(EditAnywhere) FName DefaultHelmet;
+	UPROPERTY(EditAnywhere) FName DefaultSuit;
+	/**
+	 * 헬멧 맞춤 — `X;Y;Z;Scale` = 헬멧 원점의 Body 컴포넌트 공간 위치(cm, 기준 자세)와 균일 배율.
+	 * 비어 있으면 head 뼈 위치로 추정합니다. Tools/metahuman/make_pilot_gear.py 가 머리 형상을 재서 채웁니다.
+	 * 아트 값이라 밸런스(P5) 대상이 아닙니다.
+	 */
+	UPROPERTY(EditAnywhere) FString HelmetFit;
+};
+
+/**
+ * DT_PilotGear.csv — 조종사 헬멧·옷 (docs/17 §17.15, D-34).
+ * 🔴 P8 — 외형 전용. 스탯 열 금지.
+ */
+USTRUCT(BlueprintType)
+struct FFPGPilotGearRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	/** Helmet · Suit */
+	UPROPERTY(EditAnywhere) FName Slot;
+	/** 모양 — 헬멧 NONE·JET·OPEN·CLASSIC, 옷 CASUAL·COVERALL·TACTICAL. 에셋 생성 스크립트가 씁니다. */
+	UPROPERTY(EditAnywhere) FName Style;
+	UPROPERTY(EditAnywhere) FString DisplayName;
+	/** 헬멧 = 스태틱 메시, 옷 = 스켈레탈 메시(조종사 체형별 — `{CS}` 를 콜사인으로 바꿈). 비면 메시 없음. */
+	UPROPERTY(EditAnywhere) FString MeshPath;
+	/** RRGGBB 또는 PILOT(조종사 개인 색). 재질 슬롯 0·1·2 — 헬멧: 셸·바이저·테두리, 옷: 원단·장갑/부츠·장구. */
+	UPROPERTY(EditAnywhere) FString Color1;
+	UPROPERTY(EditAnywhere) FString Color2;
+	UPROPERTY(EditAnywhere) FString Color3;
+	/** 헬멧이 머리카락을 덮는가 (머리카락 그룸을 숨김). */
+	UPROPERTY(EditAnywhere) bool HideHair = false;
+	/** 메타휴먼 기본 옷을 숨기는가. */
+	UPROPERTY(EditAnywhere) bool HideOutfit = false;
+	UPROPERTY(EditAnywhere) int32 UnlockLevel = 0;
+};

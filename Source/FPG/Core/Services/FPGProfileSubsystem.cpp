@@ -50,6 +50,8 @@ void UFPGProfileSubsystem::Migrate(UFPGProfileSave& InOut) const
 		InOut.SaveVersion = UFPGProfileSave::CurrentVersion;
 	}
 	if (InOut.AircraftId.IsNone()) { InOut.AircraftId = TEXT("AIRCRAFT_FALCON"); }
+	// v2 → v3: 조종사 필드 추가 (D-34). 기본값이 곧 올바른 이전 값입니다.
+	if (InOut.PilotId.IsNone()) { InOut.PilotId = TEXT("PILOT_VEGA"); }
 }
 
 bool UFPGProfileSubsystem::Save()
@@ -177,6 +179,45 @@ bool UFPGProfileSubsystem::IsModuleUnlocked(FName ModuleId) const
 	const UFPGDataRegistry* Reg = RegistryOf(this);
 	const FFPGModuleRow* Row = Reg ? Reg->FindModule(ModuleId) : nullptr;
 	return !Row || GetLevel() >= Row->UnlockLevel;
+}
+
+bool UFPGProfileSubsystem::IsPilotUnlocked(FName PilotId) const
+{
+	const UFPGDataRegistry* Reg = RegistryOf(this);
+	const FFPGPilotRow* Row = Reg ? Reg->FindPilot(PilotId) : nullptr;
+	return Row && GetLevel() >= Row->UnlockLevel;
+}
+
+bool UFPGProfileSubsystem::IsPilotGearUnlocked(FName GearId) const
+{
+	const UFPGDataRegistry* Reg = RegistryOf(this);
+	const FFPGPilotGearRow* Row = Reg ? Reg->FindPilotGear(GearId) : nullptr;
+	return Row && GetLevel() >= Row->UnlockLevel;
+}
+
+FFPGPilotOutfit UFPGProfileSubsystem::GetOutfit(FName PilotId) const
+{
+	FFPGPilotOutfit Out;
+	const UFPGDataRegistry* Reg = RegistryOf(this);
+	const FFPGPilotRow* Pilot = Reg ? Reg->FindPilot(PilotId) : nullptr;
+	if (Pilot) { Out.HelmetId = Pilot->DefaultHelmet; Out.SuitId = Pilot->DefaultSuit; }
+	if (const FFPGPilotOutfit* Saved = Profile ? Profile->PilotOutfits.Find(PilotId) : nullptr)
+	{
+		// 옛 세이브·CSV 변경으로 사라졌거나 잠긴 장비는 기본값으로 (aircraft 와 같은 처리, docs/07 §7.2)
+		if (!Saved->HelmetId.IsNone() && IsPilotGearUnlocked(Saved->HelmetId)) { Out.HelmetId = Saved->HelmetId; }
+		if (!Saved->SuitId.IsNone() && IsPilotGearUnlocked(Saved->SuitId)) { Out.SuitId = Saved->SuitId; }
+	}
+	return Out;
+}
+
+void UFPGProfileSubsystem::SetPilotGear(FName PilotId, FName GearId)
+{
+	const UFPGDataRegistry* Reg = RegistryOf(this);
+	const FFPGPilotGearRow* Gear = Reg ? Reg->FindPilotGear(GearId) : nullptr;
+	if (!Profile || !Gear || !Reg->FindPilot(PilotId) || !IsPilotGearUnlocked(GearId)) { return; }
+	FFPGPilotOutfit& O = Profile->PilotOutfits.FindOrAdd(PilotId);
+	if (Gear->Slot == TEXT("Helmet")) { O.HelmetId = GearId; }
+	else if (Gear->Slot == TEXT("Suit")) { O.SuitId = GearId; }
 }
 
 FFPGMatchRewards UFPGProfileSubsystem::GrantMatchRewards(const FFPGRewardInput& InInput, bool bCommit)

@@ -25,6 +25,7 @@ def new_material(name):
         EAL.delete_asset(full)
     mat = AT.create_asset(name, PATH, unreal.Material, unreal.MaterialFactoryNew())
     mat.set_editor_property("used_with_instanced_static_meshes", True)
+    mat.set_editor_property("used_with_skeletal_mesh", True)   # 조종사 비행복 (D-34)
     try:
         mat.set_editor_property("used_with_nanite", True)   # Blender 건물 모델은 Nanite (D-24)
     except Exception:

@@ -357,6 +357,7 @@ struct FFPGSaveData
 | 손상 대응 | 파싱 실패 시 백업 슬롯 → 실패 시 초기화 후 알림 |
 
 > **현재 구현 (2026-12-04, D-30)**: 위 구조체 대신 `UFPGProfileSave`(SaveGame 슬롯 `FPGProfile`) 하나에 프로필·설정·진행도를 둡니다. `SaveVersion` 2 — 총 XP(`TotalXP`, 레벨은 곡선에서 계산)·`SkyCoin`·`MatchesPlayed`·`Wins`·`TotalKills`·`LastWinDate`(UTC)·`bTutorialDone`·`bAskedPractice` 추가. 해금은 목록을 저장하지 않고 레벨과 `UnlockLevel` 로 계산합니다.
+> **v3 (2026-12-05, D-34)**: `PilotId`(기본 `PILOT_VEGA`) · `PilotOutfits`(조종사 ID → `HelmetId`·`SuitId`) 추가. 없거나 잠긴 장비는 `DT_Pilot` 의 기본 장비로.
 
 > **`SaveVersion`을 처음부터 넣으십시오.** 나중에 필드를 추가할 때 이게 없으면 기존 유저의 세이브가 전부 깨지고, 출시 후에 그 일이 벌어지면 되돌릴 방법이 없습니다.
 
@@ -567,3 +568,38 @@ CI와 에디터 시작 시 자동 실행되며, 하나라도 실패하면 **빌�
 **엔진 도입 시 할 일**: 위 규칙을 `UFPGDataRegistry::ValidateAll()`로 이관하고 V3·V4·V7을 추가하십시오. 파이썬 스크립트는 CSV를 사람이 편집하는 한 계속 유용하므로(에디터를 안 켜도 검증됨) 폐기하지 말고 **양쪽을 유지**하는 편이 낫습니다.
 
 > V10은 **대리 검사**입니다. 원 규칙은 "전투 드롭 테이블"을 대상으로 하지만 `DT_ItemDropRate`는 아이템별이 아닌 (Context × Grade) 확률표라 직접 검사할 대상이 없습니다. 현재는 `Category=RaceOnly` ↔ `ModeMask=SpeedOnly` 정합성으로 대체하고 있으며, 드롭 로직 구현 시 원 규칙으로 교체하십시오.
+
+---
+
+## 17.15 DT_Pilot / DT_PilotGear — 조종사 · 헬멧/옷 (2026-12-05 신설, D-34)
+
+> 🔴 **P8** — 조종사와 장비는 **외형만** 바꿉니다. 능력치·가격 열을 넣지 마십시오 (검증 **E7** 이 막음).
+
+### DT_Pilot.csv
+| 열 | 타입 | 설명 |
+|---|---|---|
+| `Id` | FName | `PILOT_VEGA` 등 (행 이름) |
+| `Callsign` | FString | `VEGA` — 에셋 경로의 `{CS}` 자리 |
+| `DisplayName` | FString | 표시 이름 (TODO M2: 문자열 테이블 키) |
+| `Sex` / `Origin` | FName | `F`·`M` / ISO 3166-1 alpha-2 |
+| `PairAircraft` | FName | 짝 기체 (표시용, `DT_Aircraft` 에 있어야 함) |
+| `CharacterClass` | FString | 메타휴먼 블루프린트 클래스 경로 |
+| `SignatureColor` | RRGGBB | 개인 색 — 장비 재질 슬롯 3, 색 값 `PILOT` |
+| `UnlockLevel` | int | 0 = 기본 제공 |
+| `DefaultHelmet` / `DefaultSuit` | FName | `DT_PilotGear` 의 Helmet / Suit 행 |
+| `HelmetFit` | `X;Y;Z;Scale[;Yaw]` | 헬멧 원점의 Body 컴포넌트 공간 위치(cm)·배율·방향(기본 90 = +Y 정면). `make_pilot_gear.ps1` 가 채움. 아트 값 |
+
+### DT_PilotGear.csv
+| 열 | 타입 | 설명 |
+|---|---|---|
+| `Id` | FName | `HELMET_JET_GREY`, `SUIT_COVERALL_OLIVE` 등 |
+| `Slot` | FName | `Helmet` · `Suit` |
+| `Style` | FName | 헬멧 `NONE`·`JET`·`OPEN`·`CLASSIC`, 옷 `CASUAL`·`COVERALL`·`TACTICAL` |
+| `DisplayName` | FString | 표시 이름 |
+| `MeshPath` | FString | 헬멧 = 공용 스태틱 메시, 옷 = `{CS}` 가 든 조종사별 스켈레탈 메시. 비면 메시 없음(헬멧 없음 · 메타휴먼 기본 옷) |
+| `Color1~3` | RRGGBB · `PILOT` | 재질 슬롯 0·1·2 — 헬멧: 셸·바이저·테두리 / 옷: 원단·장갑·부츠·장구 |
+| `HideHair` | bool | 헬멧이 머리카락 그룸을 숨기는가 |
+| `HideOutfit` | bool | 메타휴먼 기본 옷을 숨기는가 |
+| `UnlockLevel` | int | 0 = 기본 제공 |
+
+검증 E7(`Tools/validate_data.py`): 능력치·가격 열 금지, `Slot` 값, 색 형식, 헬멧 경로에 `{CS}` 금지, `DefaultHelmet`·`DefaultSuit` 슬롯 일치, `PairAircraft` 존재, `HelmetFit` 형식.

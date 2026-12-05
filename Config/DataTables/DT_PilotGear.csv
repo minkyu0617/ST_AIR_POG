@@ -1,0 +1,16 @@
+Id,Slot,Style,DisplayName,MeshPath,Color1,Color2,Color3,HideHair,HideOutfit,UnlockLevel
+HELMET_NONE,Helmet,NONE,헬멧 없음,,,,,false,false,0
+HELMET_JET_GREY,Helmet,JET,제트 헬멧 · 회색,/Game/FPG/Characters/Pilots/Gear/Helmets/SM_FPG_Helmet_JET,8A9099,1A1E24,2B2E33,true,false,0
+HELMET_JET_WHITE,Helmet,JET,제트 헬멧 · 흰색,/Game/FPG/Characters/Pilots/Gear/Helmets/SM_FPG_Helmet_JET,E6E8EA,C99A2E,2B2E33,true,false,0
+HELMET_JET_BLACK,Helmet,JET,제트 헬멧 · 검정,/Game/FPG/Characters/Pilots/Gear/Helmets/SM_FPG_Helmet_JET,23262B,3A6EA5,2B2E33,true,false,0
+HELMET_OPEN_GREY,Helmet,OPEN,바이저 올림 · 회색,/Game/FPG/Characters/Pilots/Gear/Helmets/SM_FPG_Helmet_OPEN,8A9099,1A1E24,2B2E33,true,false,0
+HELMET_OPEN_PILOT,Helmet,OPEN,바이저 올림 · 개인 색,/Game/FPG/Characters/Pilots/Gear/Helmets/SM_FPG_Helmet_OPEN,PILOT,1A1E24,2B2E33,true,false,0
+HELMET_CLASSIC_BROWN,Helmet,CLASSIC,가죽 비행모 · 고글,/Game/FPG/Characters/Pilots/Gear/Helmets/SM_FPG_Helmet_CLASSIC,5A3B26,B8C4CC,8A6A3A,true,false,0
+SUIT_CASUAL,Suit,CASUAL,평상복,,,,,false,false,0
+SUIT_COVERALL_OLIVE,Suit,COVERALL,비행복 · 올리브,/Game/FPG/Characters/Pilots/Gear/Suits/{CS}/SK_FPG_Suit_{CS}_COVERALL,5B6146,2A2622,PILOT,false,true,0
+SUIT_COVERALL_NAVY,Suit,COVERALL,비행복 · 네이비,/Game/FPG/Characters/Pilots/Gear/Suits/{CS}/SK_FPG_Suit_{CS}_COVERALL,27324A,1E1C1A,PILOT,false,true,0
+SUIT_COVERALL_BLACK,Suit,COVERALL,비행복 · 검정,/Game/FPG/Characters/Pilots/Gear/Suits/{CS}/SK_FPG_Suit_{CS}_COVERALL,1E2024,2A2622,PILOT,false,true,0
+SUIT_COVERALL_ORANGE,Suit,COVERALL,비행복 · 구조 주황,/Game/FPG/Characters/Pilots/Gear/Suits/{CS}/SK_FPG_Suit_{CS}_COVERALL,D9622B,2A2622,PILOT,false,true,0
+SUIT_TACTICAL_OLIVE,Suit,TACTICAL,전술 비행복 · 올리브,/Game/FPG/Characters/Pilots/Gear/Suits/{CS}/SK_FPG_Suit_{CS}_TACTICAL,5B6146,2A2622,3B3F33,false,true,0
+SUIT_TACTICAL_DESERT,Suit,TACTICAL,전술 비행복 · 사막,/Game/FPG/Characters/Pilots/Gear/Suits/{CS}/SK_FPG_Suit_{CS}_TACTICAL,A89070,3A2E24,6B5A40,false,true,0
+SUIT_TACTICAL_GREY,Suit,TACTICAL,전술 비행복 · 회색,/Game/FPG/Characters/Pilots/Gear/Suits/{CS}/SK_FPG_Suit_{CS}_TACTICAL,6E7378,24262A,3A3D42,false,true,0

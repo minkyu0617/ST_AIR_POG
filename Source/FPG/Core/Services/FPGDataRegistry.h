@@ -30,6 +30,8 @@ public:
 	const FFPGAircraftRow* FindAircraft(FName Id) const;
 	const FFPGItemRow*     FindItem(FName Id) const;
 	const FFPGModuleRow*   FindModule(FName Id) const;
+	const FFPGPilotRow*    FindPilot(FName Id) const;
+	const FFPGPilotGearRow* FindPilotGear(FName Id) const;
 
 	/** DT_Flight 등 `Id,Value` 표의 값. 없으면 Fallback을 돌려줍니다. */
 	float GetFlightValue(FName Key, float Fallback) const;
@@ -64,6 +66,10 @@ public:
 	TArray<FName> GetModeIds() const;
 	/** DT_Module 의 모든 행 ID — 홈 화면 로드아웃 (docs/07 §7.3). */
 	TArray<FName> GetModuleIds() const;
+	/** DT_Pilot 의 모든 행 ID (CSV 순서) — 홈 화면 조종사 탭 (D-34). */
+	TArray<FName> GetPilotIds() const;
+	/** DT_PilotGear 중 Slot(Helmet·Suit) 이 같은 행 ID (CSV 순서). */
+	TArray<FName> GetPilotGearIds(FName Slot) const;
 
 	/** DT_Health를 읽어 손상 상태 효과 수치를 만듭니다. 값이 없으면 인자의 기존 값 유지. */
 	void BuildHealthTuning(struct FFPGHealthTuning& Out) const;
@@ -118,4 +124,6 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UDataTable> ModeTable;
 	UPROPERTY(Transient) TObjectPtr<UDataTable> ProgressionTable;
 	UPROPERTY(Transient) TObjectPtr<UDataTable> LevelCurveTable;
+	UPROPERTY(Transient) TObjectPtr<UDataTable> PilotTable;
+	UPROPERTY(Transient) TObjectPtr<UDataTable> PilotGearTable;
 };
