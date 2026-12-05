@@ -24,6 +24,9 @@ $ErrorActionPreference = 'Stop'
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $Out = Join-Path $RepoRoot 'SourceArt\Aircraft'
 New-Item -ItemType Directory -Force $Out | Out-Null
+# Windows PowerShell 5.1 은 외부 프로그램의 stderr(예: Blender DeprecationWarning)를 'Stop' 아래에서
+# 종료 오류로 바꿉니다. 성공 여부는 아래 $LASTEXITCODE 로 판단합니다.
+$ErrorActionPreference = 'Continue'
 
 $BArgs = @('-b', '--factory-startup', '-P', (Join-Path $PSScriptRoot 'make_aircraft.py'), '--', $Out, '')
 if ($Render) { $BArgs += '--render' }
