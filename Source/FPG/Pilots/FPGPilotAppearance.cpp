@@ -82,8 +82,8 @@ namespace
 			else
 			{
 				// 원단은 거칠게, 장갑·부츠는 가죽 반광
-				P.Roughness = (i == 1) ? 0.55f : 0.85f;
-				P.Specular = 0.35f;
+				P.Roughness = (i == 1) ? 0.55f : 0.9f;
+				P.Specular = (i == 1) ? 0.35f : 0.2f;   // 원단은 거의 반사하지 않음
 			}
 			C->SetMaterial(i, FPGMaterials::MakeSurface(C, Colors[FMath::Min(i, 3)], P));
 		}

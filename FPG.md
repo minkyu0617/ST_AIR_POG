@@ -200,8 +200,8 @@
 - [x] ~~조종사 캐릭터 8명 (여 4·남 4) 시안 · 3D 모델 1차~~ → 2026-12-05 (D-32). 모델을 바꾸려면 `Tools/blender/make_pilots.py` 수정 후 `Tools/blender/make_pilots.ps1` (FBX·미리보기 렌더 + 언리얼 가져오기). 미리보기 `SourceArt/Pilots/_preview*.png`
 - [x] ~~조종사 8명 메타휴먼으로 다시 만들기~~ → 2026-12-05 (D-32 2차). 1차 Blender 모델은 기각. 다시 만들려면 `.\Tools\metahuman\make_pilots_mh.ps1` (에디터를 띄워 프리셋 복제·얼굴 섞기·머리·의상 → Epic 클라우드 리깅·텍스처 → 빌드·저장, 처음엔 Chrome 에 Epic 로그인 페이지가 뜸), 확인은 `.\Tools\metahuman\capture_pilots_mh.ps1 -Lineup`. 게임용 블루프린트 `/Game/FPG/Characters/Pilots/Built/<콜사인>/MHC_<콜사인>/BP_MHC_<콜사인>`, 스크린샷 `SourceArt/Pilots/MetaHuman/`
 - [x] ~~조종사 웹 3D 뷰어용 GLB~~ → 2026-12-05. `.\Tools\metahuman\export_pilots_glb.ps1` → `Saved/PilotViewer/<CS>.glb` (git 에 넣지 않음, D-32 2차 한계 ⑧)
-- [x] ~~조종사 선택 화면 · 헬멧/비행복 갈아입히기~~ → 2026-12-05 (D-34). 개인 설정 → 조종사 탭. 데이터 `DT_Pilot.csv`·`DT_PilotGear.csv`, 에셋 다시 만들기 `.\Tools\metahuman\make_pilot_gear.ps1` (헬멧 3모양 + 조종사별 비행복 2모양 + `HelmetFit` 채움). 촬영 `-FPGMenuShot` 의 `FPG_Home_11_pilot_select.png`
-- [ ] 조종사 남은 것 (D-32·D-34 미결정) — 이름·콜사인 확인, 조종사·장비 해금 규칙, 경기 안 반영(조종석 탑승·이젝션·결과 화면), 대기 애니메이션, 최종 아트 톤(비행복 주름·지퍼·패치), 1차 Blender 조종사 모델(`/Game/FPG/Meshes/Pilots`) 정리
+- [x] ~~조종사 선택 화면 · 헬멧/비행복 갈아입히기~~ → 2026-12-05 (D-34). 개인 설정 → 조종사 탭. 데이터 `DT_Pilot.csv`·`DT_PilotGear.csv`, 에셋 다시 만들기 `.\Tools\metahuman\make_pilot_gear.ps1` (헬멧 3모양 + 조종사별 비행복 2모양 + `HelmetFit` 채움). 촬영 `-FPGMenuShot` 의 `FPG_Home_11_pilot_select.png`, 장비 조합 촬영 `-FPGPilotShot` (19장, `SourceArt/Pilots/Gear/`) · 재시작 저장 유지 확인 `-FPGPilotShotCommit` → `-FPGMenuShot`. **2026-12-05 로컬 PC 에서 생성·게임 화면 확인 완료** (docs/14 D-34 적용 확인 행)
+- [ ] 조종사 남은 것 (D-32·D-34 미결정) — 이름·콜사인 확인, 조종사·장비 해금 규칙, 경기 안 반영(조종석 탑승·이젝션·결과 화면), 대기 애니메이션, 최종 아트 톤(비행복 주름·지퍼·패치, 셔츠 밑단 자리 단차), 웹 뷰어용 장비 착용 GLB, 1차 Blender 조종사 모델(`/Game/FPG/Meshes/Pilots`) 정리
 
 ### 게임 제목 (M4 전까지, 개발과 병행)
 - [x] ~~후보 3종 검토~~ → 2026-12-04 사용자가 **`Legend of the Air Force`** 로 결정 (D-07). 아래 검증은 이 제목으로 진행

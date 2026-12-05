@@ -126,7 +126,8 @@ void AFPGPilotStudio::BuildSet()
 	PP.bOverride_AutoExposureApplyPhysicalCameraExposure = true;
 	PP.AutoExposureApplyPhysicalCameraExposure = false;
 	PP.bOverride_AutoExposureBias = true;
-	PP.AutoExposureBias = 0.f;
+	// 수동 노출. 0 이면 2~3 단 과노출이라 CSV 색(네이비 27324A 등)이 하늘색·크림색으로 날아갔습니다.
+	PP.AutoExposureBias = -2.f;
 	PP.bOverride_DynamicGlobalIlluminationMethod = true;
 	PP.DynamicGlobalIlluminationMethod = EDynamicGlobalIlluminationMethod::None;
 	PP.bOverride_ReflectionMethod = true;
@@ -156,6 +157,20 @@ void AFPGPilotStudio::ShowPilot(FName PilotId, const FFPGPilotOutfit& Outfit)
 			// 메타휴먼은 +Y 를 보고 서 있으므로(블루프린트 기준) 카메라(+X) 쪽으로 돌립니다.
 			Char->AttachToComponent(Turntable, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 			Char->SetActorRelativeRotation(FRotator(0.0, -90.0, 0.0));
+			// 메타휴먼 블루프린트마다 몸 중심이 액터 원점에서 조금씩 벗어나 있습니다 (ANVIL 등).
+			// 경계 상자 가운데를 회전판 축에 맞춰야 돌려도 화면 가운데에 섭니다.
+			// 액터 전체 경계는 쓰지 않습니다 — ANVIL 은 수염(그룸) 경계가 64 cm 밖까지 잡혀 오히려 밀려났습니다.
+			// 골반 뼈 위치를 기준으로 합니다.
+			FVector Origin = Char->GetActorLocation();
+			TArray<USkeletalMeshComponent*> Skels;
+			Char->GetComponents(Skels);
+			for (const USkeletalMeshComponent* S : Skels)
+			{
+				if (S->GetFName() == TEXT("Body") && S->GetBoneIndex(TEXT("pelvis")) != INDEX_NONE) { Origin = S->GetBoneLocation(TEXT("pelvis")); break; }
+			}
+			const FVector Local = Turntable->GetComponentTransform().InverseTransformPosition(Origin);
+			Char->AddActorWorldOffset(-Turntable->GetComponentTransform().TransformVector(FVector(Local.X, Local.Y, 0.0)));
+			UE_LOG(LogFPGStudio, Log, TEXT("조종사 %s 중심 보정 (%.1f, %.1f) cm"), *PilotId.ToString(), -Local.X, -Local.Y);
 			Characters.Add(PilotId, Char);
 		}
 	}

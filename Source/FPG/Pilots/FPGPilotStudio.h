@@ -49,7 +49,7 @@ public:
 	bool IsMissing() const { return bMissing; }
 
 	static constexpr int32 TargetWidth = 1000;
-	static constexpr int32 TargetHeight = 1200;
+	static constexpr int32 TargetHeight = 1500;   // 미리보기 칸(세로로 긴 판) 비율에 맞춤 — 위아래 빈 띠 없음
 
 protected:
 	virtual void BeginPlay() override;
