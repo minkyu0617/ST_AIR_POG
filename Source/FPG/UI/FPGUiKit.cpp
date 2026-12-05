@@ -152,6 +152,7 @@ namespace FPGUi
 		if (Id == TEXT("MAP_SHANGHAI")) { return LOCTEXT("Map_SH", "상하이"); }
 		if (Id == TEXT("MAP_KENYA"))    { return LOCTEXT("Map_KE", "케냐"); }
 		if (Id == TEXT("MAP_SEOUL"))    { return LOCTEXT("Map_SEL", "서울"); }
+		if (Id == TEXT("MAP_SPACE"))    { return LOCTEXT("Map_SPC", "우주"); }
 		return Label.IsEmpty() ? FText::FromName(Id) : FText::FromString(Label);
 	}
 

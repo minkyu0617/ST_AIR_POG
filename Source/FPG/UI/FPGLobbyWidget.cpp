@@ -122,7 +122,7 @@ void UFPGLobbyWidget::BuildTree()
 	StateSwitcher = T->ConstructWidget<UWidgetSwitcher>();
 	StateSwitcher->AddChild(BuildBrowser());
 	StateSwitcher->AddChild(BuildRoom());
-	// 팀전 출격 준비 (D-36) — 방이 Selecting 이면 이 화면
+	// 팀전 출격 준비 (D-37) — 방이 Selecting 이면 이 화면
 	TeamSelect = CreateWidget<UFPGTeamSelectWidget>(this, UFPGTeamSelectWidget::StaticClass());
 	StateSwitcher->AddChild(TeamSelect);
 	{

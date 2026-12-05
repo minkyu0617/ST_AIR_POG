@@ -210,12 +210,28 @@ namespace FPGMapLayout
 			}
 			else if (Row.Kind == KindZone && Row.Shape == TEXT("TeamBase"))
 			{
-				// 팀전 거점 링 (D-36) — Count = 팀 번호(0 레드 · 1 블루), Width = 링 지름, Height = 골인 판정 두께.
+				// 팀전 거점 링 (D-37) — Count = 팀 번호(0 레드 · 1 블루), Width = 링 지름, Height = 골인 판정 두께.
 				Need(1, TEXT("위치"));
 				if (Row.Width <= 0.f || Row.Height <= 0.f) { OutErrors.Add(FString::Printf(TEXT("%s: TeamBase '%s' 지름·두께가 0"), *Id, *Row.Label)); }
 				if (Row.Count < 0 || Row.Count > 1) { OutErrors.Add(FString::Printf(TEXT("%s: TeamBase '%s' Count(팀) 는 0 또는 1"), *Id, *Row.Label)); }
 				if ((TeamBases & (1 << FMath::Clamp(Row.Count, 0, 1))) != 0) { OutErrors.Add(FString::Printf(TEXT("%s: 팀 %d 거점이 둘 이상"), *Id, Row.Count)); }
 				TeamBases |= 1 << FMath::Clamp(Row.Count, 0, 1);
+			}
+			// 우주 맵 (D-36) — 소행성대는 다각형 띠 + 고도 범위, 별 하늘은 거리·개수가 있어야 합니다
+			else if (Row.Kind == KindCluster && Row.Shape == TEXT("Asteroid"))
+			{
+				Need(3, TEXT("소행성대 다각형"));
+				if (Row.Width <= 0.f || Row.Height <= Row.Altitude)
+				{
+					OutErrors.Add(FString::Printf(TEXT("%s: Asteroid '%s' — Width(최대 지름)>0, Height(최고 고도)>Altitude(최저 고도) 필요"), *Id, *Row.Label));
+				}
+			}
+			else if (Row.Kind == KindZone && Row.Shape == TEXT("Space"))
+			{
+				if (Row.Width <= 0.f || Row.Count <= 0)
+				{
+					OutErrors.Add(FString::Printf(TEXT("%s: Space — Width(별 거리 m)·Count(별 수)는 0보다 커야 합니다"), *Id));
+				}
 			}
 		}
 

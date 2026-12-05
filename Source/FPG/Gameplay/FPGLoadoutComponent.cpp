@@ -137,7 +137,7 @@ TArray<AFPGAircraftPawn*> UFPGLoadoutComponent::GetEnemies() const
 {
 	TArray<AFPGAircraftPawn*> Out;
 	if (!GetWorld()) { return Out; }
-	// 팀전 (D-36) — 같은 팀은 적이 아닙니다 (락온·봇 표적·범위 피해 전부 이 목록을 씁니다).
+	// 팀전 (D-37) — 같은 팀은 적이 아닙니다 (락온·봇 표적·범위 피해 전부 이 목록을 씁니다).
 	const AFPGAircraftPawn* Me = GetPawn();
 	for (TFPGActorIterator<AFPGAircraftPawn> It(GetWorld()); It; ++It)
 	{

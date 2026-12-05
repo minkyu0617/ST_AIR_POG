@@ -32,4 +32,16 @@ namespace FPGWorldShapes
 	 * 갑판 윗면 Z=0, 반지름 1 (배치 시 지름으로 스케일). 선체는 Z=-0.5 까지 내려갑니다.
 	 */
 	FPG_API UStaticMesh* GetPlatform();
+
+	/**
+	 * 소행성 — 울퉁불퉁한 바위 덩어리 (우주 맵, D-36). 중심 원점, 반지름 약 1 (0.7~1.2).
+	 * Seed 마다 모양이 다릅니다. 섹션 1개. 충돌 없음 — 충돌은 보이지 않는 구가 맡습니다.
+	 */
+	FPG_API UStaticMesh* GetAsteroid(uint32 Seed);
+
+	/**
+	 * 납작한 고리판 (행성 고리, D-36) — XY 평면, 바깥 반지름 1, 안쪽 반지름 InnerRatio. 위·아래 양면.
+	 * 섹션 = 띠 3개 (안쪽·가운데·바깥) — 색을 달리 줘 줄무늬로 보이게.
+	 */
+	FPG_API UStaticMesh* GetAnnulus(float InnerRatio);
 }

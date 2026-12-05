@@ -127,7 +127,7 @@ void AFPGHUD::ShowResults()
 	if (HudWidget) { HudWidget->SetVisibility(ESlateVisibility::Collapsed); }
 
 	if (TeamHudWidget) { TeamHudWidget->RemoveFromParent(); TeamHudWidget = nullptr; }
-	// 팀전은 요약 + 스탯보기 결과 화면 (D-36)
+	// 팀전은 요약 + 스탯보기 결과 화면 (D-37)
 	if (AFPGTeamMatchDirector::Get(GetWorld()))
 	{
 		ResultsWidget = CreateWidget<UFPGTeamResultsWidget>(PC, UFPGTeamResultsWidget::StaticClass(), TEXT("FPGTeamResults"));

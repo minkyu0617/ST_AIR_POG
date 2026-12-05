@@ -1,4 +1,4 @@
-// FPG — 팀전 승리 연출 (D-36). AFPGTeamMatchDirector 의 일부입니다.
+// FPG — 팀전 승리 연출 (D-37). AFPGTeamMatchDirector 의 일부입니다.
 //
 //   0 ~ 9 초  : 승리 팀 전투기가 V 편대로 하늘을 활공 — 팀 색 비행운, 뒤따르는 카메라.
 //               2.5 초에 폭죽이 올라가 "VICTORY" 글자 모양으로 터집니다 (FPGTeamBattle::DotText).

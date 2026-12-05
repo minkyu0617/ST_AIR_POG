@@ -42,7 +42,7 @@ struct FFPGHudSlotView
 	FLinearColor GradeColor = FLinearColor::Transparent;
 };
 
-/** 미니맵 표식 (팀전 아군·거점, D-36). 위치는 월드 cm. */
+/** 미니맵 표식 (팀전 아군·거점, D-37). 위치는 월드 cm. */
 struct FFPGMinimapMark
 {
 	enum class EKind : uint8 { Ally, Enemy, Base, TargetBase };

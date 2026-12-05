@@ -39,7 +39,7 @@ public:
 	void ResetForRespawn();
 
 	/**
-	 * 팀전 목표 (D-36). 교전할 적이 없을 때 이 지점으로 갑니다.
+	 * 팀전 목표 (D-37). 교전할 적이 없을 때 이 지점으로 갑니다.
 	 * bAttack = 상대 거점 골인 (링 중심을 그대로 통과), 아니면 우리 거점 둘레를 돌며 지킴.
 	 */
 	void SetObjective(const FVector& Location, double Radius, bool bAttack);
@@ -75,5 +75,8 @@ private:
 	FVector AimJitter = FVector::ZeroVector;
 	float JitterIn = 0.f;
 	uint32 Frame = 0;
+	/** 장애물 회피 (D-36 우주 소행성대) — 비켜 갈 방향과 그 프레임까지 */
+	FVector AvoidDir = FVector::ZeroVector;
+	uint32 AvoidUntilFrame = 0;
 	FRandomStream Rng;
 };

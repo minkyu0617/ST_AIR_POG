@@ -16,7 +16,7 @@
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "FPGRoomSubsystem.generated.h"
 
-/** Selecting = 팀전 출격 준비 화면 (조종사·전투기·아이템, D-36). */
+/** Selecting = 팀전 출격 준비 화면 (조종사·전투기·아이템, D-37). */
 enum class EFPGRoomLock : uint8 { Open, Locked, Starting, Selecting, InGame };
 
 /** 요청 거부 사유 (docs/08 §8.4). None = 통과. */
@@ -35,7 +35,7 @@ struct FFPGRoomPlayer
 	bool bReady = false;
 	bool bBot = false;
 
-	// ── 팀전 출격 준비 (D-36) — 선택 화면에서 정하고 경기 내내 바꾸지 않습니다 (아이템만 판 사이에) ──
+	// ── 팀전 출격 준비 (D-37) — 선택 화면에서 정하고 경기 내내 바꾸지 않습니다 (아이템만 판 사이에) ──
 	FName PilotId;
 	TArray<FName> Items;
 	/** 선택 확정 (확정 후에는 바꿀 수 없음). */
@@ -115,7 +115,7 @@ public:
 	EFPGRoomReject RequestStart(const FString& Sender);
 	EFPGRoomReject RequestCancelStart(const FString& Sender);
 
-	// ── 팀전 출격 준비 (D-36) ──
+	// ── 팀전 출격 준비 (D-37) ──
 	/** 선택 바꾸기 — Selecting 중, 확정 전에만. 잘못된 조합(잠긴 기체·같은 아이템 둘 등)은 거부. 빈 값은 그대로 둠. */
 	EFPGRoomReject RequestSetPick(const FString& Sender, FName PilotId, FName AircraftId, const TArray<FName>& Items);
 	/** 선택 확정. 전원이 확정하면 시간이 남아도 바로 출격합니다. */

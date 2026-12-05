@@ -15,7 +15,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string[]]$Maps = @('MAP_NEW_YORK', 'MAP_LONDON', 'MAP_SHANGHAI', 'MAP_KENYA', 'MAP_SEOUL'),
+    [string[]]$Maps = @('MAP_NEW_YORK', 'MAP_LONDON', 'MAP_SHANGHAI', 'MAP_KENYA', 'MAP_SEOUL', 'MAP_SPACE'),
     [string]$EngineDir = 'D:\UE_5.8',
     [string]$Level = '/Engine/Maps/Templates/Template_Default',
     [int]$TimeoutSec = 300

@@ -53,7 +53,7 @@ void UFPGRoomSubsystem::Deinitialize()
 
 bool UFPGRoomSubsystem::IsModeLaunchable(FName ModeId)
 {
-	// 레이스 규칙(체크포인트·결승선)은 아직 없습니다 (FPG.md §1). 팀 전투는 5:5 라운드제 (D-36).
+	// 레이스 규칙(체크포인트·결승선)은 아직 없습니다 (FPG.md §1). 팀 전투는 5:5 라운드제 (D-37).
 	return ModeId == TEXT("BattleFFA") || ModeId == FPGTeamBattle::ModeId();
 }
 
@@ -179,7 +179,7 @@ EFPGRoomReject UFPGRoomSubsystem::RequestChangeMode(const FString& Sender, FName
 	State.ModeId = ModeId;
 	// 팀 모드면 번갈아 배정 (자동 균등 배분 — docs/04 §4.6-6)
 	for (int32 i = 0; i < State.Players.Num(); ++i) { State.Players[i].Team = IsTeamMode(ModeId) ? i % 2 : 0; }
-	// 5:5 팀전 — 빈자리를 봇으로 채웁니다 (오프라인 방, D-36).
+	// 5:5 팀전 — 빈자리를 봇으로 채웁니다 (오프라인 방, D-37).
 	if (ModeId == FPGTeamBattle::ModeId()) { FillTeams(); }
 	AfterSettingChange(TEXT("MODE_CHANGED"), LOCTEXT("ModeChanged", "게임 모드 변경"),
 		FText::Format(LOCTEXT("ModeChangedBody", "{0} → {1}"), ModeLabel(Before), ModeLabel(ModeId)), Before, ModeId);
@@ -265,7 +265,7 @@ EFPGRoomReject UFPGRoomSubsystem::RequestStart(const FString& Sender)
 	if (Sender != State.HostId)                { return EFPGRoomReject::NotHost; }
 	if (State.Lock != EFPGRoomLock::Locked)    { return EFPGRoomReject::NotReady; }   // 전원 준비 = LOCKED
 	if (!IsModeLaunchable(State.ModeId))       { return EFPGRoomReject::Unsupported; }
-	// 팀전은 5초 카운트다운 대신 출격 준비 화면으로 (D-36). 보통은 전원 준비 즉시 자동으로 넘어갑니다.
+	// 팀전은 5초 카운트다운 대신 출격 준비 화면으로 (D-37). 보통은 전원 준비 즉시 자동으로 넘어갑니다.
 	if (State.ModeId == FPGTeamBattle::ModeId()) { BeginSelecting(); return EFPGRoomReject::None; }
 	State.Lock = EFPGRoomLock::Starting;
 	State.StartIn = StartDelaySec;
@@ -299,7 +299,7 @@ void UFPGRoomSubsystem::ReturnToRoom()
 	Changed();
 }
 
-// ── 팀전: 팀 채우기 · 출격 준비 (D-36) ────────────────────
+// ── 팀전: 팀 채우기 · 출격 준비 (D-37) ────────────────────
 
 const UFPGDataRegistry* UFPGRoomSubsystem::Registry() const
 {
@@ -480,7 +480,7 @@ EFPGRoomReject UFPGRoomSubsystem::RequestConfirmPick(const FString& Sender)
 void UFPGRoomSubsystem::UpdateLock()
 {
 	if (State.Lock == EFPGRoomLock::Starting || State.Lock == EFPGRoomLock::Selecting || State.Lock == EFPGRoomLock::InGame) { return; }
-	// 최소 2인 (docs/04 §4.6 "최소 시작 인원 2인"). 팀전은 두 팀이 TeamSize 로 가득 차야 (5:5, D-36).
+	// 최소 2인 (docs/04 §4.6 "최소 시작 인원 2인"). 팀전은 두 팀이 TeamSize 로 가득 차야 (5:5, D-37).
 	bool bAllReady = State.Players.Num() >= 2;
 	if (State.ModeId == FPGTeamBattle::ModeId()) { bAllReady &= IsTeamFull(); }
 	for (const FFPGRoomPlayer& P : State.Players) { bAllReady &= P.bReady; }
@@ -505,7 +505,7 @@ void UFPGRoomSubsystem::Advance(float DeltaSec)
 			}
 		}
 		if (bDirty) { UpdateLock(); }
-		// 팀전 — 전원 준비가 되면 방장 버튼 없이 바로 출격 준비 화면 (사용자 요구, D-36)
+		// 팀전 — 전원 준비가 되면 방장 버튼 없이 바로 출격 준비 화면 (사용자 요구, D-37)
 		if (State.Lock == EFPGRoomLock::Locked && State.ModeId == FPGTeamBattle::ModeId()) { BeginSelecting(); return; }
 	}
 	else if (State.Lock == EFPGRoomLock::Selecting)

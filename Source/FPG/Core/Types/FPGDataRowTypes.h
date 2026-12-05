@@ -218,7 +218,7 @@ struct FFPGModeRow : public FTableRowBase
 	/** 경기 전 카운트다운 (docs/09 §9.1 "3초 카운트다운"). 0 이면 바로 시작. */
 	UPROPERTY(EditAnywhere) float CountdownSec = 0.f;
 
-	// ── 라운드제 팀전 (BattleTeam, D-36). 다른 모드는 0 ──
+	// ── 라운드제 팀전 (BattleTeam, D-37). 다른 모드는 0 ──
 	/** 팀당 인원 (5 = 5:5). 빈자리는 봇이 채웁니다. */
 	UPROPERTY(EditAnywhere) int32 TeamSize = 0;
 	/** 이 판 수를 먼저 이기면 경기 승리 (4 = 7판 4선승). */

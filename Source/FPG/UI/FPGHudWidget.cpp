@@ -994,7 +994,7 @@ void UFPGHudWidget::PaintMinimap(const FGeometry& Geo, FSlateWindowElementList& 
 	// 플레이어 화살표 — 기수 정렬이면 항상 위, North-up 이면 기수 방향으로 회전
 	const float ArrowRot = bMinimapNorthUp ? CachedYawDeg : 0.f;
 	auto A = [&](float X, float Y) { return M + Rotate(FVector2f(X, Y), ArrowRot); };
-	// 팀전 표식 (D-36) — 아군은 팀 색 삼각형 + 콜사인 앞글자, 거점은 고리(우리) · 과녁(목표). 내 화살표보다 아래 층.
+	// 팀전 표식 (D-37) — 아군은 팀 색 삼각형 + 콜사인 앞글자, 거점은 고리(우리) · 과녁(목표). 내 화살표보다 아래 층.
 	const float Usable = R - 14.f;
 	for (const FFPGMinimapMark& Mk : MinimapMarks)
 	{

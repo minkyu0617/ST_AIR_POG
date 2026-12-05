@@ -244,7 +244,7 @@ void AFPGAircraftPawn::StartAfterLoading(bool bFromCommandLineMap)
 		const FString PlayMode = UGameplayStatics::ParseOption(GM->OptionsString, TEXT("FPGPlayMode"));
 		if (PlayMode == TEXT("BattleTeam"))
 		{
-			// 5:5 팀전 (D-36) — 방의 팀·선택을 가지고 라운드제 진행자가 경기를 돌립니다.
+			// 5:5 팀전 (D-37) — 방의 팀·선택을 가지고 라운드제 진행자가 경기를 돌립니다.
 			UE_LOG(LogTemp, Log, TEXT("FPG: 홈 화면 출격 — 5:5 팀전, 기체 %s"), *AircraftId.ToString());
 			FActorSpawnParameters P;
 			P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -572,7 +572,8 @@ void AFPGAircraftPawn::StartAutoShotSequence()
 		APlayerController* PC = Cast<APlayerController>(GetController());
 		AFPGMapBlockout* B = WeakBlockout.Get();
 		if (!PC || !B) { return; }
-		const FVector Center = B->GetMapCenter();
+		// 우주 맵(D-36)은 땅이 없으니 소행성대 고도(약 2 km)에서 — 5_city = 소행성대 전경
+		const FVector Center = B->GetMapCenter() + FVector(0, 0, B->IsSpaceMap() ? 2000.0 * 100.0 : 0.0);
 		const FVector Dir = (Center - SpawnLocation).GetSafeNormal2D();
 		const FVector Target = Center + FVector(0, 0, 120.0 * 100.0);
 		const FVector Loc = Center - Dir * 1800.0 * 100.0 + FVector(0, 0, 320.0 * 100.0);
@@ -589,7 +590,8 @@ void AFPGAircraftPawn::StartAutoShotSequence()
 		APlayerController* PC = Cast<APlayerController>(GetController());
 		AFPGMapBlockout* B = WeakBlockout.Get();
 		if (!PC || !B) { return; }
-		const FVector Center = B->GetMapCenter();
+		// 우주 맵(D-36): 6_street = 소행성 근접
+		const FVector Center = B->GetMapCenter() + FVector(0, 0, B->IsSpaceMap() ? 2000.0 * 100.0 : 0.0);
 		const FVector Dir = (Center - SpawnLocation).GetSafeNormal2D();
 		const FVector Side = FVector(-Dir.Y, Dir.X, 0.0);
 		const FVector Target = Center - Dir * 900.0 * 100.0 + Side * 250.0 * 100.0 + FVector(0, 0, 30.0 * 100.0);
@@ -627,7 +629,35 @@ void AFPGAircraftPawn::StartAutoShotSequence()
 			if (B && B->GetLandmarkSpots().IsValidIndex(i)) { TakeShot(FString::Printf(TEXT("7_landmark%d"), i + 1), false); }
 		});
 	}
-	At(30.f, []()                { FPlatformMisc::RequestExit(false, TEXT("FPGAutoShot")); });
+	// 우주 맵 (D-36) — 하늘 두 컷: 성운 쪽 · 항성 쪽 (소행성대 고도에서)
+	float ExitAt = 30.f;
+	if (Blockout && Blockout->IsSpaceMap())
+	{
+		auto Sky = [this, WeakBlockout](double Yaw, double Pitch)
+		{
+			APlayerController* PC = Cast<APlayerController>(GetController());
+			AFPGMapBlockout* B = WeakBlockout.Get();
+			if (!PC || !B) { return; }
+			const FVector Loc = B->GetMapCenter() + FVector(0, 0, 4800.0 * 100.0);   // 소행성대(1.4~3 km) 위
+			if (ACameraActor* Cam = GetWorld()->SpawnActor<ACameraActor>(Loc, FRotator(Pitch, Yaw, 0.0)))
+			{
+				Cam->GetCameraComponent()->SetFieldOfView(80.f);
+				PC->SetViewTarget(Cam);
+			}
+		};
+		At(30.f, [Sky]() { Sky(215.0, 6.0); });
+		At(32.f, [this]() { TakeShot(TEXT("8_nebula"), false); });
+		At(33.f, [this, Sky, WeakBlockout]()
+		{
+			// 항성 쪽 — 맵 분위기의 태양 방향 반대 (항성 원반이 화면 왼쪽 위에 오도록 조금 비껴서)
+			FRotator ToSun(10.0, 340.0, 0.0);
+			if (AFPGMapBlockout* B = WeakBlockout.Get()) { ToSun = (-B->GetSunRotation().Vector()).Rotation(); }
+			Sky(ToSun.Yaw + 8.0, ToSun.Pitch - 8.0);
+		});
+		At(35.f, [this]() { TakeShot(TEXT("9_star"), false); });
+		ExitAt = 36.f;
+	}
+	At(ExitAt, []()              { FPlatformMisc::RequestExit(false, TEXT("FPGAutoShot")); });
 }
 
 void AFPGAircraftPawn::Tick(float DeltaSeconds)

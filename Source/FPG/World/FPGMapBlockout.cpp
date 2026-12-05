@@ -26,6 +26,8 @@ namespace
 {
 	constexpr double M = 100.0;   // 1 m = 100 cm (D-16)
 	constexpr bool CVarDetailedBridges = true;   // false 면 예전 상자 다리 (비교용)
+	/** 우주 맵 고정 노출 (EV100, D-36) — 아트 값 */
+	constexpr float SpaceExposureEV100 = 1.5f;
 
 	FVector2D Dir2D(const FVector2D& From, const FVector2D& To)
 	{
@@ -66,6 +68,8 @@ namespace
 			{ TEXT("MAP_KENYA"),    { -13.f, 280.f, FLinearColor(1.f, 0.68f, 0.4f), 9.f, FLinearColor(0.78f, 0.56f, 0.34f), 0.016f, 0.1f, 0.2f, 0.1f, 0.1f, 0.05f, false, FLinearColor(0.5f, 0.38f, 0.2f) } },
 			// 한강 청록 + 가을 단풍 — 맑은 가을 낮
 			{ TEXT("MAP_SEOUL"),    { -40.f, 160.f, FLinearColor(1.f, 0.95f, 0.88f), 10.f, FLinearColor(0.6f, 0.72f, 0.8f), 0.01f, 0.12f, 0.f, 0.12f, 0.2f, 0.05f, true, FLinearColor(0.03f, 0.1f, 0.12f) } },
+			// 우주 (D-36) — 낮게 비껴 드는 하얀 항성광 하나, 안개 없음, 정거장 표시등은 은은하게 발광
+			{ TEXT("MAP_SPACE"),    { -20.f, 160.f, FLinearColor(1.f, 0.94f, 0.84f), 12.f, FLinearColor(0.f, 0.f, 0.f), 0.f, 0.2f, 0.f, 2.f, 0.35f, 0.35f, false, FLinearColor(0.f, 0.f, 0.f) } },
 		};
 		if (const FMood* Found = Moods.Find(MapId)) { return *Found; }
 		return Moods.FindChecked(TEXT("MAP_SEOUL"));
@@ -118,6 +122,8 @@ namespace
 			{ TEXT("MAP_SHANGHAI"), { 6000.f, 0.95f, FVector4(0.88f, 0.95f, 1.14f, 1.f), FVector4(1.08f, 0.98f, 0.94f, 1.f), 1.12f } },
 			{ TEXT("MAP_KENYA"),    { 7200.f, 0.84f, FVector4(0.92f, 0.98f, 1.06f, 1.f), FVector4(1.1f, 1.f, 0.86f, 1.f), 1.15f } },
 			{ TEXT("MAP_SEOUL"),    { 6800.f, 0.85f, FVector4(0.9f, 0.98f, 1.08f, 1.f),  FVector4(1.06f, 1.f, 0.9f, 1.f), 1.12f } },
+			// 우주 — 그림자는 차가운 남색, 항성광 쪽은 살짝 따뜻하게, 대비 강하게
+			{ TEXT("MAP_SPACE"),    { 6500.f, 1.f,  FVector4(0.86f, 0.92f, 1.18f, 1.f), FVector4(1.06f, 1.f, 0.94f, 1.f), 1.18f } },
 		};
 		if (const FGrade* Found = Grades.Find(MapId)) { return *Found; }
 		return Grades.FindChecked(TEXT("MAP_SEOUL"));
@@ -205,9 +211,18 @@ void AFPGMapBlockout::ApplyLocalMood()
 		S.ColorContrast = FVector4(G.Contrast, G.Contrast, G.Contrast, 1.f);
 		S.bOverride_ColorGainShadows = true;     S.ColorGainShadows = G.ShadowGain;
 		S.bOverride_ColorGainHighlights = true;  S.ColorGainHighlights = G.HighlightGain;
+		// 우주 (D-36): 화면 대부분이 검은 하늘이라 자동 노출이 끝까지 밝혀 버립니다 — 노출을 고정합니다.
+		// 값은 EV100 (프로젝트 기본 "확장 휘도 범위"). 항성광 기준으로 스크린샷을 보며 맞춘 아트 값.
+		S.bOverride_AutoExposureMinBrightness = bSpaceMap;
+		S.bOverride_AutoExposureMaxBrightness = bSpaceMap;
+		S.AutoExposureMinBrightness = SpaceExposureEV100;
+		S.AutoExposureMaxBrightness = SpaceExposureEV100;
+		// 항성 원반·표시등이 번지도록 블룸을 조금 더
+		S.BloomIntensity = bSpaceMap ? 1.6f : 1.1f;
 	}
 	if (Fog)
 	{
+		Fog->SetVisibility(!bSpaceMap);   // 우주엔 안개가 없습니다
 		Fog->SetFogDensity(Mood.FogDensity);
 		Fog->SetFogHeightFalloff(Mood.FogFalloff);
 		Fog->SetFogInscatteringColor(Mood.FogColor);
@@ -253,10 +268,18 @@ void AFPGMapBlockout::ApplyMood()
 	{
 		if (It->GetWorld() == World && *It != Fog) { It->SetVisibility(false); }
 	}
+	// 우주 (D-36): 대기·구름을 끄고 보조광·환경광을 바꿉니다. 다른 맵이면 되돌립니다.
+	ApplySpaceEnvironment(bSpaceMap);
 	for (TFPGActorIterator<ASkyLight> It(World); It; ++It)
 	{
 		if (USkyLightComponent* S = It->GetLightComponent()) { S->RecaptureSky(); }
 	}
+}
+
+FRotator AFPGMapBlockout::GetSunRotation() const
+{
+	const FMood& Mood = MoodFor(MapId);
+	return FRotator(Mood.SunPitch, Mood.SunYaw, 0.f);
 }
 
 int32 AFPGMapBlockout::GetInstanceCount() const
@@ -289,8 +312,6 @@ bool AFPGMapBlockout::Build()
 {
 	ClearGenerated();
 	LandmarkSpots.Reset();
-	// 플레이 중 맵을 바꾸면(FPGLoadMap) 태양·안개도 그 맵 분위기로 — 재질보다 먼저 (창문 불빛 값).
-	if (HasActorBegunPlay()) { ApplyMood(); } else { ApplyLocalMood(); }
 
 	LoadBuildingModels();
 	if (!CubeMesh || !CylinderMesh || !ConeMesh || !SphereMesh || !BaseMaterial)
@@ -310,6 +331,10 @@ bool AFPGMapBlockout::Build()
 		return false;
 	}
 	Data = *Found;
+	bSpaceMap = DetectSpaceMap();
+	// 플레이 중 맵을 바꾸면(FPGLoadMap) 태양·안개도 그 맵 분위기로 — 재질보다 먼저 (창문 불빛 값).
+	// 우주 여부(데이터)를 알아야 하므로 데이터를 읽은 뒤에 적용합니다 (D-36).
+	if (HasActorBegunPlay()) { ApplyMood(); } else { ApplyLocalMood(); }
 
 	TArray<FString> Problems;
 	if (!Validate(Data, Problems))
@@ -383,7 +408,7 @@ bool AFPGMapBlockout::Build()
 
 	// 도로·공원·가로수 / 초원 나무 (D-25) — 건물·강·산이 다 선 뒤에 빈자리를 채웁니다
 	if (bUrbanMap) { DressCity(Stream); }
-	DressNature(Stream);
+	if (!bSpaceMap) { DressNature(Stream); }   // 우주엔 나무가 없습니다
 
 	UE_LOG(LogFPGMap, Log, TEXT("%s 블록아웃 완료 — 인스턴스 %d개, 배치 %d종"),
 		*MapId.ToString(), GetInstanceCount(), Batches.Num());
@@ -666,6 +691,9 @@ void AFPGMapBlockout::BuildGround()
 	MapCenter = FVector(Center.X, Center.Y, 0.0);
 	MapHalfExtent = Size * 0.5;
 
+	// 우주 (D-36): 땅·바다 대신 보이지 않는 경계 + 흐린 격자
+	if (bSpaceMap) { BuildSpaceFloor(); return; }
+
 	// 윗면이 Z=0 이 되도록 50 m 두께. 바닥은 항상 충돌합니다 (지형 충돌 데미지 대상).
 	{
 		// 바탕이 물색이면(뉴욕 — 섬 사이가 강·만) 실제 물로 (D-25)
@@ -746,6 +774,8 @@ void AFPGMapBlockout::BuildArea(const FFPGMapLayoutRow& Row, int32 LayerIndex)
 
 void AFPGMapBlockout::BuildCluster(const FFPGMapLayoutRow& Row, FRandomStream& Stream)
 {
+	if (Row.Shape == TEXT("Asteroid")) { BuildAsteroids(Row, Stream); return; }   // 우주 소행성대 (D-36)
+
 	TArray<FVector2D> Pts;
 	if (!ParsePoints(Row.Points, Pts) || Row.Count <= 0) { return; }
 
@@ -821,6 +851,8 @@ void AFPGMapBlockout::BuildLandmark(const FFPGMapLayoutRow& Row)
 	const double Base = Row.Altitude * M;
 	const double W = FMath::Max(1.0, (double)Row.Width) * M;
 	const double H = Row.Height * M;
+
+	if (Row.Shape == TEXT("Station")) { BuildStation(Row); return; }   // 우주정거장 — 팀전 거점 (D-36)
 
 	if (Row.Shape == TEXT("Bridge") && Pts.Num() >= 2)
 	{
@@ -1265,8 +1297,14 @@ void AFPGMapBlockout::BuildZone(const FFPGMapLayoutRow& Row)
 	const double R = Row.Width * 0.5 * M;
 	const FLinearColor Color = ParseColor(Row.Color, FLinearColor::White);
 
-	// 팀전 거점 링은 경기 규칙(팀전 진행자)이 직접 세웁니다 — 다른 모드에서는 보이지 않아야 합니다 (D-36).
+	// 팀전 거점 링은 경기 규칙(팀전 진행자)이 직접 세웁니다 — 다른 모드에서는 보이지 않아야 합니다 (D-37).
 	if (Row.Shape == TEXT("TeamBase")) { return; }
+	// 우주 (D-36)
+	if (Row.Shape == TEXT("Space"))  { BuildStarfield(Row); return; }
+	if (Row.Shape == TEXT("Nebula")) { BuildNebula(Row); return; }
+	if (Row.Shape == TEXT("Planet")) { BuildPlanet(Row); return; }
+	if (Row.Shape == TEXT("Wreck"))  { BuildWreck(Row); return; }
+	if (Row.Shape == TEXT("Boundary") && bSpaceMap) { BuildSpaceBoundary(Row); return; }
 
 	if (Row.Shape == TEXT("Boundary"))
 	{

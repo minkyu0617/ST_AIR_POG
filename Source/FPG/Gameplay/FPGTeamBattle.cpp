@@ -104,7 +104,7 @@ namespace FPGTeamBattle
 
 	float FPlayerStats::MvpScore() const
 	{
-		// 표시 규칙(잠정, D-36) — 처치·거점·도움 중심, 딜은 100 당 1점.
+		// 표시 규칙(잠정, D-37) — 처치·거점·도움 중심, 딜은 100 당 1점.
 		return Kills * 3.f + Captures * 4.f + Assists * 1.5f + DefenseKills * 1.f + Damage / 100.f + Evades * 0.5f + Blocked / 200.f;
 	}
 
