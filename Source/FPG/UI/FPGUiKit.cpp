@@ -101,7 +101,27 @@ namespace FPGUi
 	FButtonStyle MakeButtonStyle(bool bSelected, int32 Kind)
 	{
 		FButtonStyle S;
-		if (Kind == 1)
+		if (Kind == 2)
+		{
+			// 타일 — 각진 테두리. 고르면 금색 굵은 테, 올리면 금색 옅은 테 (D-40)
+			const FLinearColor Gold = Hex(TEXT("D8B46A"));
+			const float R = 2.f;
+			if (bSelected)
+			{
+				S.SetNormal(RoundedBrush(Hex(TEXT("D8B46A"), 0.10f), R, Gold, 3.f));
+				S.SetHovered(RoundedBrush(Hex(TEXT("D8B46A"), 0.18f), R, Hex(TEXT("F3D898")), 3.f));
+				S.SetPressed(RoundedBrush(Hex(TEXT("D8B46A"), 0.24f), R, Gold, 3.f));
+				S.SetDisabled(RoundedBrush(Hex(TEXT("D8B46A"), 0.08f), R, Hex(TEXT("D8B46A"), 0.7f), 3.f));
+			}
+			else
+			{
+				S.SetNormal(RoundedBrush(FLinearColor::Transparent, R, Hex(TEXT("D8B46A"), 0.22f), 1.f));
+				S.SetHovered(RoundedBrush(Hex(TEXT("FFFFFF"), 0.06f), R, Hex(TEXT("D8B46A"), 0.85f), 2.f));
+				S.SetPressed(RoundedBrush(Hex(TEXT("FFFFFF"), 0.10f), R, Gold, 2.f));
+				S.SetDisabled(RoundedBrush(Hex(TEXT("000000"), 0.35f), R, Hex(TEXT("FFFFFF"), 0.06f), 1.f));
+			}
+		}
+		else if (Kind == 1)
 		{
 			S.SetNormal(RoundedBrush(Select(), Radius));
 			S.SetHovered(RoundedBrush(Hex(TEXT("FFD36E")), Radius, Hex(TEXT("FFFFFF"), 0.9f), 2.f));
@@ -203,7 +223,7 @@ UFPGMenuButton* UFPGScreenWidget::MakeButton(UWidget* Content, TFunction<void()>
 	TFunction<bool()> IsSelected, TFunction<bool()> IsEnabled, EButtonKind Kind, const FMargin& ContentPadding)
 {
 	UFPGMenuButton* B = WidgetTree->ConstructWidget<UFPGMenuButton>();
-	B->SetStyle(FPGUi::MakeButtonStyle(false, Kind == EButtonKind::Primary ? 1 : 0));
+	B->SetStyle(FPGUi::MakeButtonStyle(false, static_cast<int32>(Kind)));
 	if (UButtonSlot* S = Cast<UButtonSlot>(B->AddChild(Content)))
 	{
 		S->SetPadding(ContentPadding);
@@ -268,7 +288,7 @@ void UFPGScreenWidget::RefreshDynamic()
 		const int8 State = (bSel ? 1 : 0) | (bEn ? 2 : 0);
 		if (State == S.LastState) { continue; }
 		S.LastState = State;
-		S.Button->SetStyle(FPGUi::MakeButtonStyle(bSel, S.Kind == EButtonKind::Primary ? 1 : 0));
+		S.Button->SetStyle(FPGUi::MakeButtonStyle(bSel, static_cast<int32>(S.Kind)));
 		S.Button->SetIsEnabled(bEn);
 		S.Button->SetRenderOpacity(bEn ? 1.f : 0.45f);
 	}

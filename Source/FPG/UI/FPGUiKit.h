@@ -48,7 +48,7 @@ namespace FPGUi
 
 	UBorder* MakeKeycap(UWidgetTree* Tree, const FText& Label);
 
-	/** Kind 0 = 보통, 1 = 주 버튼(노랑). */
+	/** Kind 0 = 보통, 1 = 주 버튼(노랑), 2 = 타일(각진 금색 테 — 전투기 선택 화면, D-40). */
 	FButtonStyle MakeButtonStyle(bool bSelected, int32 Kind);
 
 	/** 화면 전체를 덮는 반투명 막 (일시정지·결과·모달 뒤). */
@@ -78,7 +78,7 @@ class FPG_API UFPGScreenWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
-	enum class EButtonKind : uint8 { Normal, Primary };
+	enum class EButtonKind : uint8 { Normal, Primary, Tile };
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;

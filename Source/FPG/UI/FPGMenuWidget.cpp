@@ -1914,6 +1914,7 @@ void UFPGMenuWidget::ShowPageForCapture(int32 Index)
 			R->LeaveRoom();
 			if (Lobby) { Lobby->CreateRoom(); }
 			const FString Me = R->GetLocalId();
+			R->BotPickDelay = 8.f;   // 촬영용 — 봇이 천천히 확정해야 다음 장에서 역할 바꾸기가 보입니다
 			R->RequestChangeMode(Me, FPGTeamBattle::ModeId(), R->GetState().SettingsVersion);
 			R->Advance(10.f);   // 봇 준비
 			R->RequestSetReady(Me, true, R->GetState().SettingsVersion);
@@ -1928,7 +1929,14 @@ void UFPGMenuWidget::ShowPageForCapture(int32 Index)
 		if (UFPGRoomSubsystem* R = UFPGRoomSubsystem::Get(this))
 		{
 			const FString Me = R->GetLocalId();
-			R->RequestSetRole(Me, TEXT("ROLE_WRAITH"));
+			// 아직 확정 안 한 우리 팀 봇의 역할을 가져옵니다 (확정한 봇·사람의 역할은 거부되므로)
+			if (const FFPGRoomPlayer* MeP = R->FindPlayer(Me))
+			{
+				for (const FFPGRoomPlayer& X : R->GetState().Players)
+				{
+					if (X.bBot && !X.bPicked && X.Team == MeP->Team && !X.RoleId.IsNone()) { R->RequestSetRole(Me, X.RoleId); break; }
+				}
+			}
 			R->RequestSetPick(Me, TEXT("PILOT_RAVEN"), NAME_None, {});
 			R->RequestSetPick(Me, NAME_None, TEXT("AIRCRAFT_DART"), {});   // 잠겨 있으면 거부되고 그대로
 			R->Advance(1.f);

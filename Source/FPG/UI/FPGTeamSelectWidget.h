@@ -1,17 +1,15 @@
-// FPG — 팀전 출격 준비 화면 (D-37 → D-40 개편). 방에서 전원이 준비하면 1분 동안 뜹니다.
+// FPG — 팀전 출격 준비 화면 = 전투기 선택 화면 (D-37 → D-40 개편).
 //
-// 배치는 MOBA 챔피언 선택 화면 구성을 따릅니다 (사용자 요청 2026-12-06 — 배치만 참고, 그림·아트는 우리 것):
+// 화면 전체를 덮는 "챔피언 선택"형 배치 (AOS 장르의 흔한 구성 — 아트·문구는 이 게임 것만 씁니다):
+//   위 가운데   — "전투기를 선택하세요!" · 남은 초
+//   왼쪽        — 우리 팀 5자리: 원형 초상(고른 기체 / 역할 아이콘) · 역할(DT_TeamRole) · 이름 · 확정 표시
+//   오른쪽      — 상대 팀 5자리 (확정 전까지 고른 기체를 숨김 — 카운터 픽 방지)
+//   가운데      — 역할 5개 버튼 · 검색 · 전투기 초상 격자 (아이템 칸을 누르면 아이템 격자로 바뀜) · 내 역할 설명
+//   아래 가운데 — 조종사 3D 미리보기 · 조종사 고르기 · 고른 기체 요약 · 최초 아이템 칸 · [확정]
 //
-//   ┌ 출격 준비 ────────────── 0:47 ─────────────── 5 : 5 · 7판 4선승 ┐
-//   │ 우리 팀 5칸      │ 역할 5개 (선택)                  │ 상대 팀 5칸 │
-//   │ (역할 색 띠 ·    │ 고른 역할 설명                   │ (확정 전엔  │
-//   │  전투기 초상 ·   │ 전투기 초상 격자                 │  숨김)      │
-//   │  이름 · 고른 것) │                                  │ 조종사 3D   │
-//   │                  │ [아이템 2칸] [조종사 8명] [출격 확정] │             │
-//   └──────────────────────────────────────────────────────────────────┘
-//
-// 상태는 UFPGRoomSubsystem(Selecting) 에 있고, 이 화면은 요청(RequestSetRole·RequestSetPick·RequestConfirmPick)만 보냅니다 (P3).
-// 고른 것은 경기 내내 바꿀 수 없고, 아이템만 판 사이 대기(15초)에 바꿀 수 있습니다.
+// 상태는 UFPGRoomSubsystem(Selecting) 에 있고, 이 화면은 요청(RequestSetPick·RequestConfirmPick)만 보냅니다 (P3).
+// 로비(UFPGLobbyWidget)가 방이 Selecting 일 때 뷰포트 위에 띄웁니다 — 홈 메뉴의 왼쪽 탐색 줄까지 덮습니다.
+// 역할(DT_TeamRole)은 팀마다 한 명씩 — 가운데 역할 버튼으로 고릅니다 (RequestSetRole). 사람·확정한 팀원이 가진 역할은 못 고릅니다.
 
 #pragma once
 
@@ -22,7 +20,7 @@
 class UFPGPilotPreview;
 class UFPGRoomSubsystem;
 class UImage;
-class UVerticalBox;
+class UWidgetSwitcher;
 struct FFPGRoomPlayer;
 
 UCLASS()
@@ -33,6 +31,8 @@ class FPG_API UFPGTeamSelectWidget : public UFPGScreenWidget
 public:
 	/** 로비가 Selecting 일 때만 true — 미리보기 스튜디오를 켜고 끕니다. */
 	void SetActive(bool bInActive);
+	/** 자동 촬영용 — 아이템 칸 하나를 바꾸는 격자를 엽니다 (-1 = 닫기). */
+	void DemoItemPicker(int32 ItemSlot) { ItemSlotEditing = ItemSlot; }
 
 protected:
 	virtual void BuildTree() override;
@@ -40,37 +40,50 @@ protected:
 	virtual void NativeDestruct() override;
 
 private:
+	UWidget* BuildHeader();
 	UWidget* BuildTeamColumn(bool bMine);
+	UWidget* BuildSlot(bool bMine, int32 k);
 	UWidget* BuildCenter();
+	UWidget* BuildAircraftGrid();
+	UWidget* BuildItemGrid();
+	UWidget* BuildRoleCard();
 	UWidget* BuildBottomBar();
-	UWidget* BuildRoleRow();
-	/** 팀(내 팀이면 true)의 k 번째 참가자. */
-	const FFPGRoomPlayer* NthOf(bool bMine, int32 k) const;
+
 	UFPGRoomSubsystem* Room() const;
 	const FFPGRoomPlayer* Me() const;
-	bool CanEdit() const;
+	/** 팀의 k 번째 참가자 (방 목록 순서). */
+	const FFPGRoomPlayer* NthOfTeam(int32 Team, int32 k) const;
 	/** 팀원이 이미 가져서 바꿀 수 없는 역할인가 (사람 · 확정한 봇). */
 	bool IsRoleLocked(FName RoleId) const;
-	void ToggleItem(FName ItemId);
+	FName RoleOf(const FFPGRoomPlayer* P) const;
+	int32 MyTeam() const;
+	bool CanEdit() const;
+	void PickItemInto(int32 ItemSlot, FName ItemId);
+	void StepPilot(int32 Dir);
 	void SyncStudio();
-	/** 사진 부스 초상(전투기·아이템)을 붙인 그림. Getter 가 돌려주는 ID 가 바뀌면 다시 붙입니다. */
-	UImage* MakeThumb(TFunction<FName()> Getter, float W, float H);
-	void RefreshThumbs();
+
+	/** 자리 원형 초상에 쓸 브러시 — 렌더 타깃(기체 초상)을 원 모양으로. */
+	FSlateBrush CircleBrush(UObject* Texture, float Size, const FLinearColor& Outline, float OutlineWidth) const;
+
+	UFUNCTION() void OnSearchChanged(const FText& Text);
 
 	TArray<FName> PilotIds;
 	TArray<FName> AircraftIds;
 	TArray<FName> ItemIds;
-	TArray<FName> RoleIds;
 	int32 ItemCount = 2;
 	bool bActive = false;
 	FString StudioShown;
-	/** 아이템 칸을 누르면 "바꿀 자리"로 표시하고, 다음에 누르는 아이템이 그 자리에 들어갑니다. */
-	FName PendingRemove;
+	FString SearchText;
+	/** -1 = 전투기 격자, 0 이상 = 그 번호의 아이템 칸을 바꾸는 중 (아이템 격자). */
+	int32 ItemSlotEditing = -1;
 
-	struct FThumb { TObjectPtr<UImage> Image = nullptr; TFunction<FName()> Get; FName Shown; };
-	TArray<FThumb> Thumbs;
-	/** 매 틱 부르는 작은 갱신 (역할 색 띠·내 칸 테두리 등). */
-	TArray<TFunction<void()>> TickHooks;
+	/** 매 틱 다시 그리는 것들 (초상 그림·보이기·투명도). */
+	TArray<TFunction<void()>> Updaters;
+	/** 검색으로 숨길 전투기 타일. */
+	TArray<TPair<FName, TObjectPtr<UWidget>>> AircraftTiles;
 
 	UPROPERTY(Transient) TObjectPtr<UFPGPilotPreview> Preview;
+	UPROPERTY(Transient) TObjectPtr<UWidgetSwitcher> CenterSwitch;
+	UPROPERTY(Transient) TObjectPtr<UImage> HeroImage;
+	FName HeroShown;
 };

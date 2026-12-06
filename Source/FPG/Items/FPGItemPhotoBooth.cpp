@@ -123,7 +123,7 @@ void AFPGItemPhotoBooth::BuildAircraftInto(USceneComponent* CellRoot, FName Airc
 		const int32 ByName = Body->GetMaterialIndex(FName(FPGAircraftBody::SlotName(Sec)));
 		Body->SetMaterial(ByName != INDEX_NONE ? ByName : Sec, M);
 	};
-	UMaterialInterface* TexBase = FPGAircraftBody::HasTextures(AircraftId) ? Get(EKind::AircraftTex) : nullptr;
+	UMaterialInterface* TexBase = FPGAircraftBody::HasTextures(AircraftId) ? FPGMaterials::Get(EKind::AircraftTex) : nullptr;
 	if (TexBase)
 	{
 		for (int32 Sec : { int32(FPGAircraftBody::SecBody), int32(FPGAircraftBody::SecWing), int32(FPGAircraftBody::SecAccent), int32(FPGAircraftBody::SecMetal) })

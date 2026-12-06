@@ -18,6 +18,7 @@
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/SizeBox.h"
+#include "Components/Spacer.h"
 #include "Components/TextBlock.h"
 #include "Components/UniformGridPanel.h"
 #include "Components/UniformGridSlot.h"
@@ -83,6 +84,7 @@ void UFPGLobbyWidget::NativeConstruct()
 
 void UFPGLobbyWidget::NativeDestruct()
 {
+	if (TeamSelect && TeamSelect->IsInViewport()) { TeamSelect->RemoveFromParent(); }
 	if (UFPGRoomSubsystem* R = Room())
 	{
 		R->OnToast.Remove(ToastHandle);
@@ -122,9 +124,10 @@ void UFPGLobbyWidget::BuildTree()
 	StateSwitcher = T->ConstructWidget<UWidgetSwitcher>();
 	StateSwitcher->AddChild(BuildBrowser());
 	StateSwitcher->AddChild(BuildRoom());
-	// 팀전 출격 준비 (D-37) — 방이 Selecting 이면 이 화면
+	// 팀전 출격 준비 = 전투기 선택 화면 (D-37 · D-40) — 방이 Selecting 이면 뷰포트 위에 화면 전체로 띄웁니다 (NativeTick).
+	// 홈 메뉴의 탐색 줄·조종사 카드까지 덮어야 해서 이 페이지 안이 아니라 뷰포트에 올립니다. 이 자리는 빈 칸.
 	TeamSelect = CreateWidget<UFPGTeamSelectWidget>(this, UFPGTeamSelectWidget::StaticClass());
-	StateSwitcher->AddChild(TeamSelect);
+	StateSwitcher->AddChild(T->ConstructWidget<USpacer>());
 	{
 		UCanvasPanelSlot* S = Root->AddChildToCanvas(StateSwitcher);
 		S->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
@@ -565,7 +568,12 @@ void UFPGLobbyWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	const UFPGRoomSubsystem* R = Room();
 	const bool bSelecting = R && R->IsInRoom() && R->GetState().Lock == EFPGRoomLock::Selecting;
 	if (StateSwitcher) { StateSwitcher->SetActiveWidgetIndex(bSelecting ? 2 : (R && R->IsInRoom() ? 1 : 0)); }
-	if (TeamSelect) { TeamSelect->SetActive(bSelecting); }
+	if (TeamSelect)
+	{
+		TeamSelect->SetActive(bSelecting);
+		if (bSelecting && !TeamSelect->IsInViewport()) { TeamSelect->AddToViewport(50); }
+		else if (!bSelecting && TeamSelect->IsInViewport()) { TeamSelect->RemoveFromParent(); }
+	}
 
 	// 맵 색 띠
 	if (R && R->IsInRoom())
