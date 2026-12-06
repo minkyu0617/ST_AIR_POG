@@ -225,6 +225,8 @@ void AFPGProjectile::Tick(float DeltaSeconds)
 	for (TFPGActorIterator<AFPGAircraftPawn> It(GetWorld()); It; ++It)
 	{
 		if (*It == Shooter.Get() || !IsAliveAircraft(*It)) { continue; }
+		// 근접 폭발탄(이지스)은 아군 옆에서 터지지 않습니다 (D-40)
+		if (BurstRadius > 0.f && !bFriendlyFire && UFPGLoadoutComponent::AreAllies(*It, Cast<AFPGAircraftPawn>(Shooter.Get()))) { continue; }
 		if (FMath::PointDistToSegmentSquared(It->GetActorLocation(), OldLoc, NewLoc) <= FMath::Square(Fuse))
 		{
 			Explode(*It);
@@ -238,6 +240,24 @@ void AFPGProjectile::Tick(float DeltaSeconds)
 
 void AFPGProjectile::Explode(AActor* Victim)
 {
+	if (bExploded) { return; }
+	bExploded = true;
+	if (BurstRadius > 0.f)
+	{
+		// 광역 폭발 (D-40) — 반경 안 기체 전부. 헤일스톰은 아군·쏜 사람도 맞습니다(사용자 규칙), 이지스는 적만.
+		const FVector C = GetActorLocation();
+		TArray<AFPGAircraftPawn*> Hit;
+		for (TFPGActorIterator<AFPGAircraftPawn> It(GetWorld()); It; ++It)
+		{
+			if (IsAliveAircraft(*It) && FVector::DistSquared(It->GetActorLocation(), C) <= FMath::Square(BurstRadius)) { Hit.Add(*It); }
+		}
+		for (AFPGAircraftPawn* P : Hit) { UFPGLoadoutComponent::DealDamage(P, Damage, Shooter.Get(), ItemId, bFriendlyFire); }
+		const bool bBig = BurstRadius > 50000.f;
+		AFPGFx::Flash(GetWorld(), C, BurstRadius * 0.5f, FPGItemVisuals::Hex(bBig ? TEXT("FFF1C9") : TEXT("9FE3FF")) * (bBig ? 30.f : 14.f), bBig ? 0.6f : 0.35f);
+		AFPGFx::Burst(GetWorld(), C, BurstRadius * 2.f, FPGItemVisuals::Hex(bBig ? TEXT("FF8A1F") : TEXT("5CC8FF")) * FLinearColor(1, 1, 1, 0.45f), bBig ? 1.6f : 0.6f);
+		Destroy();
+		return;
+	}
 	if (Victim) { UFPGLoadoutComponent::DealDamage(Victim, Damage, Shooter.Get(), ItemId); }
 	AFPGFx::Flash(GetWorld(), GetActorLocation(), Victim ? 1600.f : 900.f, FPGItemVisuals::Hex(TEXT("FFB35C")) * 10.f, 0.35f);
 	Destroy();

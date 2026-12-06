@@ -56,7 +56,7 @@ namespace FPGTeamBattle
 
 	bool IsSelectableItem(const FFPGItemRow& Row)
 	{
-		return Row.Category != EItemCategory::Gun && Row.Category != EItemCategory::RaceOnly
+		return Row.Category != EItemCategory::Gun && Row.Category != EItemCategory::RaceOnly && Row.Category != EItemCategory::Role
 			&& (Row.ModeMask == EModeMask::All || Row.ModeMask == EModeMask::BattleOnly);
 	}
 
@@ -178,5 +178,18 @@ namespace FPGTeamBattle
 		}
 		OutWidth = FMath::Max(0, X - 1);
 		return Dots;
+	}
+
+	bool CanTeamDetect(const FDetectTarget& Target, const TArray<FDetectObserver>& Observers, const FVector& ObserverBase)
+	{
+		if (Target.Stealth >= 2) { return false; }
+		if (Target.Stealth == 1 && Target.RevealNearEnemyBaseCm > 0.f
+			&& FVector::DistSquared(Target.Location, ObserverBase) <= FMath::Square(double(Target.RevealNearEnemyBaseCm))) { return true; }
+		for (const FDetectObserver& O : Observers)
+		{
+			if (Target.Stealth == 1 && !O.bSeesPartialStealth) { continue; }
+			if (FVector::DistSquared(O.Location, Target.Location) <= FMath::Square(double(O.RangeCm))) { return true; }
+		}
+		return false;
 	}
 }

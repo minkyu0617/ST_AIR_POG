@@ -33,7 +33,7 @@ public:
 	/** 월드의 부스를 찾거나 세웁니다. */
 	static AFPGItemPhotoBooth* Get(UWorld* World);
 
-	/** 썸네일. 레시피가 없는 ID 도 대체 모양으로 찍어 돌려줍니다. */
+	/** 썸네일. 레시피가 없는 ID 도 대체 모양으로 찍어 돌려줍니다. AIRCRAFT_* 는 전투기 초상 (D-40). */
 	UTexture* GetThumbnail(FName ItemId);
 
 	/** 등급색 (DT_Item). 보급 상자·미등록 ID 는 일반 등급색. */
@@ -56,6 +56,8 @@ private:
 	};
 
 	FCell& EnsureCell(FName ItemId);
+	/** 전투기 초상 (ItemId 가 AIRCRAFT_*) — 경기와 같은 메시·재질, 도장·팀 색 없음. */
+	void BuildAircraftInto(USceneComponent* CellRoot, FName AircraftId, TArray<TObjectPtr<UPrimitiveComponent>>& OutParts);
 	void CaptureTick();
 
 	UPROPERTY(VisibleAnywhere, Category = "FPG|Item")
@@ -66,6 +68,7 @@ private:
 
 	TMap<FName, FCell> Cells;
 	int32 NextCellIndex = 0;
+	int32 NextAircraftIndex = 0;
 	int32 CapturePasses = 0;
 	FTimerHandle CaptureTimer;
 

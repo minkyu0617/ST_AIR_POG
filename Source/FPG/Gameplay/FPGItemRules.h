@@ -35,6 +35,8 @@ enum class EFPGItemEffect : uint8
 	Smoke,       // BP_SmokeTrail
 	Rewind,      // BP_Rewind      — 텔레포트 마커
 	RankSwap,    // BP_RankSwap    — 순위 도둑 (레이스 순위 시스템 필요)
+	Warhead,     // BP_Warhead     — 헤일스톰 대형 미사일 (닿거나 다시 누르면 광역 폭발, 아군 피해) D-40
+	Flak,        // BP_FlakMissile — 이지스 근접 폭발 미사일 (반경 피해, 적만) D-40
 };
 
 namespace FPGItems

@@ -382,6 +382,11 @@ namespace FPGItemVisuals
 				{ TEXT("ITEM_WIND_DRAFT"), &WindDraft },
 				{ TEXT("ITEM_TELEPORT_MARK"), &TeleportMark },
 				{ TEXT("ITEM_RANK_STEAL"), &RankSteal },
+				// 팀전 역할 무기 (D-40) — 프로그래머 아트 단계라 기존 모형을 함께 씁니다
+				{ TEXT("ITEM_SENTINEL_MISSILE"), &Missile },
+				{ TEXT("ITEM_WRAITH_MISSILE"), &Missile },
+				{ TEXT("ITEM_HAILSTORM_WARHEAD"), &Railgun },
+				{ TEXT("ITEM_AEGIS_FLAK"), &RocketPod },
 				{ PickupCrateId, &Crate },
 				{ AircraftCrateId, &AircraftCrate },
 			};
@@ -396,6 +401,7 @@ namespace FPGItemVisuals
 			TEXT("ITEM_SKY_MINE"), TEXT("ITEM_EMP_BURST"), TEXT("ITEM_DRONE_SWARM"), TEXT("ITEM_RAILGUN"),
 			TEXT("ITEM_FLARE"), TEXT("ITEM_REPAIR_PACK"), TEXT("ITEM_SHIELD_FIELD"), TEXT("ITEM_NITRO"),
 			TEXT("ITEM_SMOKE_TRAIL"), TEXT("ITEM_WIND_DRAFT"), TEXT("ITEM_TELEPORT_MARK"), TEXT("ITEM_RANK_STEAL"),
+			TEXT("ITEM_SENTINEL_MISSILE"), TEXT("ITEM_WRAITH_MISSILE"), TEXT("ITEM_HAILSTORM_WARHEAD"), TEXT("ITEM_AEGIS_FLAK"),
 			PickupCrateId };
 		return Ids;
 	}
@@ -433,6 +439,10 @@ namespace FPGItemVisuals
 			{ TEXT("ITEM_WIND_DRAFT"), LOCTEXT("Wind", "윈드 드래프트") },
 			{ TEXT("ITEM_TELEPORT_MARK"), LOCTEXT("Teleport", "텔레포트 마커") },
 			{ TEXT("ITEM_RANK_STEAL"), LOCTEXT("Steal", "순위 도둑") },
+			{ TEXT("ITEM_SENTINEL_MISSILE"), LOCTEXT("SentinelMissile", "정찰 미사일") },
+			{ TEXT("ITEM_WRAITH_MISSILE"), LOCTEXT("WraithMissile", "암살 유도탄") },
+			{ TEXT("ITEM_HAILSTORM_WARHEAD"), LOCTEXT("Warhead", "대형 탄두") },
+			{ TEXT("ITEM_AEGIS_FLAK"), LOCTEXT("Flak", "근접 폭발탄") },
 			{ TEXT("PICKUP_CRATE"), LOCTEXT("Crate", "보급 상자") },
 			{ TEXT("AIRCRAFT_CRATE"), LOCTEXT("AircraftCrate", "기체 랜덤박스") },
 		};

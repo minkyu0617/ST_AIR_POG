@@ -152,19 +152,19 @@ void AFPGTeamMatchDirector::BuildMembers(AFPGAircraftPawn* InPlayer)
 	const UFPGRoomSubsystem* Room = UFPGRoomSubsystem::Get(this);
 
 	// 참가자 목록 — 방(오프라인 방)이 있으면 그대로, 없으면 사람 1 + 봇으로 채움
-	struct FSeat { FString Name; FName Pilot; FName Aircraft; TArray<FName> Items; int32 Team; bool bPlayer; FString Emblem; FString Tag; };
+	struct FSeat { FString Name; FName Pilot; FName Aircraft; TArray<FName> Items; int32 Team; bool bPlayer; FString Emblem; FString Tag; FName Role; };
 	TArray<FSeat> Seats;
 	if (Room && Room->IsInRoom() && Room->GetState().ModeId == FPGTeamBattle::ModeId())
 	{
 		for (const FFPGRoomPlayer& P : Room->GetState().Players)
 		{
-			Seats.Add({ P.Nickname, P.PilotId, P.AircraftId, P.Items, FMath::Clamp(P.Team, 0, 1), P.Id == Room->GetLocalId(), P.EmblemCode, P.SquadronTag });
+			Seats.Add({ P.Nickname, P.PilotId, P.AircraftId, P.Items, FMath::Clamp(P.Team, 0, 1), P.Id == Room->GetLocalId(), P.EmblemCode, P.SquadronTag, P.RoleId });
 		}
 	}
 	if (!Seats.ContainsByPredicate([](const FSeat& S) { return S.bPlayer; }))
 	{
 		Seats.Insert({ Prof ? Prof->GetProfile()->PilotName : FString(TEXT("PILOT")), Prof ? Prof->GetProfile()->PilotId : FName(TEXT("PILOT_VEGA")),
-			InPlayer->GetAircraftId(), {}, 0, true, FString(), FString() }, 0);
+			InPlayer->GetAircraftId(), {}, 0, true, FString(), FString(), NAME_None }, 0);
 	}
 	// 빈자리 봇 (테스트·방 없이 실행)
 	FRandomStream Rng(4242);
@@ -190,6 +190,19 @@ void AFPGTeamMatchDirector::BuildMembers(AFPGAircraftPawn* InPlayer)
 		Seats.Add(S);
 	}
 
+	// 역할 (D-40) — 팀마다 역할당 1명. 방에서 고르지 않은 자리(테스트·빈자리 봇)는 남은 역할을 차례로 채웁니다.
+	const TArray<FName> RoleIds = Reg ? Reg->GetTeamRoleIds() : TArray<FName>();
+	bRoles = RoleIds.Num() > 0;
+	if (bRoles)
+	{
+		for (int32 T = 0; T < FPGTeamBattle::NumTeams; ++T)
+		{
+			TArray<FName> Free = RoleIds;
+			for (FSeat& S : Seats) { if (S.Team == T && Free.Contains(S.Role)) { Free.Remove(S.Role); } else if (S.Team == T) { S.Role = NAME_None; } }
+			for (FSeat& S : Seats) { if (S.Team == T && S.Role.IsNone() && Free.Num()) { S.Role = Free[0]; Free.RemoveAt(0); } }
+		}
+	}
+
 	UWorld* World = GetWorld();
 	TArray<int32> PerTeam = { 0, 0 };
 	for (const FSeat& S : Seats)
@@ -203,6 +216,7 @@ void AFPGTeamMatchDirector::BuildMembers(AFPGAircraftPawn* InPlayer)
 		Mb.bPlayer = S.bPlayer;
 		Mb.Items = (Reg && FPGTeamBattle::IsValidItemSet(*Reg, S.Items, StartItemCount)) ? S.Items : (Reg ? FPGTeamBattle::DefaultItems(*Reg, StartItemCount) : TArray<FName>());
 		if (S.bPlayer && Prof) { Mb.Outfit = Prof->GetOutfit(Mb.PilotId); }
+		ApplyRole(Mb, S.Role);
 		const int32 MyIndex = Members.Num() - 1;
 
 		FVector Loc; FRotator Rot;
@@ -239,15 +253,85 @@ void AFPGTeamMatchDirector::BuildMembers(AFPGAircraftPawn* InPlayer)
 	AssignRoles();
 }
 
+void AFPGTeamMatchDirector::ApplyRole(FMember& Mb, FName RoleId)
+{
+	const UFPGDataRegistry* Reg = FPGItems::Registry(this);
+	const FFPGTeamRoleRow* Row = (Reg && !RoleId.IsNone()) ? Reg->FindTeamRole(RoleId) : nullptr;
+	Mb.RoleId = Row ? RoleId : NAME_None;
+	if (!Row)
+	{
+		// 역할 표가 없으면 D-37 규칙 그대로 — 누구나 골인, 스텔스 없음, 탐지 무제한
+		Mb.DetectRangeCm = 1.0e9f; Mb.Stealth = 0; Mb.bSeesPartialStealth = false; Mb.RevealNearEnemyBaseCm = 0.f; Mb.bCanCapture = true; Mb.RoleItem = NAME_None;
+		return;
+	}
+	Mb.DetectRangeCm = Row->DetectRangeM * float(M);
+	Mb.Stealth = Row->Stealth == TEXT("Full") ? 2 : (Row->Stealth == TEXT("Partial") ? 1 : 0);
+	Mb.bSeesPartialStealth = Row->SeesPartialStealth;
+	Mb.RevealNearEnemyBaseCm = Row->RevealNearEnemyBaseM * float(M);
+	Mb.bCanCapture = Row->CanCapture;
+	Mb.RoleItem = Row->RoleItem;
+}
+
 void AFPGTeamMatchDirector::AssignRoles()
 {
-	// 공격조 TEAM_BOT_ATTACKERS 명 — 판마다 한 칸씩 돌려 같은 봇만 돌격하지 않게
+	// 봇 공격조 — 골인할 수 있는 역할(선봉)은 늘 공격, 나머지는 TEAM_BOT_ATTACKERS 명까지 판마다 돌아가며 호위
 	const int32 Attackers = FMath::Clamp(FMath::RoundToInt(Tune(this, TEXT("TEAM_BOT_ATTACKERS"), 3.f)), 0, TeamSize);
 	TArray<int32> Seen = { 0, 0 };
 	for (FMember& Mb : Members)
 	{
 		const int32 k = Seen[Mb.Team]++;
-		Mb.bAttacker = ((k + Series.RoundsPlayed) % TeamSize) < Attackers;
+		Mb.bAttacker = bRoles ? (Mb.bCanCapture || ((k + Series.RoundsPlayed) % TeamSize) < Attackers - 1)
+			: ((k + Series.RoundsPlayed) % TeamSize) < Attackers;
+	}
+}
+
+bool AFPGTeamMatchDirector::IsMemberVisibleTo(int32 Team, int32 MemberIndex) const
+{
+	if (Team < 0 || Team >= FPGTeamBattle::NumTeams) { return true; }
+	if (!Members.IsValidIndex(MemberIndex) || Members[MemberIndex].Team == Team) { return true; }
+	return Visible[Team].IsValidIndex(MemberIndex) ? Visible[Team][MemberIndex] : true;
+}
+
+bool AFPGTeamMatchDirector::IsVisibleToTeam(const UObject* WorldContext, int32 Team, const AActor* Target)
+{
+	UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+	const AFPGTeamMatchDirector* D = Get(World);
+	if (!D || !D->bRoles) { return true; }
+	return D->IsMemberVisibleTo(Team, D->IndexOf(Target));
+}
+
+void AFPGTeamMatchDirector::UpdateVisibility()
+{
+	// 탐지 (D-40)
+	//   일반: 우리 팀 살아 있는 기체 중 하나라도 자기 DetectRange 안에 적이 있으면 팀 전체가 봄.
+	//   Partial(선봉): 일반 탐지에 안 잡힘 — 우리 정찰기(SeesPartialStealth) 범위 안이거나 우리 거점 RevealNearEnemyBase 안이면 드러남.
+	//   Full(암살): 어떤 탐지에도 안 잡힘.
+	for (int32 T = 0; T < FPGTeamBattle::NumTeams; ++T)
+	{
+		TArray<FPGTeamBattle::FDetectObserver> Obs;
+		for (const FMember& O : Members)
+		{
+			const AFPGAircraftPawn* OP = O.Pawn.Get();
+			if (O.Team == T && O.bAlive && OP) { Obs.Add({ OP->GetActorLocation(), O.DetectRangeCm, O.bSeesPartialStealth }); }
+		}
+		Visible[T].Init(false, Members.Num());
+		for (int32 i = 0; i < Members.Num(); ++i)
+		{
+			const FMember& E = Members[i];
+			const AFPGAircraftPawn* EP = E.Pawn.Get();
+			if (E.Team == T || !EP || !E.bAlive) { Visible[T][i] = E.Team == T; continue; }
+			Visible[T][i] = FPGTeamBattle::CanTeamDetect({ EP->GetActorLocation(), E.Stealth, E.RevealNearEnemyBaseCm }, Obs, Bases[T].Center);
+		}
+	}
+}
+
+void AFPGTeamMatchDirector::UpdateNameTags()
+{
+	// 내 팀 레이더에 안 잡힌 적은 이름표를 숨깁니다 (기체 자체는 눈으로 보임 — 스텔스는 레이더 스텔스).
+	const int32 MyTeam = GetPlayerTeam();
+	for (int32 i = 0; i < Members.Num(); ++i)
+	{
+		if (AFPGAircraftPawn* P = Members[i].Pawn.Get()) { P->SetNameTagVisible(IsMemberVisibleTo(MyTeam, i)); }
 	}
 }
 
@@ -323,7 +407,10 @@ void AFPGTeamMatchDirector::ApplyItems(FMember& Mb)
 	UFPGLoadoutComponent* L = P ? P->GetLoadout() : nullptr;
 	if (!L) { return; }
 	L->ResetForRespawn();
+	// 팀전은 아이템 2칸 + 역할 무기(슬롯 3) — 아이템 칸이 3인 기체도 2칸으로 (D-40)
+	if (bRoles) { L->SetItemSlotCount(StartItemCount); }
 	for (const FName& Id : Mb.Items) { L->GiveItem(Id, /*bConvertIfFull=*/false); }
+	if (bRoles) { L->SetRoleItem(Mb.RoleItem); }
 	L->SelectSlot(1);
 }
 
@@ -552,13 +639,14 @@ void AFPGTeamMatchDirector::Tick(float DeltaSeconds)
 	ProcessStatEvents();
 	TrackMovementAndWarnings(Now);
 	UpdateSpectate();
+	if (bRoles) { UpdateVisibility(); UpdateNameTags(); }
 
 	// 거점 골인 — 살아 있는 기체가 상대 링 안으로
 	for (int32 i = 0; i < Members.Num(); ++i)
 	{
 		const FMember& Mb = Members[i];
 		const AFPGAircraftPawn* P = Mb.Pawn.Get();
-		if (!P || !Mb.bAlive) { continue; }
+		if (!P || !Mb.bAlive || !Mb.bCanCapture) { continue; }   // 역할이 있으면 선봉만 골인 (D-40)
 		const FBase& Target = Bases[1 - Mb.Team];
 		if (FPGTeamBattle::IsInsideBase(P->GetActorLocation(), Target.Center, Target.Radius, Target.HalfHeight))
 		{

@@ -303,6 +303,7 @@ void UFPGRoomSubsystem::ReturnToRoom()
 
 const UFPGDataRegistry* UFPGRoomSubsystem::Registry() const
 {
+	if (RegistryOverride) { return RegistryOverride; }
 	const UGameInstance* GI = GetGameInstance();
 	return GI ? GI->GetSubsystem<UFPGDataRegistry>() : nullptr;
 }
@@ -344,6 +345,8 @@ void UFPGRoomSubsystem::BeginSelecting()
 	State.SelectTotal = SelectSecOverride > 0.f ? SelectSecOverride : (Mode && Mode->SelectSec > 0.f ? Mode->SelectSec : 60.f);
 	State.SelectIn = State.SelectTotal;
 	int32 k = 0;
+	for (FFPGRoomPlayer& P : State.Players) { P.RoleId = NAME_None; }
+	FillRoles();   // 방 순서대로 — 사람(0번)이 첫 역할부터. 선택 화면에서 바꿀 수 있습니다.
 	for (FFPGRoomPlayer& P : State.Players)
 	{
 		P.bPicked = false;
@@ -379,6 +382,7 @@ void UFPGRoomSubsystem::FinishSelecting()
 		else if (P.AircraftId.IsNone() || P.PilotId.IsNone() || P.Items.Num() == 0) { DefaultPickForLocal(P); }
 		P.bPicked = true;
 	}
+	FillRoles();
 	State.SelectIn = 0.f;
 	State.Lock = EFPGRoomLock::InGame;
 	Changed();
@@ -472,9 +476,55 @@ EFPGRoomReject UFPGRoomSubsystem::RequestConfirmPick(const FString& Sender)
 	FFPGRoomPlayer* P = State.Players.FindByPredicate([&Sender](const FFPGRoomPlayer& X) { return X.Id == Sender; });
 	if (!P)                                        { return EFPGRoomReject::NoRoom; }
 	if (P->AircraftId.IsNone() || P->PilotId.IsNone() || P->Items.Num() == 0) { DefaultPickForLocal(*P); }
+	if (P->RoleId.IsNone()) { FillRoles(); }
 	P->bPicked = true;
 	Changed();
 	return EFPGRoomReject::None;
+}
+
+EFPGRoomReject UFPGRoomSubsystem::RequestSetRole(const FString& Sender, FName RoleId)
+{
+	if (!bInRoom)                                  { return EFPGRoomReject::NoRoom; }
+	if (State.Lock != EFPGRoomLock::Selecting)     { return EFPGRoomReject::Locked; }
+	FFPGRoomPlayer* P = State.Players.FindByPredicate([&Sender](const FFPGRoomPlayer& X) { return X.Id == Sender; });
+	if (!P)                                        { return EFPGRoomReject::NoRoom; }
+	if (P->bPicked)                                { return EFPGRoomReject::Locked; }
+	const UFPGDataRegistry* Reg = Registry();
+	if (!Reg || !Reg->FindTeamRole(RoleId))        { return EFPGRoomReject::Unsupported; }
+	if (P->RoleId == RoleId)                       { return EFPGRoomReject::None; }
+	const int32 Team = P->Team;
+	FFPGRoomPlayer* Holder = State.Players.FindByPredicate([&](const FFPGRoomPlayer& X) { return &X != P && X.Team == Team && X.RoleId == RoleId; });
+	if (Holder)
+	{
+		// 사람·확정한 팀원의 역할은 뺏을 수 없습니다. 고민 중인 봇은 내 역할과 바꿔 줍니다.
+		if (!Holder->bBot || Holder->bPicked)      { return EFPGRoomReject::Taken; }
+		Holder->RoleId = P->RoleId;
+	}
+	P->RoleId = RoleId;
+	FillRoles();
+	Changed();
+	return EFPGRoomReject::None;
+}
+
+void UFPGRoomSubsystem::FillRoles()
+{
+	const UFPGDataRegistry* Reg = Registry();
+	const TArray<FName> All = Reg ? Reg->GetTeamRoleIds() : TArray<FName>();
+	if (All.Num() == 0) { return; }
+	for (int32 T = 0; T < 2; ++T)
+	{
+		TArray<FName> Free = All;
+		for (FFPGRoomPlayer& P : State.Players)
+		{
+			if (P.Team != T) { continue; }
+			if (Free.Contains(P.RoleId)) { Free.Remove(P.RoleId); }
+			else { P.RoleId = NAME_None; }   // 없거나 겹침
+		}
+		for (FFPGRoomPlayer& P : State.Players)
+		{
+			if (P.Team == T && P.RoleId.IsNone() && Free.Num() > 0) { P.RoleId = Free[0]; Free.RemoveAt(0); }
+		}
+	}
 }
 
 void UFPGRoomSubsystem::UpdateLock()

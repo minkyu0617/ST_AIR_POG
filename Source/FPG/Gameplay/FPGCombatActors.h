@@ -59,6 +59,14 @@ public:
 	/** 플레어 — 유도를 잃고 직진. */
 	void LoseTarget() { Target.Reset(); }
 
+	/**
+	 * 광역 폭발 (D-40) — 터질 때 반경 안의 기체에 피해. bFriendlyFire = 아군·쏜 사람도 맞음(헤일스톰).
+	 * 0 이면 보통 미사일(맞은 기체 하나).
+	 */
+	void SetBurst(float InRadiusCm, bool bInFriendlyFire) { BurstRadius = InRadiusCm; bFriendlyFire = bInFriendlyFire; }
+	/** 지금 그 자리에서 터뜨림 (헤일스톰 — 발사 버튼을 다시 누름). */
+	void Detonate() { Explode(nullptr); }
+
 private:
 	void Explode(AActor* Victim);
 
@@ -72,6 +80,9 @@ private:
 	float TurnRate = 0.f;
 	float Fuse = 0.f;
 	float LifeLeft = 0.f;
+	float BurstRadius = 0.f;
+	bool bFriendlyFire = false;
+	bool bExploded = false;
 };
 
 /** 기뢰 — 뒤로 떨어뜨려 공중에 머묾. */

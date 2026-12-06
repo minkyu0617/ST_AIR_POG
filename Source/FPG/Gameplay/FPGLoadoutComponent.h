@@ -115,6 +115,13 @@ public:
 	/** 부활 — 아이템 초기화 (docs/06 §6.5 전투 개인전). 크레딧은 유지. */
 	void ResetForRespawn();
 
+	/** 팀전 역할 무기 슬롯 (D-40) — 기체 고유기 자리(3)를 씁니다. 팀전은 아이템 슬롯을 2칸으로 둡니다. */
+	static constexpr int32 RoleSlot = 3;
+	/** 역할 무기를 슬롯 3 에 넣습니다 (NAME_None 이면 비움). 서버. */
+	void SetRoleItem(FName ItemId);
+	/** 날아가는 중인 대형 탄두가 있는가 (헤일스톰 — 다시 누르면 폭발). */
+	bool HasLiveWarhead() const { return LiveWarhead.IsValid(); }
+
 	// 다른 기체·효과가 거는 상태
 	void ApplySeal(float Seconds);
 	void ApplyBlind(float Seconds);
@@ -123,9 +130,11 @@ public:
 	/** 마지막으로 나를 맞힌 기체·아이템 (격추 귀속). */
 	TWeakObjectPtr<AActor> LastHitBy;
 	FName LastHitItem;
+	/** LastHitBy 가 기록된 시각 (월드 초). 봇 반격 판단용. */
+	float LastHitAt = -1000.f;
 
 	/** 서버: 피해를 주고 기록을 남깁니다. 반환: 실제 피해량. */
-	static float DealDamage(AActor* Victim, float Amount, AActor* Attacker, FName ItemId);
+	static float DealDamage(AActor* Victim, float Amount, AActor* Attacker, FName ItemId, bool bIgnoreTeams = false);
 
 	/** 같은 팀인가 (팀전, D-37). 팀이 없으면(−1) 누구와도 아군이 아닙니다. */
 	static bool AreAllies(const AFPGAircraftPawn* A, const AFPGAircraftPawn* B);
@@ -152,6 +161,8 @@ private:
 	void UseSpeedBuff(const FFPGItemRow& Row);
 	void UseSmoke(const FFPGItemRow& Row);
 	void UseRewind(const FFPGItemRow& Row);
+	/** 대형 탄두(헤일스톰) · 근접 폭발탄(이지스) — 광역 폭발 발사체 (D-40) */
+	void FireBurstProjectile(FName ItemId, const FFPGItemRow& Row, bool bWarhead);
 
 	AFPGAircraftPawn* FindLockTarget(float RangeCm) const;
 	void HandleDamaged(float Amount, AActor* Instigator);
@@ -170,6 +181,7 @@ private:
 	float WarnUntil[3] = { -1.f, -1.f, -1.f };
 
 	TWeakObjectPtr<AActor> LockTarget;
+	TWeakObjectPtr<class AFPGProjectile> LiveWarhead;
 
 	int32 ItemSlotCount = 2;
 	TSet<FName> Perks;

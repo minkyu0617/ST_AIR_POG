@@ -55,6 +55,13 @@ namespace FPGTeamBattle
 	/** 시간 종료 판정 — 생존 수가 많은 팀 승리, 같으면 무승부(재대결). 사용자 결정 2026-12-05. */
 	FPG_API FRoundResult DecideTimeUp(int32 AliveRed, int32 AliveBlue);
 
+	/** 레이더 탐지 (D-40). Stealth: 0 없음 · 1 부분(선봉) · 2 완전(암살). */
+	struct FDetectTarget { FVector Location; int32 Stealth = 0; float RevealNearEnemyBaseCm = 0.f; };
+	struct FDetectObserver { FVector Location; float RangeCm = 1000000.f; bool bSeesPartialStealth = false; };
+	/** 관측 팀(살아 있는 기체들 + 그 팀 거점 중심)이 적 하나를 보는가.
+	 *  완전 스텔스는 절대 안 보임 · 부분 스텔스는 정찰기 범위 또는 관측 팀 거점 근처에서만 · 그 밖은 누구든 범위 안이면. */
+	FPG_API bool CanTeamDetect(const FDetectTarget& Target, const TArray<FDetectObserver>& Observers, const FVector& ObserverBase);
+
 	/** 거점 골인 — 링 중심에서 수평 반경 안, 수직 ±HalfHeight 안. 단위 cm. */
 	FPG_API bool IsInsideBase(const FVector& Location, const FVector& BaseCenter, double Radius, double HalfHeight);
 

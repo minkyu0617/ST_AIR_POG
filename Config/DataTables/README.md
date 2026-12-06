@@ -27,6 +27,7 @@
 | `DT_Team.csv` | 팀전 팀 색 5팀 (행 순서 = 팀 번호) | [17 §17.16](../../docs/17_data_schema.md), [04](../../docs/04_game_modes.md) |
 | `DT_Paint.csv` | 기체 도장 (첫 행 = 기본 도장, 모든 기체 공통, 외형 전용) | [17 §17.17](../../docs/17_data_schema.md), D-38 |
 | `DT_Squadron.csv` | 시안 부대 4종 (매·독수리·번개·별) | [17 §17.16](../../docs/17_data_schema.md) |
+| `DT_TeamRole.csv` | 팀전 역할 5종 — 탐지 반경·스텔스·골인 권한·역할 무기 (외형·스탯 무관) | [17 §17.18](../../docs/17_data_schema.md), [14 D-40](../../docs/14_open_questions.md) |
 
 ## 파일 규약
 

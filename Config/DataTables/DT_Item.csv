@@ -15,3 +15,7 @@ ITEM_SMOKE_TRAIL,Utility,Common,/Game/Effects/BP_SmokeTrail.BP_SmokeTrail_C,0,2,
 ITEM_WIND_DRAFT,RaceOnly,Rare,/Game/Effects/BP_SpeedBuff.BP_SpeedBuff_C,0,1,0,0,0,false,8.0,0,SpeedOnly,90,0
 ITEM_TELEPORT_MARK,RaceOnly,Rare,/Game/Effects/BP_Rewind.BP_Rewind_C,0,1,0,0,0,false,4.0,0,SpeedOnly,90,0
 ITEM_RANK_STEAL,RaceOnly,Epic,/Game/Effects/BP_RankSwap.BP_RankSwap_C,0,1,0,0,0,false,0,0,SpeedOnly,180,1.0
+ITEM_SENTINEL_MISSILE,Role,Common,/Game/Effects/BP_Projectile.BP_Projectile_C,30,2,2.0,150000,45000,true,0,0,BattleOnly,0,0.3
+ITEM_WRAITH_MISSILE,Role,Rare,/Game/Effects/BP_Projectile.BP_Projectile_C,45,-1,60.0,150000,50000,true,0,0,BattleOnly,0,0.3
+ITEM_HAILSTORM_WARHEAD,Role,Legendary,/Game/Effects/BP_Warhead.BP_Warhead_C,500,-1,90.0,250000,32000,false,0,100000,BattleOnly,0,0
+ITEM_AEGIS_FLAK,Role,Epic,/Game/Effects/BP_FlakMissile.BP_FlakMissile_C,30,-1,10.0,120000,50000,true,0,20000,BattleOnly,0,0

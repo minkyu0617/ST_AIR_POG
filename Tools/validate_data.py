@@ -26,7 +26,7 @@ from pathlib import Path
 
 # ── docs/17 §17.2 열거형 ──────────────────────────────────────
 ITEM_GRADE = {"Common", "Rare", "Epic", "Legendary"}
-ITEM_CATEGORY = {"Gun", "Attack", "Defense", "Utility", "RaceOnly"}
+ITEM_CATEGORY = {"Gun", "Attack", "Defense", "Utility", "RaceOnly", "Role"}
 MODE_MASK = {"All", "BattleOnly", "SpeedOnly", "SingleOnly"}
 POI_TYPE = {"AircraftStore", "WeaponShop", "RepairBay"}
 GAME_MODE = {

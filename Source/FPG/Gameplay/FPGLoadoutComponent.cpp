@@ -1,4 +1,5 @@
 #include "Gameplay/FPGLoadoutComponent.h"
+#include "Gameplay/FPGTeamMatchDirector.h"
 #include "Core/FPGActorIterator.h"
 
 #include "Gameplay/FPGCombatActors.h"
@@ -223,6 +224,17 @@ void UFPGLoadoutComponent::ResetForRespawn()
 	History.Reset();
 	LastHitBy.Reset();
 	LastHitItem = NAME_None;
+	LiveWarhead.Reset();
+}
+
+void UFPGLoadoutComponent::SetRoleItem(FName ItemId)
+{
+	if (!GetOwner() || !GetOwner()->HasAuthority() || !Slots.IsValidIndex(RoleSlot)) { return; }
+	Slots[RoleSlot] = FFPGSlotState();
+	const FFPGItemRow* Row = ItemId.IsNone() ? nullptr : RowOf(ItemId);
+	if (!Row) { return; }
+	Slots[RoleSlot].ItemId = ItemId;
+	Slots[RoleSlot].Ammo = MaxAmmoFor(ItemId, *Row);
 }
 
 void UFPGLoadoutComponent::ApplySeal(float Seconds) { SealedUntil = FMath::Max(SealedUntil, Now() + Seconds); }
@@ -248,16 +260,18 @@ void UFPGLoadoutComponent::HandleDamaged(float Amount, AActor* Instigator)
 	}
 }
 
-float UFPGLoadoutComponent::DealDamage(AActor* Victim, float Amount, AActor* Attacker, FName ItemId)
+float UFPGLoadoutComponent::DealDamage(AActor* Victim, float Amount, AActor* Attacker, FName ItemId, bool bIgnoreTeams)
 {
 	AFPGAircraftPawn* P = Cast<AFPGAircraftPawn>(Victim);
 	if (!P || !P->HasAuthority() || !P->GetHealth()) { return 0.f; }
 	// 아군 오사 없음 (DT_Mode BattleTeam.AllowFriendlyFire=false, docs/04) — 팀이 같으면 피해 0.
-	if (P != Attacker && AreAllies(P, Cast<AFPGAircraftPawn>(Attacker))) { return 0.f; }
+	// 예외: 헤일스톰 대형 탄두 (D-40, bIgnoreTeams) — 아군도 맞습니다.
+	if (!bIgnoreTeams && P != Attacker && AreAllies(P, Cast<AFPGAircraftPawn>(Attacker))) { return 0.f; }
 
 	if (UFPGLoadoutComponent* VL = P->GetLoadout())
 	{
 		VL->LastHitBy = Attacker;
+		VL->LastHitAt = VL->GetWorld() ? VL->GetWorld()->GetTimeSeconds() : 0.f;
 		VL->LastHitItem = ItemId;
 	}
 	const float Applied = P->GetHealth()->ApplyCombatDamage(Amount, Attacker);
@@ -283,6 +297,17 @@ float UFPGLoadoutComponent::DealDamage(AActor* Victim, float Amount, AActor* Att
 void UFPGLoadoutComponent::HandleFireInput(bool bHeld, bool bPressed)
 {
 	if (!Slots.IsValidIndex(Selected) || Slots[Selected].IsEmpty()) { return; }
+	// 헤일스톰 대형 탄두 — 날아가는 중에 다시 누르면 그 자리에서 폭발 (D-40)
+	if (bPressed && LiveWarhead.IsValid() && GetOwner() && GetOwner()->HasAuthority())
+	{
+		const FFPGItemRow* SelRow = RowOf(Slots[Selected].ItemId);
+		if (SelRow && FPGItems::EffectOf(*SelRow) == EFPGItemEffect::Warhead)
+		{
+			LiveWarhead->Detonate();
+			LiveWarhead.Reset();
+			return;
+		}
+	}
 	const bool bGun = (Selected == GunSlot);
 	if (bGun ? bHeld : bPressed)
 	{
@@ -370,6 +395,8 @@ void UFPGLoadoutComponent::ActivateEffect(int32 Slot, FName ItemId, const FFPGIt
 	case EFPGItemEffect::SpeedBuff:  UseSpeedBuff(Row); break;
 	case EFPGItemEffect::Smoke:      UseSmoke(Row); break;
 	case EFPGItemEffect::Rewind:     UseRewind(Row); break;
+	case EFPGItemEffect::Warhead:    FireBurstProjectile(ItemId, Row, /*bWarhead=*/true); break;
+	case EFPGItemEffect::Flak:       FireBurstProjectile(ItemId, Row, /*bWarhead=*/false); break;
 	case EFPGItemEffect::RankSwap:
 		if (UFPGMatchStats* S = UFPGMatchStats::Get(this))
 		{
@@ -393,8 +420,11 @@ AFPGAircraftPawn* UFPGLoadoutComponent::FindLockTarget(float RangeCm) const
 	const float StealthMult = FPGItems::Combat(this, TEXT("STEALTH_LOCK_RANGE_MULT"), 0.5f);
 	AFPGAircraftPawn* Best = nullptr;
 	float BestScore = -1.f;
+	const AFPGAircraftPawn* MyPawn = GetPawn();
 	for (AFPGAircraftPawn* E : GetEnemies())
 	{
+		// 팀전 탐지 (D-40) — 우리 팀 레이더에 안 잡힌 적(스텔스·탐지 반경 밖)은 락온할 수 없습니다.
+		if (MyPawn && !AFPGTeamMatchDirector::IsVisibleToTeam(this, MyPawn->GetTeam(), E)) { continue; }
 		const FVector To = E->GetActorLocation() - Me->GetActorLocation();
 		const float Dist = To.Size();
 		// STEALTH (Phantom) — 락온 거리 절반. 그 안에서는 락온 가능 (06 §6.7 원칙1)
@@ -466,6 +496,31 @@ void UFPGLoadoutComponent::FireProjectile(FName ItemId, const FFPGItemRow& Row)
 		if (AFPGProjectile* Proj = GetWorld()->SpawnActor<AFPGProjectile>(Loc, Dir.Rotation(), P))
 		{
 			Proj->Launch(Me, Target, ItemId, Row.Damage, Row.ProjectileSpeed + Own, Row.Range, Turn, Fuse, bMissile);
+		}
+	}
+}
+
+void UFPGLoadoutComponent::FireBurstProjectile(FName ItemId, const FFPGItemRow& Row, bool bWarhead)
+{
+	AFPGAircraftPawn* Me = GetPawn();
+	if (!Me || !GetWorld()) { return; }
+	// 헤일스톰: 유도 없음, 느리고 큼, 닿거나 다시 누르면 반경 Row.Radius 폭발(아군 포함).
+	// 이지스: 락온 대상이 있으면 유도, 적 근처(FLAK_FUSE_M)에서 터져 반경 Row.Radius 안 적에게 피해.
+	AActor* Target = Row.RequiresLockOn ? FindLockTarget(Row.Range) : nullptr;
+	const float Turn = Target ? FPGItems::Combat(this, TEXT("MISSILE_TURN_DEG_PER_SEC"), 80.f) : 0.f;
+	const float Fuse = FPGItems::Combat(this, bWarhead ? TEXT("WARHEAD_FUSE_M") : TEXT("FLAK_FUSE_M"), bWarhead ? 25.f : 60.f) * 100.f;
+	const float Own = Me->GetFlightMovement() ? Me->GetFlightMovement()->GetSpeed() : 0.f;
+	const FVector Loc = Me->GetActorLocation() + Me->GetActorForwardVector() * 900.f;
+	FActorSpawnParameters P;
+	P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	if (AFPGProjectile* Proj = GetWorld()->SpawnActor<AFPGProjectile>(Loc, Me->GetActorRotation(), P))
+	{
+		Proj->Launch(Me, Target, ItemId, Row.Damage, Row.ProjectileSpeed + Own, Row.Range, Turn, Fuse, /*bMissileLook=*/true);
+		Proj->SetBurst(Row.Radius, /*bFriendlyFire=*/bWarhead);
+		if (bWarhead)
+		{
+			Proj->SetActorScale3D(FVector(2.5f));
+			LiveWarhead = Proj;
 		}
 	}
 }

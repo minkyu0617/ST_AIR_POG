@@ -2,6 +2,8 @@
 #include "Core/FPGActorIterator.h"
 
 #include "Items/FPGItemVisuals.h"
+#include "Flight/FPGAircraftBody.h"
+#include "Core/Visual/FPGMaterials.h"
 #include "Core/Services/FPGDataRegistry.h"
 
 #include "Components/PointLightComponent.h"
@@ -24,6 +26,9 @@ namespace
 	const FVector BoothOrigin(0.0, 0.0, 5000000.0);
 	/** 칸 간격 — 조명 감쇠 반경보다 충분히 멀리. */
 	constexpr double CellSpacing = 5000.0;
+	// 전투기 칸 — 기체 반경 ~7 m × 조명 도달 12R 보다 멀리
+	constexpr double AircraftSpacing = 20000.0;
+	constexpr double AircraftRowY = 40000.0;
 	/** 카메라 방향 — 앞(+X)·오른쪽(+Y)·위에서 내려다보는 3/4 시점. 화면 오른쪽 = +X. */
 	const FVector CameraDir = FVector(0.42, 0.84, 0.36).GetSafeNormal();
 	constexpr float CaptureFov = 30.f;
@@ -103,12 +108,59 @@ UTexture* AFPGItemPhotoBooth::GetThumbnail(FName ItemId)
 	return EnsureCell(ItemId).Target;
 }
 
+void AFPGItemPhotoBooth::BuildAircraftInto(USceneComponent* CellRoot, FName AircraftId, TArray<TObjectPtr<UPrimitiveComponent>>& OutParts)
+{
+	using namespace FPGMaterials;
+	UStaticMeshComponent* Body = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
+	Body->SetupAttachment(CellRoot);
+	Body->SetStaticMesh(FPGAircraftBody::GetMesh(AircraftId));
+	Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	// 기수가 화면 왼쪽 앞을 보도록 (3/4 시점 카메라 기준)
+	Body->SetRelativeRotation(FRotator(8.0, 200.0, -12.0));
+	const FPGAircraftBody::FShape& Sh = FPGAircraftBody::ShapeFor(AircraftId);
+	auto Paint = [&](int32 Sec, UMaterialInterface* M)
+	{
+		const int32 ByName = Body->GetMaterialIndex(FName(FPGAircraftBody::SlotName(Sec)));
+		Body->SetMaterial(ByName != INDEX_NONE ? ByName : Sec, M);
+	};
+	UMaterialInterface* TexBase = FPGAircraftBody::HasTextures(AircraftId) ? Get(EKind::AircraftTex) : nullptr;
+	if (TexBase)
+	{
+		for (int32 Sec : { int32(FPGAircraftBody::SecBody), int32(FPGAircraftBody::SecWing), int32(FPGAircraftBody::SecAccent), int32(FPGAircraftBody::SecMetal) })
+		{
+			UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(TexBase, this);
+			M->SetTextureParameterValue(TEXT("BaseColorTex"), FPGAircraftBody::GetTexture(AircraftId, TEXT("BaseColor")));
+			M->SetTextureParameterValue(TEXT("RoughnessTex"), FPGAircraftBody::GetTexture(AircraftId, TEXT("Roughness")));
+			M->SetTextureParameterValue(TEXT("NormalTex"), FPGAircraftBody::GetTexture(AircraftId, TEXT("Normal")));
+			M->SetScalarParameterValue(TEXT("Metallic"), Sec == FPGAircraftBody::SecMetal ? 0.9f : 0.05f);
+			M->SetScalarParameterValue(TEXT("PaintOn"), 0.f);
+			M->SetScalarParameterValue(TEXT("RefLum"), FPGAircraftBody::RefLum(FPGAircraftBody::BakedColor(AircraftId, Sec)));
+			M->SetVectorParameterValue(TEXT("PaintColor"), FLinearColor::Black);
+			M->SetVectorParameterValue(TEXT("RimColor"), FPaint::Jet().Rim);
+			Paint(Sec, M);
+		}
+	}
+	else
+	{
+		Paint(FPGAircraftBody::SecBody, MakeSurface(this, FLinearColor(FColor::FromHex(Sh.Base)), FPaint::Jet(), EKind::Aircraft));
+		Paint(FPGAircraftBody::SecWing, MakeSurface(this, FLinearColor(FColor::FromHex(Sh.Wing)), FPaint::Jet(), EKind::Aircraft));
+		Paint(FPGAircraftBody::SecAccent, MakeSurface(this, FLinearColor(FColor::FromHex(Sh.Acc)), FPaint::Jet(), EKind::Aircraft));
+		Paint(FPGAircraftBody::SecMetal, MakeSurface(this, FLinearColor(0.06f, 0.06f, 0.065f), FPaint::Metal()));
+	}
+	Paint(FPGAircraftBody::SecCanopy, MakeSurface(this, FLinearColor(0.02f, 0.05f, 0.09f), FPaint::Canopy()));
+	Body->RegisterComponent();
+	AddInstanceComponent(Body);
+	OutParts.Add(Body);
+}
+
 AFPGItemPhotoBooth::FCell& AFPGItemPhotoBooth::EnsureCell(FName ItemId)
 {
 	if (FCell* Existing = Cells.Find(ItemId)) { return *Existing; }
 
 	FCell& Cell = Cells.Add(ItemId);
-	const FVector CellOffset(CellSpacing * NextCellIndex++, 0.0, 0.0);
+	// 전투기 (AIRCRAFT_*) — 팀전 선택 화면 초상 (D-40). 아이템보다 훨씬 커서 조명이 이웃 칸에 닿지 않게 따로 멀리 둡니다.
+	const bool bAircraft = ItemId.ToString().StartsWith(TEXT("AIRCRAFT_"));
+	const FVector CellOffset = bAircraft ? FVector(AircraftSpacing * NextAircraftIndex++, AircraftRowY, 0.0) : FVector(CellSpacing * NextCellIndex++, 0.0, 0.0);
 
 	USceneComponent* CellRoot = NewObject<USceneComponent>(this, NAME_None, RF_Transient);
 	CellRoot->SetupAttachment(SceneRoot);
@@ -117,7 +169,8 @@ AFPGItemPhotoBooth::FCell& AFPGItemPhotoBooth::EnsureCell(FName ItemId)
 	AddInstanceComponent(CellRoot);
 
 	TArray<TObjectPtr<UPrimitiveComponent>> Parts;
-	FPGItemVisuals::BuildInto(this, CellRoot, ItemId, 1.f, /*bLights=*/true, Parts);
+	if (bAircraft) { BuildAircraftInto(CellRoot, ItemId, Parts); }
+	else { FPGItemVisuals::BuildInto(this, CellRoot, ItemId, 1.f, /*bLights=*/true, Parts); }
 
 	// 모델 경계 — 카메라 거리와 바닥 높이를 맞춥니다.
 	FBox Box(ForceInit);

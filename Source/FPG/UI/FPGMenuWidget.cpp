@@ -1922,6 +1922,19 @@ void UFPGMenuWidget::ShowPageForCapture(int32 Index)
 		}
 		if (Lobby) { Lobby->ClearToasts(); }
 	}
+	else if (Index == 13)
+	{
+		// 같은 화면에서 역할(암살)·전투기·아이템을 바꾼 모습 (D-40)
+		if (UFPGRoomSubsystem* R = UFPGRoomSubsystem::Get(this))
+		{
+			const FString Me = R->GetLocalId();
+			R->RequestSetRole(Me, TEXT("ROLE_WRAITH"));
+			R->RequestSetPick(Me, TEXT("PILOT_RAVEN"), NAME_None, {});
+			R->RequestSetPick(Me, NAME_None, TEXT("AIRCRAFT_DART"), {});   // 잠겨 있으면 거부되고 그대로
+			R->Advance(1.f);
+		}
+		if (Lobby) { Lobby->ClearToasts(); }
+	}
 	Refresh();
 }
 

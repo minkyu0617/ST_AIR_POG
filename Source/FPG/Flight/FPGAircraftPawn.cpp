@@ -1087,6 +1087,11 @@ void AFPGAircraftPawn::TeleportAircraft(const FVector& Location, const FRotator&
 	SetActorLocationAndRotation(Location, Rotation, /*bSweep=*/false);
 }
 
+void AFPGAircraftPawn::SetNameTagVisible(bool bVisible)
+{
+	if (NameTag && NameTag->IsVisible() != bVisible) { NameTag->SetVisibility(bVisible); }
+}
+
 void AFPGAircraftPawn::RespawnAt(const FVector& Location, const FRotator& Rotation)
 {
 	SpawnLocation = Location;

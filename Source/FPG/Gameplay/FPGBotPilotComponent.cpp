@@ -1,4 +1,5 @@
 #include "Gameplay/FPGBotPilotComponent.h"
+#include "Gameplay/FPGTeamMatchDirector.h"
 #include "Core/FPGActorIterator.h"
 
 #include "Gameplay/FPGItemRules.h"
@@ -94,6 +95,10 @@ void UFPGBotPilotComponent::Replan()
 		{
 			for (AFPGAircraftPawn* E : L->GetEnemies())
 			{
+				// 팀전 탐지 (D-40) — 우리 레이더에 안 잡힌 적(스텔스)은 노리지 않습니다.
+				// 단, 방금(TEAM_RETALIATE_SEC) 나를 때린 적은 눈으로 보고 반격합니다.
+				const bool bHitMe = L->LastHitBy.Get() == E && Now - L->LastHitAt < Tune(TEXT("TEAM_RETALIATE_SEC"), 3.f);
+				if (!bHitMe && !AFPGTeamMatchDirector::IsVisibleToTeam(this, Me->GetTeam(), E)) { continue; }
 				const float D = FVector::Dist(E->GetActorLocation(), Loc);
 				if (D < BestD) { BestD = D; Best = E; }
 			}
@@ -211,10 +216,11 @@ void UFPGBotPilotComponent::UseItems()
 	const bool bBehind = E && (ToE.GetSafeNormal() | Fwd) < -0.3f;
 	const float ItemCone = Tune(TEXT("BOT_ITEM_CONE_DEG"), 12.f);
 
-	for (int32 Slot = 1; Slot <= L->LastItemSlot(); ++Slot)
+	// 슬롯 3 = 팀전 역할 무기 (D-40)
+	for (int32 Slot = 1; Slot < UFPGLoadoutComponent::NumSlots; ++Slot)
 	{
 		const FFPGSlotState& S = L->GetSlots()[Slot];
-		if (!L->IsSlotReady(Slot)) { continue; }
+		if (S.IsEmpty() || !L->IsSlotReady(Slot)) { continue; }
 		const FFPGItemRow* Row = Reg->FindItem(S.ItemId);
 		if (!Row) { continue; }
 
@@ -243,6 +249,23 @@ void UFPGBotPilotComponent::UseItems()
 		case EFPGItemEffect::Rail:       bUse = E && Dist < Row->Range * 0.9f && AngleDeg < 2.5f; break;
 		case EFPGItemEffect::Emp:        bUse = E && Dist < Row->Radius * 0.8f; break;
 		case EFPGItemEffect::Drones:     bUse = E && Dist < Row->Range && AngleDeg < ItemCone * 4.f; break;
+		case EFPGItemEffect::Flak:
+			L->SelectSlot(Slot);
+			bUse = L->GetLockTarget() != nullptr || (E && Dist < Row->Range * 0.7f && AngleDeg < 10.f);
+			break;
+		case EFPGItemEffect::Warhead:
+		{
+			// 대형 탄두 — 적이 앞에 있고, 폭발 반경 안에 아군·나 자신이 없을 때만 (아군 피해, D-40)
+			bUse = E && Dist > Row->Radius * 1.3f && Dist < Row->Range * 0.6f && AngleDeg < 6.f;
+			if (bUse)
+			{
+				for (TFPGActorIterator<AFPGAircraftPawn> It(GetWorld()); It; ++It)
+				{
+					if (*It != Me && UFPGLoadoutComponent::AreAllies(Me, *It) && FVector::Dist(It->GetActorLocation(), E->GetActorLocation()) < Row->Radius * 1.2f) { bUse = false; break; }
+				}
+			}
+			break;
+		}
 		default: break;
 		}
 		if (bUse)

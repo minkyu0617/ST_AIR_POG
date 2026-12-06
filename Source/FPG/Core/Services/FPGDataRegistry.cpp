@@ -123,6 +123,7 @@ bool UFPGDataRegistry::LoadFromDirectory(const FString& Directory, TArray<FStrin
 	PilotGearTable   = LoadTable(Directory, TEXT("DT_PilotGear"),   FFPGPilotGearRow::StaticStruct(),  OutProblems);
 	EmblemTable      = LoadTable(Directory, TEXT("DT_Emblem"),      FFPGEmblemPartRow::StaticStruct(), OutProblems);
 	TeamTable        = LoadTable(Directory, TEXT("DT_Team"),        FFPGTeamRow::StaticStruct(),       OutProblems);
+	TeamRoleTable    = LoadTable(Directory, TEXT("DT_TeamRole"),    FFPGTeamRoleRow::StaticStruct(),   OutProblems);
 	SquadronTable    = LoadTable(Directory, TEXT("DT_Squadron"),    FFPGSquadronPresetRow::StaticStruct(), OutProblems);
 	PaintTable       = LoadTable(Directory, TEXT("DT_Paint"),       FFPGPaintRow::StaticStruct(),      OutProblems);
 
@@ -267,6 +268,23 @@ const FFPGEmblemPartRow* UFPGDataRegistry::FindEmblemPart(FName Id) const
 const FFPGTeamRow* UFPGDataRegistry::FindTeam(FName Id) const
 {
 	return TeamTable ? TeamTable->FindRow<FFPGTeamRow>(Id, TEXT("FindTeam"), false) : nullptr;
+}
+
+const FFPGTeamRoleRow* UFPGDataRegistry::FindTeamRole(FName Id) const
+{
+	return TeamRoleTable ? TeamRoleTable->FindRow<FFPGTeamRoleRow>(Id, TEXT("FindTeamRole"), false) : nullptr;
+}
+
+TArray<FName> UFPGDataRegistry::GetTeamRoleIds() const
+{
+	TArray<FName> Ids = TeamRoleTable ? TeamRoleTable->GetRowNames() : TArray<FName>();
+	Ids.Sort([this](const FName& A, const FName& B)
+	{
+		const FFPGTeamRoleRow* RA = FindTeamRole(A);
+		const FFPGTeamRoleRow* RB = FindTeamRole(B);
+		return (RA ? RA->Order : 0) < (RB ? RB->Order : 0);
+	});
+	return Ids;
 }
 
 const FFPGSquadronPresetRow* UFPGDataRegistry::FindSquadronPreset(FName Id) const

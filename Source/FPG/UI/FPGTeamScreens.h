@@ -17,6 +17,7 @@
 class UWidget;
 class UWidgetSwitcher;
 class AFPGTeamMatchDirector;
+struct FFPGTeamRoleRow;
 
 UCLASS()
 class FPG_API UFPGTeamHudWidget : public UFPGScreenWidget
@@ -32,7 +33,11 @@ private:
 	void FeedMinimap(AFPGTeamMatchDirector* D);
 	void SyncIntermission(AFPGTeamMatchDirector* D);
 	void TogglePick(FName ItemId);
+	/** 내 팀 역할 (D-40). 역할 없는 판이면 nullptr. */
+	const FFPGTeamRoleRow* MyRole() const;
 
+	UPROPERTY(Transient) TObjectPtr<UBorder> RolePanel;
+	TArray<TFunction<void()>> TickHooks;
 	UPROPERTY(Transient) TObjectPtr<UWidget> ItemPanel;
 	UPROPERTY(Transient) TObjectPtr<UWidget> BannerPanel;
 	UPROPERTY(Transient) TObjectPtr<UWidget> SpectatePanel;

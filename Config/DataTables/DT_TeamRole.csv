@@ -1,0 +1,6 @@
+Id,Order,Callsign,DisplayName,Short,Color,DetectRangeM,Stealth,SeesPartialStealth,RevealNearEnemyBaseM,CanCapture,RoleItem,Summary
+ROLE_SENTINEL,0,SENTINEL,센티널 (정찰기),정찰,4BE3C1,50000,None,true,0,false,ITEM_SENTINEL_MISSILE,반경 50 km 안의 적을 팀 전체에 표시합니다. 상대 선봉기의 스텔스도 봅니다. 미사일 2발 · 기총
+ROLE_WRAITH,1,WRAITH,레이스 (암살기),암살,B57BFF,10000,Full,false,0,false,ITEM_WRAITH_MISSILE,스텔스 — 어떤 탐지(정찰기 포함)에도 잡히지 않습니다. 60초마다 유도 미사일 · 기총
+ROLE_HAILSTORM,2,HAILSTORM,헤일스톰 (폭격기),폭격,FF8A1F,10000,None,false,0,false,ITEM_HAILSTORM_WARHEAD,90초마다 대형 미사일 — 닿거나 다시 누르면 반경 1 km 대폭발. 아군도 피해를 입습니다
+ROLE_VANGUARD,3,VANGUARD,뱅가드 (선봉기),선봉,FFC23D,10000,Partial,false,2000,true,,상대 거점 링에 골인하면 그 판 승리 — 이 역할만 골인할 수 있습니다. 스텔스지만 상대 정찰기 범위나 상대 거점 2 km 안에서는 드러납니다
+ROLE_AEGIS,4,AEGIS,이지스 (요격기),요격,5CC8FF,10000,None,false,0,false,ITEM_AEGIS_FLAK,10초마다 근접 폭발 미사일 — 터지면 반경 200 m 안의 적에게 피해 · 기총

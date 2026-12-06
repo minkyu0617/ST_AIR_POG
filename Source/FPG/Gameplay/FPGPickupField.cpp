@@ -248,7 +248,7 @@ int32 AFPGPickupField::GetCheapestPrice() const
 		for (const FName& Id : Reg->GetItemIds())
 		{
 			const FFPGItemRow* Row = Reg->FindItem(Id);
-			if (Row && Row->ShopPrice > 0 && Row->Category != EItemCategory::Gun && FPGItems::IsAllowedInMode(*Row, bRace))
+			if (Row && Row->ShopPrice > 0 && Row->Category != EItemCategory::Gun && Row->Category != EItemCategory::Role && FPGItems::IsAllowedInMode(*Row, bRace))
 			{
 				Cheapest = FMath::Min(Cheapest, Row->ShopPrice);
 			}

@@ -54,6 +54,16 @@ public:
 		TArray<FName> Items;
 		FPGTeamBattle::FPlayerStats Stats;
 
+		// 역할 (DT_TeamRole, D-40)
+		FName RoleId;
+		float DetectRangeCm = 1000000.f;
+		/** 0 없음 · 1 Partial(선봉) · 2 Full(암살) */
+		uint8 Stealth = 0;
+		bool bSeesPartialStealth = false;
+		float RevealNearEnemyBaseCm = 0.f;
+		bool bCanCapture = true;
+		FName RoleItem;
+
 		// 집계용 (서버 내부)
 		FVector LastLocation = FVector::ZeroVector;
 		float WarnSince = -1.f;
@@ -86,6 +96,15 @@ public:
 	int32 GetStatLeader(FPGTeamBattle::EStat Stat) const;
 	int32 GetStartItemCount() const { return StartItemCount; }
 
+	/**
+	 * 팀전 탐지 (D-40) — 이 팀의 레이더(살아 있는 팀원들의 탐지 반경 합)에 Target 이 잡혀 있는가.
+	 * 팀전이 아니거나 Target 이 참가자가 아니면 true. 락온·봇 표적·미니맵·적 이름표가 이 값을 씁니다.
+	 */
+	static bool IsVisibleToTeam(const UObject* WorldContext, int32 Team, const AActor* Target);
+	bool IsMemberVisibleTo(int32 Team, int32 MemberIndex) const;
+	/** 판마다 역할 기반 판정을 쓰는가 (DT_TeamRole 이 있음) */
+	bool HasRoles() const { return bRoles; }
+
 	/** 판 사이 대기 중 아이템 바꾸기 (서버 검증). 성공하면 다음 판에 이 아이템으로 출발합니다. */
 	bool RequestSetItems(int32 MemberIndex, const TArray<FName>& Items);
 
@@ -108,6 +127,9 @@ private:
 	void SpawnTransform(int32 Team, int32 Slot, int32 TeamCount, FVector& OutLoc, FRotator& OutRot) const;
 	int32 IndexOf(const AActor* Pawn) const;
 	void AssignRoles();
+	void ApplyRole(FMember& Mb, FName RoleId);
+	void UpdateVisibility();
+	void UpdateNameTags();
 	void ViewPlayer();
 	void ViewFrom(const FVector& Location, const FVector& LookAt, float Fov = 70.f);
 	void PublishResult();
@@ -150,6 +172,9 @@ private:
 	FText RoundBanner;
 	FString MapId;
 	int32 SeenEvents = 0;
+	bool bRoles = false;
+	/** Visible[팀] 의 i 번째 = 참가자 i 가 그 팀 레이더에 잡힘 */
+	TArray<bool> Visible[FPGTeamBattle::NumTeams];
 
 	// 승리 연출
 	float CeremonyStart = 0.f;

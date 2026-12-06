@@ -20,7 +20,7 @@
 enum class EFPGRoomLock : uint8 { Open, Locked, Starting, Selecting, InGame };
 
 /** 요청 거부 사유 (docs/08 §8.4). None = 통과. */
-enum class EFPGRoomReject : uint8 { None, NoRoom, Locked, NotHost, StaleVersion, NotReady, Unsupported };
+enum class EFPGRoomReject : uint8 { None, NoRoom, Locked, NotHost, StaleVersion, NotReady, Unsupported, Taken };
 
 struct FFPGRoomPlayer
 {
@@ -38,6 +38,8 @@ struct FFPGRoomPlayer
 	// ── 팀전 출격 준비 (D-37) — 선택 화면에서 정하고 경기 내내 바꾸지 않습니다 (아이템만 판 사이에) ──
 	FName PilotId;
 	TArray<FName> Items;
+	/** 팀 역할 (D-40, DT_TeamRole) — 팀당 한 명씩. */
+	FName RoleId;
 	/** 선택 확정 (확정 후에는 바꿀 수 없음). */
 	bool bPicked = false;
 	/** 봇이 확정하기까지 남은 시간. */
@@ -120,6 +122,8 @@ public:
 	EFPGRoomReject RequestSetPick(const FString& Sender, FName PilotId, FName AircraftId, const TArray<FName>& Items);
 	/** 선택 확정. 전원이 확정하면 시간이 남아도 바로 출격합니다. */
 	EFPGRoomReject RequestConfirmPick(const FString& Sender);
+	/** 팀 역할 고르기 (D-40). 확정하지 않은 봇 팀원이 가진 역할이면 서로 바꾸고, 사람·확정한 팀원이 가진 역할이면 거부. */
+	EFPGRoomReject RequestSetRole(const FString& Sender, FName RoleId);
 	/** 팀당 인원 (DT_Mode.TeamSize, 없으면 5). */
 	int32 GetTeamSize() const;
 	/** 팀전 시작 조건 — 두 팀 인원이 TeamSize 로 같은가. */
@@ -149,6 +153,8 @@ public:
 	float BotPickDelay = 4.f;
 	/** 테스트용: 선택 시간 덮어쓰기 (0 이하면 DT_Mode.SelectSec). */
 	float SelectSecOverride = 0.f;
+	/** 테스트용: 게임 인스턴스 서브시스템 대신 쓸 데이터 레지스트리. */
+	const class UFPGDataRegistry* RegistryOverride = nullptr;
 
 private:
 	EFPGRoomReject CheckSettingChange(const FString& Sender, uint32 Version) const;
@@ -160,6 +166,8 @@ private:
 	void FinishSelecting();
 	void PickForBot(FFPGRoomPlayer& Bot, int32 Salt) const;
 	void DefaultPickForLocal(FFPGRoomPlayer& Me) const;
+	/** 팀마다 역할이 없거나 겹치는 사람에게 남은 역할을 채웁니다 (D-40). */
+	void FillRoles();
 	const class UFPGDataRegistry* Registry() const;
 	void UpdateLock();
 	void Changed() { OnChanged.Broadcast(); }

@@ -25,6 +25,8 @@ namespace FPGItems
 		case EFPGItemEffect::Smoke:      return TEXT("Smoke");
 		case EFPGItemEffect::Rewind:     return TEXT("Rewind");
 		case EFPGItemEffect::RankSwap:   return TEXT("RankSwap");
+		case EFPGItemEffect::Warhead:    return TEXT("Warhead");
+		case EFPGItemEffect::Flak:       return TEXT("Flak");
 		default:                         return TEXT("None");
 		}
 	}
@@ -50,6 +52,8 @@ namespace FPGItems
 			{ TEXT("BP_SmokeTrail"),   EFPGItemEffect::Smoke },
 			{ TEXT("BP_Rewind"),       EFPGItemEffect::Rewind },
 			{ TEXT("BP_RankSwap"),     EFPGItemEffect::RankSwap },
+			{ TEXT("BP_Warhead"),      EFPGItemEffect::Warhead },
+			{ TEXT("BP_FlakMissile"),  EFPGItemEffect::Flak },
 		};
 		for (const auto& Pair : Map)
 		{
@@ -64,6 +68,7 @@ namespace FPGItems
 		{
 		case EFPGItemEffect::Gun: case EFPGItemEffect::Projectile: case EFPGItemEffect::ChargeBeam:
 		case EFPGItemEffect::Mine: case EFPGItemEffect::Emp: case EFPGItemEffect::Drones: case EFPGItemEffect::Rail:
+		case EFPGItemEffect::Warhead: case EFPGItemEffect::Flak:
 			return true;
 		default:
 			return false;
@@ -107,7 +112,7 @@ namespace FPGItems
 			for (const FName& Id : Reg.GetItemIds())
 			{
 				const FFPGItemRow* Row = Reg.FindItem(Id);
-				if (!Row || Row->Category == EItemCategory::Gun || Row->Grade != Grade) { continue; }
+				if (!Row || Row->Category == EItemCategory::Gun || Row->Category == EItemCategory::Role || Row->Grade != Grade) { continue; }
 				if (!IsAllowedInMode(*Row, bRace)) { continue; }
 				if (bRequirePrice && Row->ShopPrice <= 0) { continue; }
 				if (EffectOf(*Row) == EFPGItemEffect::None) { continue; }

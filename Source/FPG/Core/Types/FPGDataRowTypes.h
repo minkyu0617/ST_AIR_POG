@@ -34,7 +34,9 @@ enum class EItemCategory : uint8
 	Attack,
 	Defense,
 	Utility,
-	RaceOnly
+	RaceOnly,
+	/** 팀전 역할 전용 무기 (D-40) — 상자·상점·최초 아이템 고르기에 나오지 않고 역할이 지급합니다. */
+	Role
 };
 
 UENUM(BlueprintType)
@@ -367,6 +369,39 @@ struct FFPGEmblemPartRow : public FTableRowBase
 	/** Frame 전용 — 문양을 가운데 기준으로 줄이는 비율 (틀 안에 들어가게). 다른 행은 1. 아트 값. */
 	UPROPERTY(EditAnywhere) float SymbolScale = 1.f;
 	UPROPERTY(EditAnywhere) int32 UnlockLevel = 0;
+};
+
+/**
+ * DT_TeamRole.csv — 5:5 팀전 역할 (D-40). 팀마다 역할당 1명. 이름은 가제 — 화면 표시는 전부 이 표에서 읽습니다.
+ * 거리 단위 m. 수치는 밸런스 값이라 코드에 두지 않습니다 (P5).
+ */
+USTRUCT(BlueprintType)
+struct FFPGTeamRoleRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	/** 고르기 화면·필터 순서 */
+	UPROPERTY(EditAnywhere) int32 Order = 0;
+	/** 영문 콜사인 (크게 쓰는 이름) */
+	UPROPERTY(EditAnywhere) FString Callsign;
+	UPROPERTY(EditAnywhere) FString DisplayName;
+	/** 두 글자 약칭 (칸 머리·미니맵) */
+	UPROPERTY(EditAnywhere) FString Short;
+	/** RRGGBB — 역할 아이콘 색 */
+	UPROPERTY(EditAnywhere) FString Color;
+	/** 이 역할 기체가 적을 탐지하는 반경 (m). 팀 전체가 공유합니다. */
+	UPROPERTY(EditAnywhere) float DetectRangeM = 10000.f;
+	/** None · Partial(선봉 — 상대 정찰기 범위·상대 거점 근처에서 드러남) · Full(어떤 탐지에도 안 잡힘) */
+	UPROPERTY(EditAnywhere) FName Stealth = TEXT("None");
+	/** Partial 스텔스를 볼 수 있는가 (정찰기) */
+	UPROPERTY(EditAnywhere) bool SeesPartialStealth = false;
+	/** Partial 스텔스가 상대 거점에서 이 거리(m) 안이면 드러남 */
+	UPROPERTY(EditAnywhere) float RevealNearEnemyBaseM = 0.f;
+	/** 상대 거점 골인으로 판을 이길 수 있는가 */
+	UPROPERTY(EditAnywhere) bool CanCapture = false;
+	/** 역할 전용 무기 (DT_Item, Category=Role) — 슬롯 3. 없으면 비움 */
+	UPROPERTY(EditAnywhere) FName RoleItem;
+	UPROPERTY(EditAnywhere) FString Summary;
 };
 
 /** DT_Team.csv — 팀전 팀 색 (docs/04 §4.6, D-35). 행 순서 = 팀 번호(0부터). 최대 5팀. */

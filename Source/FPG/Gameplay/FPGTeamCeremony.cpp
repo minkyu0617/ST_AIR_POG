@@ -67,6 +67,7 @@ void AFPGTeamMatchDirector::BeginCeremony()
 		if (!P) { continue; }
 		P->SetPreMatchHold(true);
 		P->SetActorEnableCollision(false);
+		P->SetNameTagVisible(true);
 		const bool bShow = Mb.Team == W;
 		P->SetActorHiddenInGame(!bShow);
 		if (bShow) { FlyMembers.Add(i); }

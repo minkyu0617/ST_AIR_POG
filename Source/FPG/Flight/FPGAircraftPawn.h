@@ -102,6 +102,8 @@ public:
 	/** 콘솔 `FPGSetPaint PAINT_DESERT` (`DESERT` 도 됨) — 개발용. */
 	UFUNCTION(Exec)
 	void FPGSetPaint(const FString& Id);
+	/** 이름표 보이기 (팀전 탐지, D-40 — 우리 레이더에 안 잡힌 적은 숨김). */
+	void SetNameTagVisible(bool bVisible);
 	bool IsBot() const { return bIsBot; }
 	/** 봇이거나 자동 조종(테스트) 중 — 무기점에서 자동 구매. */
 	bool IsAutoPiloted() const;

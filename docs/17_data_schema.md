@@ -35,7 +35,7 @@ C++와 CSV가 공유하는 값입니다. **문자열로 저장**하고 파싱 �
 
 ```cpp
 enum class EItemGrade   : uint8 { Common, Rare, Epic, Legendary };
-enum class EItemCategory: uint8 { Gun, Attack, Defense, Utility, RaceOnly };
+enum class EItemCategory: uint8 { Gun, Attack, Defense, Utility, RaceOnly, Role };
 enum class EModeMask    : uint8 { All, BattleOnly, SpeedOnly, SingleOnly };
 enum class EPoiType     : uint8 { AircraftStore, WeaponShop, RepairBay };
 enum class EGameMode    : uint8 { SingleEndurance, SingleTimeAttack,
@@ -97,7 +97,7 @@ AIRCRAFT_ZENITH,AIRCRAFT_ZENITH_NAME,26,16,20,16,22,85,285,68,395,130,48,62,3.0,
 | 열 | 타입 | 설명 |
 |---|---|---|
 | `Id` | Name | |
-| `Category` | Enum | Gun / Attack / Defense / Utility / RaceOnly |
+| `Category` | Enum | Gun / Attack / Defense / Utility / RaceOnly / **Role**(팀전 역할 무기 — 상점·선택 풀·박스 제외, D-40) |
 | `Grade` | Enum | Common / Rare / Epic / Legendary |
 | `EffectClass` | SoftClassPath | **필수.** 실제 동작 → [16 §16.8](16_architecture.md) |
 | `Damage` | float | 없으면 0 |
@@ -666,3 +666,26 @@ CI와 에디터 시작 시 자동 실행되며, 하나라도 실패하면 **빌�
 
 검증 E9(`Tools/validate_data.py`): 능력치·가격 열 금지 · 첫 행은 색 없는 기본 도장 · 색 형식 · 색 중복 금지 · **DT_Team 팀 색과 같은 도장 금지**.
 세이브: 프로필 v4 `PaintId` (§17.9). 경기 URL `?FPGPlayPaint=<Id>` — DT_Paint 에 있을 때만 받음. 없거나 잠긴 도장은 `PAINT_DEFAULT`.
+
+## 17.18 DT_TeamRole — 팀전 역할 (2026-12-06 신설, D-40)
+
+> 🔴 **P8** — 역할은 기체 스탯을 바꾸지 않습니다. 탐지·스텔스·골인 권한·역할 무기만 다릅니다. 모든 역할 무료.
+> 팀당 역할 1명씩(5명 = 5역할). 표가 비면 D-37 규칙(누구나 골인, 탐지 제한 없음)으로 돌아갑니다.
+
+| 열 | 타입 | 설명 |
+|---|---|---|
+| `Id` | FName | `ROLE_SENTINEL` 등 |
+| `Order` | int | 선택 화면 순서 · 빈 역할 채우는 순서 |
+| `Callsign` / `DisplayName` / `Short` | FString | 영문 이름 · 한국어 표시 이름 · 두 글자 약칭(아이콘 대신) |
+| `Color` | RRGGBB | 역할 색 (선택 화면 띠·HUD) |
+| `DetectRangeM` | float | 이 기체가 적을 탐지하는 반경 (m). 팀 누구라도 범위 안이면 팀 전체가 봄 |
+| `Stealth` | Name | `None` · `Partial`(SeesPartialStealth 관측자 범위 안 또는 관측 팀 거점 근처에서만 보임) · `Full`(절대 안 보임) |
+| `SeesPartialStealth` | bool | Partial 스텔스를 볼 수 있는가 (정찰) |
+| `RevealNearEnemyBaseM` | float | Partial 스텔스가 상대 거점 중심에서 이 거리 안이면 드러남 |
+| `CanCapture` | bool | 상대 거점 골인 승리 가능 (선봉만) |
+| `RoleItem` | FName | 슬롯 3 에 넣는 역할 무기 (`DT_Item` Category=Role). 비우면 기총만 |
+| `Summary` | FString | 선택 화면 설명 |
+
+"보임" = 락온 가능 · 미니맵 적 표시 · 이름표 · 봇 조준 대상. 기체 자체는 눈에 보입니다(레이더 스텔스).
+관련 `DT_CombatTuning`: `TEAM_RETALIATE_SEC`(봇이 자기를 맞힌 안 보이는 적에게 반격하는 시간) · `WARHEAD_FUSE_M` · `FLAK_FUSE_M`(근접 신관).
+

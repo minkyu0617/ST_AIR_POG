@@ -222,6 +222,42 @@ void UFPGTeamHudWidget::BuildTree()
 		Pin(Root, ItemPanel, FVector2D(0.5f, 0.86f));
 	}
 
+	// ── 내 역할 (D-40) — 왼쪽 위: 역할 이름 · 탐지 · 무장 ──
+	{
+		UVerticalBox* V = T->ConstructWidget<UVerticalBox>();
+		UTextBlock* Name = MakeDynText([this]()
+		{
+			const FFPGTeamRoleRow* R = MyRole();
+			return R ? FText::Format(LOCTEXT("MyRole", "{0} · {1}"), FText::FromString(R->Short), FText::FromString(R->Callsign)) : FText::GetEmpty();
+		}, Font(24.f, "Bold"), Ink());
+		V->AddChildToVerticalBox(Name);
+		UTextBlock* Info = MakeDynText([this]()
+		{
+			const FFPGTeamRoleRow* R = MyRole();
+			if (!R) { return FText::GetEmpty(); }
+			FText Stealth = FText::GetEmpty();
+			if (R->Stealth == TEXT("Full"))    { Stealth = LOCTEXT("StFull", " · 스텔스 (어떤 탐지에도 안 잡힘)"); }
+			if (R->Stealth == TEXT("Partial")) { Stealth = LOCTEXT("StPart", " · 스텔스 (상대 정찰기·상대 거점 근처에선 잡힘)"); }
+			const FText Weapon = R->RoleItem.IsNone() ? LOCTEXT("RoleGun", "기관총") : FText::Format(LOCTEXT("RoleWeapon", "{0} (역할 슬롯)"), FPGItemVisuals::GetDisplayName(R->RoleItem));
+			return FText::Format(LOCTEXT("RoleInfo", "탐지 {0} km{1}\n무장 {2}{3}"), FText::AsNumber(FMath::RoundToInt(R->DetectRangeM / 1000.f)), Stealth, Weapon,
+				R->CanCapture ? LOCTEXT("RoleCap", " · 상대 거점에 들어가면 승리") : FText::GetEmpty());
+		}, Font(17.f), InkSub());
+		V->AddChildToVerticalBox(Info);
+		RolePanel = MakePlate(T, V, FMargin(16.f, 8.f), PlateDeep(), 10.f);
+		TickHooks.Add([this, Name]()
+		{
+			const FFPGTeamRoleRow* R = MyRole();
+			if (RolePanel) { RolePanel->SetVisibility(R ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed); }
+			if (R && !R->Color.IsEmpty())
+			{
+				const FLinearColor C = Hex(*R->Color);
+				Name->SetColorAndOpacity(C);
+				RolePanel->SetBrush(RoundedBrush(PlateDeep(), 10.f, C * FLinearColor(1, 1, 1, 0.7f), 1.5f));
+			}
+		});
+		Pin(Root, RolePanel, FVector2D(0.f, 0.55f), FVector2D(32.f, 0.f));   // 왼쪽 가운데 — 위쪽은 고도·크레딧·알림 자리
+	}
+
 	// ── 관전 ──
 	{
 		UTextBlock* Spec = MakeDynText([this]()
@@ -301,6 +337,22 @@ void UFPGTeamHudWidget::FeedMinimap(AFPGTeamMatchDirector* D)
 		K.Color = D->GetTeamColor(Mb.Team);
 		K.Label = Mb.Name.Left(1);
 	}
+	// 탐지된 적 (D-40) — 우리 팀 레이더(역할 탐지 반경·스텔스)에 잡힌 적만
+	if (D->HasRoles())
+	{
+		const TArray<AFPGTeamMatchDirector::FMember>& Ms = D->GetMembers();
+		for (int32 i = 0; i < Ms.Num(); ++i)
+		{
+			const AFPGAircraftPawn* P = Ms[i].Pawn.Get();
+			if (!P || !Ms[i].bAlive || Ms[i].Team == MyTeam || !D->IsMemberVisibleTo(MyTeam, i)) { continue; }
+			FFPGMinimapMark& K = Marks.AddDefaulted_GetRef();
+			K.Kind = FFPGMinimapMark::EKind::Enemy;
+			K.World = P->GetActorLocation();
+			K.YawDeg = P->GetActorRotation().Yaw;
+			K.Color = D->GetTeamColor(Ms[i].Team);
+			K.bClampToEdge = true;
+		}
+	}
 	for (int32 Team = 0; Team < FPGTeamBattle::NumTeams; ++Team)
 	{
 		FVector C; double R; FString Label;
@@ -335,6 +387,16 @@ void UFPGTeamHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 	const bool bDead = D->GetMembers().IsValidIndex(D->GetPlayerIndex()) && !D->GetMembers()[D->GetPlayerIndex()].bAlive && D->GetSpectateTarget();
 	if (SpectatePanel) { SpectatePanel->SetVisibility(bDead && Ph == EPhase::Round ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed); }
 	FeedMinimap(D);
+	for (TFunction<void()>& F : TickHooks) { F(); }
+}
+
+const FFPGTeamRoleRow* UFPGTeamHudWidget::MyRole() const
+{
+	const AFPGTeamMatchDirector* D = Director();
+	if (!D || !D->GetMembers().IsValidIndex(D->GetPlayerIndex())) { return nullptr; }
+	const FName Id = D->GetMembers()[D->GetPlayerIndex()].RoleId;
+	const UFPGDataRegistry* Reg = FPGItems::Registry(this);
+	return (Reg && !Id.IsNone()) ? Reg->FindTeamRole(Id) : nullptr;
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -477,7 +539,11 @@ UWidget* UFPGTeamResultsWidget::BuildStats(AFPGTeamMatchDirector* D)
 		{
 			const AFPGTeamMatchDirector::FMember& M = Ms[i];
 			UHorizontalBox* Row = T->ConstructWidget<UHorizontalBox>();
-			Cell(Row, FText::Format(LOCTEXT("C_NameV", "{0}  ({1})"), FText::FromString(M.Name), D->GetTeamName(M.Team)), 0.f, M.bPlayer ? Select() : D->GetTeamColor(M.Team), "Bold");
+			const UFPGDataRegistry* RReg = FPGItems::Registry(this);
+			const FFPGTeamRoleRow* RoleR = (RReg && !M.RoleId.IsNone()) ? RReg->FindTeamRole(M.RoleId) : nullptr;
+			const FText Who = RoleR ? FText::Format(LOCTEXT("C_NameRole", "{0}  ({1} · {2})"), FText::FromString(M.Name), D->GetTeamName(M.Team), FText::FromString(RoleR->Short))
+				: FText::Format(LOCTEXT("C_NameV", "{0}  ({1})"), FText::FromString(M.Name), D->GetTeamName(M.Team));
+			Cell(Row, Who, 0.f, M.bPlayer ? Select() : D->GetTeamColor(M.Team), "Bold");
 			for (int32 s = 0; s < NStat; ++s)
 			{
 				Cell(Row, StatText(EStat(s), StatValue(M.Stats, EStat(s))), 120.f, Leaders[s] == i ? Select() : Ink(), Leaders[s] == i ? "Bold" : "Medium");
