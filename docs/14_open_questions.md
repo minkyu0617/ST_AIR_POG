@@ -594,7 +594,9 @@ UBT가 생성한 `.vsconfig`의 요구 컴포넌트(`Component.Unreal.Ide`, `Com
 | **미결정** | 기체별 도장(지금은 공통 하나) · 도장 해금·가격(지금 모두 Lv.0, P8 상 능력치 없음 유지) · 팀전에서 도장 채도 제한이나 팀 띠 굵게 할지(플레이테스트) · 자유 색 고르기 허용 여부 |
 | **영향 문서** | [17 §17.9 · §17.17](17_data_schema.md), [07 §7.8](07_progression_economy.md) 기체 외형, [09 §9.1](09_ui_ux_flow.md) 홈 화면 기체 탭 |
 | **시안** | 3D 뷰어 https://claude.ai/artifact/4paAk1DgmtsmveLwCG3VeV (도장·팀 색·부대 엠블럼 전환) |
-| **확인할 것** (로컬 PC) | `make_aircraft.ps1` (FBX·텍스처 생성 + 임포트, "FPG fit:" 줄로 `FModelFit` 갱신) · `make_materials.ps1` · 빌드 · `run_tests.ps1`(FPG.Aircraft.Paint) · `-FPGMenuShot` 기체 탭 · 경기에서 `FPGSetPaint DESERT` / `FPGSetTeam 0` |
+| **적용 확인** (2026-12-05, 로컬 PC) | `make_aircraft.ps1` 10종 FBX·텍스처 굽기·임포트 OK — "FPG fit:" 값이 코드와 ±0.05 안(COMET 만 갱신) · `make_materials.ps1` M_FPG_AircraftTex 생성(Roughness 샘플러 기본 텍스처를 회색조 텍스처로 바꿔 컴파일 오류 해결) · 빌드 OK(RegistryOf 선언 순서 C3861 수정) · `validate_data.py` 통과 · `run_tests.ps1` **30개 통과**(FPG.Aircraft.Paint 포함) · 스크린샷 `SourceArt/Aircraft/Shots/` 01 기체 탭 도장 줄 · 02 기본 텍스처(패널 라인·꼬리 번호) · 03 DESERT · 04 DESERT+팀0 강조색 · 05 위에서 · 06·07 SQ_HAWK 엠블럼 좌우 (자동 촬영 `-FPGPaintShot`) |
+| **고친 것** | Blender: Pillow 를 사용자 site 에서 찾기 · Pillow 없으면 데칼 없이 계속 · Python 오류 시 종료 코드 1 · 엠블럼(D-35) 판이 뒷면으로 그려져 안 보이던 문제 → `FFPGMeshBuilder::AddMesh` `bReverseWinding` · 엠블럼 위치 트레이스 실패 시 로그 |
+| **남은 것** | 왼쪽 꼬리날개의 꼬리 번호 데칼이 좌우 반전(굽기 UV 미러) · 엠블럼 자리가 꼬리 번호와 겹침 — 아트 확정 때 데칼/엠블럼 자리 조정 |
 
 ---
 

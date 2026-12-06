@@ -557,7 +557,14 @@ def build_aircraft_tex():
     m = new_material(n)
     ST = unreal.MaterialSamplerType
     bc = tex_param(m, "BaseColorTex", "/Engine/EngineResources/DefaultTexture", ST.SAMPLERTYPE_COLOR, -900, 0)
-    rg = tex_param(m, "RoughnessTex", "/Engine/EngineResources/WhiteSquareTexture", ST.SAMPLERTYPE_LINEAR_GRAYSCALE, -900, 260)
+    # 기본 텍스처의 압축 형식이 샘플러와 맞아야 컴파일됩니다 (WhiteSquareTexture 는 Color 라 Linear Grayscale 에서 실패).
+    # 가져온 기체 거칠기 텍스처(TC_GRAYSCALE · sRGB 끔)가 있으면 그것을 기본값으로, 없으면 Color 샘플러로.
+    rough_default = "/Game/FPG/Textures/Aircraft/T_FPG_AC_AIRCRAFT_FALCON_Roughness"
+    if EAL.does_asset_exist(rough_default):
+        rg = tex_param(m, "RoughnessTex", rough_default, ST.SAMPLERTYPE_LINEAR_GRAYSCALE, -900, 260)
+    else:
+        unreal.log_warning("FPG materials: 기체 거칠기 텍스처 없음 — make_aircraft.ps1 임포트 뒤 다시 실행하세요")
+        rg = tex_param(m, "RoughnessTex", "/Engine/EngineResources/WhiteSquareTexture", ST.SAMPLERTYPE_COLOR, -900, 260)
     nm = tex_param(m, "NormalTex", "/Engine/EngineMaterials/DefaultNormal", ST.SAMPLERTYPE_NORMAL, -900, 520)
     paint = vec(m, "PaintColor", (0.2, 0.2, 0.2, 1), -900, -260)
     on = scal(m, "PaintOn", 0.0, -900, -160)

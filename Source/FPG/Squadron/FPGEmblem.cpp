@@ -256,7 +256,8 @@ namespace FPGEmblem
 					Nrm.Add(FVector3f(1.f, 0.f, 0.f));
 					UV.Add(Q / 100.f);
 				}
-				B.AddMesh(L, P, Nrm, UV, Tris);
+				// 법선 쪽 감기로 만들면 언리얼에서 +X 쪽이 뒷면이 되어 엠블럼이 바깥에서 안 보였습니다 (2026-12-06 로컬 확인) — 감는 방향만 반대로.
+				B.AddMesh(L, P, Nrm, UV, Tris, /*bReverseWinding=*/true);
 			}
 		}
 		UStaticMesh* Mesh = B.Build(FString::Printf(TEXT("SM_FPG_Emblem_%s"), *Key.Replace(TEXT("+"), TEXT("_"))));

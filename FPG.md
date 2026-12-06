@@ -1,4 +1,4 @@
-﻿# FPG — 프로젝트 인수인계 문서
+# FPG — 프로젝트 인수인계 문서
 
 > **이 문서 하나만 읽으면 프로젝트를 이어받을 수 있도록** 작성했습니다.
 > 새 작업 세션(로컬 Claude Code 포함)을 시작할 때 이 파일을 먼저 여세요.
@@ -162,7 +162,7 @@
 ### 즉시 (2026-12-02 갱신)
 - [x] ~~전투기 10종 디자인 · 3D 모델~~ → 2026-12-05 (D-33). 모델을 바꾸려면 `Tools/blender/make_aircraft.py` 수정 후 `Tools/blender/make_aircraft.ps1` (`-Render` 로 미리보기). 노즐·날개 끝을 옮기면 `FPGAircraftBody.cpp` 의 `FModelFit` 도 갱신
 - [ ] 전투기 표시 이름(HALCYON 등) 문자열 반영 · HAULER 처리 (D-33 미결정)
-- [ ] **실사화 전투기 v3 에셋 (D-38)** — PC 에서 `Tools/blender/make_aircraft.ps1`(FBX + 텍스처 굽기 + 임포트) → 출력의 "FPG fit:" 줄로 `FPGAircraftBody.cpp` `FModelFit` 갱신 → `Tools/make_materials.ps1`(M_FPG_AircraftTex) → 빌드·`run_tests.ps1`·`-FPGMenuShot` 기체 탭 → SourceArt·Content LFS 커밋. 3D 뷰어 시안: https://claude.ai/artifact/4paAk1DgmtsmveLwCG3VeV
+- [x] ~~**실사화 전투기 v3 에셋 (D-38)**~~ ✅ 2026-12-05 로컬 PC 적용·테스트 30개 통과·스크린샷 `SourceArt/Aircraft/Shots/` (남은 것: 왼쪽 꼬리 번호 반전, 엠블럼·꼬리 번호 겹침 — docs/14 D-38) — PC 에서 `Tools/blender/make_aircraft.ps1`(FBX + 텍스처 굽기 + 임포트) → 출력의 "FPG fit:" 줄로 `FPGAircraftBody.cpp` `FModelFit` 갱신 → `Tools/make_materials.ps1`(M_FPG_AircraftTex) → 빌드·`run_tests.ps1`·`-FPGMenuShot` 기체 탭 → SourceArt·Content LFS 커밋. 3D 뷰어 시안: https://claude.ai/artifact/4paAk1DgmtsmveLwCG3VeV
 - [ ] 기체 도장 남은 것 (D-37 미결정) — 기체별 도장 · 해금 · 팀전 도장 채도 제한/팀 띠 굵기(플레이테스트)
 - [x] ~~코인·전투기·맵 그래픽, HUD 다듬기~~ → 2026-12-02 (D-21). 재질을 고치면 `.Toolsmake_materials.ps1` 다시 실행
 - [ ] **D-19 ①~④ · D-20 ④ 결정** — 특히 코인 수입 대비 기체 가격 (한 판에 상위 기체를 거의 못 삼)

@@ -687,19 +687,27 @@ void AFPGAircraftPawn::StartPaintShotSequence()
 		Timers.SetTimer(Handle, FTimerDelegate::CreateWeakLambda(this, MoveTemp(Fn)), Seconds, false);
 	};
 	// 기체에 붙인 카메라 — 날아가도 같은 구도. Dir = 기체 기준 카메라 방향(앞 +X, 오른쪽 +Y, 위 +Z).
-	auto View = [this](const FVector& Dir, float Fov)
+	auto View = [this](const FVector& Dir, float Fov, double AimX = 0.0, double Dist = 2.2)
 	{
 		APlayerController* PC = Cast<APlayerController>(GetController());
 		if (!PC) { return; }
-		const FBox Box = GetComponentsBoundingBox(/*bNonColliding=*/true);
+		// 기체 메시만 (이름표·비행운·방패 등은 제외)
+		FBox Box(ForceInit);
+		for (const UStaticMeshComponent* Part : BodyParts)
+		{
+			if (Part && Part->IsVisible()) { Box += Part->Bounds.GetBox(); }
+		}
 		const double Radius = Box.IsValid ? Box.GetExtent().Size() : 1500.0;
 		const FVector Center = Box.IsValid ? Box.GetCenter() : GetActorLocation();
-		const FVector Loc = Center + GetActorTransform().TransformVectorNoScale(Dir.GetSafeNormal()) * Radius * 2.2;
-		if (ACameraActor* Cam = GetWorld()->SpawnActor<ACameraActor>(Loc, (Center - Loc).Rotation()))
+		// 기체 모양(Hull)은 액터와 따로 기울므로 그 변환을 기준으로 — 날아가며 굴러도 같은 구도
+		USceneComponent* Frame = (BodyParts.Num() > 0 && BodyParts[0] && BodyParts[0]->GetAttachParent()) ? BodyParts[0]->GetAttachParent() : GetRootComponent();
+		const FVector Target = Center + Frame->GetComponentTransform().TransformVectorNoScale(FVector(AimX, 0.0, 0.0)) * Radius;
+		const FVector Loc = Target + Frame->GetComponentTransform().TransformVectorNoScale(Dir.GetSafeNormal()) * Radius * Dist;
+		if (ACameraActor* Cam = GetWorld()->SpawnActor<ACameraActor>(Loc, (Target - Loc).Rotation()))
 		{
 			Cam->GetCameraComponent()->SetFieldOfView(Fov);
 			Cam->GetCameraComponent()->bConstrainAspectRatio = false;
-			Cam->AttachToActor(this, FAttachmentTransformRules::KeepWorldTransform);
+			Cam->AttachToComponent(Frame, FAttachmentTransformRules::KeepWorldTransform);
 			PC->SetViewTarget(Cam);
 		}
 	};
@@ -723,6 +731,13 @@ void AFPGAircraftPawn::StartPaintShotSequence()
 		At(T + 4.0f, [this, Name]() { TakeShot(Name + TEXT("_top"), false); });
 		T += 4.5f;
 	}
+	// 엠블럼 확인용 — 꼬리날개 양쪽 옆모습
+	const FVector SideR(-0.2, 1.0, 0.15), SideL(-0.2, -1.0, 0.15);
+	At(T, [View, SideR]() { View(SideR, 30.f, -0.45, 1.3); });
+	At(T + 1.5f, [this]() { TakeShot(TEXT("paint_5_side_right"), false); });
+	At(T + 2.0f, [View, SideL]() { View(SideL, 30.f, -0.45, 1.3); });
+	At(T + 3.5f, [this]() { TakeShot(TEXT("paint_6_side_left"), false); });
+	T += 4.f;
 	At(T + 1.f, []() { FPlatformMisc::RequestExit(false, TEXT("FPGPaintShot")); });
 }
 
@@ -1204,7 +1219,11 @@ void AFPGAircraftPawn::AttachEmblems(UStaticMeshComponent* Body, FName ForAircra
 	FFPGEmblem Emblem;
 	if (!Body || !FFPGEmblem::FromCode(EmblemCode, Emblem) || FPGEmblem::Validate(Emblem, Reg) != EFPGEmblemProblem::None) { return; }
 	UStaticMesh* Mesh = FPGEmblem::GetMesh(Emblem, Reg);
-	if (!Mesh) { return; }
+	if (!Mesh)
+	{
+		UE_LOG(LogTemp, Log, TEXT("FPG emblem: %s 메시 없음 (%s)"), *ForAircraft.ToString(), *EmblemCode);
+		return;
+	}
 
 	FLinearColor Colors[FPGEmblem::LayerCount];
 	FPGEmblem::LayerColors(Emblem, Reg, Colors);
@@ -1238,9 +1257,13 @@ void AFPGAircraftPawn::AttachEmblems(UStaticMeshComponent* Body, FName ForAircra
 		FCollisionQueryParams Q(SCENE_QUERY_STAT(FPGEmblemSpot), /*bTraceComplex=*/true);
 		if (!Body->LineTraceComponent(Hit, BodyXf.TransformPosition(StartL), BodyXf.TransformPosition(EndL), Q))
 		{
+			UE_LOG(LogTemp, Log, TEXT("FPG emblem: %s 표면 못 찾음 (side %.0f, spot %s)"), *ForAircraft.ToString(), Side, *Spot.ToString());
 			continue;   // 표면을 못 찾으면 붙이지 않습니다 (공중에 뜬 엠블럼보다 없는 편이 낫습니다)
 		}
-		const FVector N = Hit.ImpactNormal.GetSafeNormal();
+		// 법선은 쏜 쪽(기체 밖)을 향하게 — 안쪽 면에 맞아도 엠블럼이 기체 안으로 들어가지 않도록 (안전장치)
+		FVector N = Hit.ImpactNormal.GetSafeNormal();
+		const FVector Out = BodyXf.TransformVectorNoScale(StartL - EndL).GetSafeNormal();
+		if ((N | Out) < 0.0) { N = -N; }
 		const FVector Up = BodyXf.TransformVectorNoScale(UpL);
 		const FRotator Rot = FRotationMatrix::MakeFromXZ(N, Up).Rotator();
 
