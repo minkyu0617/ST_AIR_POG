@@ -30,7 +30,7 @@ namespace FPGAircraftBody { namespace
 {
 	/**
 	 * Blender 모델(SourceArt/Aircraft, Tools/blender/make_aircraft_real.py)의 노즐·날개 끝 — 디자인 m.
-	 * 생성기 출력의 "FPG fit:" 줄과 같습니다 (v3 실사화, D-37).
+	 * 생성기 출력의 "FPG fit:" 줄과 같습니다 (v3 실사화, D-38).
 	 * 모델을 쓰는 기체만 있습니다. make_aircraft.py 의 SPEC 을 바꾸면 여기도 갱신하십시오.
 	 */
 	struct FModelFit
@@ -43,7 +43,7 @@ namespace FPGAircraftBody { namespace
 	{
 		static const TMap<FName, FModelFit> Fits = {
 			{ TEXT("AIRCRAFT_FALCON"),  { -7.64f, 0.00f, 0.00f, 0.52f, 1, -2.80f, 5.24f, -0.09f } },
-			{ TEXT("AIRCRAFT_DART"),    { -8.65f, 0.00f, 0.00f, 0.60f, 1, -5.86f, 4.49f,  0.00f } },   // v3 델타익 (D-37)
+			{ TEXT("AIRCRAFT_DART"),    { -8.65f, 0.00f, 0.00f, 0.60f, 1, -5.86f, 4.49f,  0.00f } },   // v3 델타익 (D-38)
 			{ TEXT("AIRCRAFT_BASTION"), { -5.45f, 1.87f, 1.05f, 0.50f, 2,  0.09f, 7.88f, -0.50f } },
 			{ TEXT("AIRCRAFT_WHISPER"), { -7.64f, 0.36f, 0.00f, 0.38f, 2, -0.71f, 6.25f, -0.04f } },
 			{ TEXT("AIRCRAFT_COMET"),   { -7.53f, 3.56f, 0.00f, 0.50f, 2, -7.53f, 6.04f, -0.06f } },

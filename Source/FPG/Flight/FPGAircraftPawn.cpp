@@ -29,6 +29,7 @@
 #include "Gameplay/FPGLoadoutComponent.h"
 #include "Gameplay/FPGPickupField.h"
 #include "Gameplay/FPGMatchDirector.h"
+#include "Gameplay/FPGTeamMatchDirector.h"
 #include "Gameplay/FPGMatchFlow.h"
 #include "Gameplay/FPGMatchStats.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -136,7 +137,7 @@ void AFPGAircraftPawn::BeginPlay()
 			EmblemCode = Emblem.ToCode();
 			SquadronTag = UGameplayStatics::ParseOption(LaunchOptions, TEXT("FPGPlayTag")).Left(5);
 		}
-		// 기체 도장 (D-37) — `?FPGPlayPaint=PAINT_DESERT`. DT_Paint 에 있을 때만 받습니다.
+		// 기체 도장 (D-38) — `?FPGPlayPaint=PAINT_DESERT`. DT_Paint 에 있을 때만 받습니다.
 		const FName WantedPaint(*UGameplayStatics::ParseOption(LaunchOptions, TEXT("FPGPlayPaint")));
 		if (Reg && !WantedPaint.IsNone() && Reg->FindPaint(WantedPaint)) { PaintId = WantedPaint; }
 	}
@@ -245,7 +246,26 @@ void AFPGAircraftPawn::StartAfterLoading(bool bFromCommandLineMap)
 	if (const AGameModeBase* GM = GetWorld() ? GetWorld()->GetAuthGameMode() : nullptr)
 	{
 		const FString PlayMode = UGameplayStatics::ParseOption(GM->OptionsString, TEXT("FPGPlayMode"));
-		if (PlayMode.StartsWith(TEXT("Battle")))
+		bool bTeamTestCmd = false;
+#if !UE_BUILD_SHIPPING
+		// 자동 테스트(-FPGTeamTest)는 아래에서 테스트용 진행자를 따로 세웁니다 — 진행자가 둘이 되지 않도록
+		bTeamTestCmd = FParse::Param(FCommandLine::Get(), TEXT("FPGTeamTest"));
+#endif
+		if (PlayMode == TEXT("BattleTeam") && bTeamTestCmd)
+		{
+		}
+		else if (PlayMode == TEXT("BattleTeam"))
+		{
+			// 5:5 팀전 (D-37) — 방의 팀·선택을 가지고 라운드제 진행자가 경기를 돌립니다.
+			UE_LOG(LogTemp, Log, TEXT("FPG: 홈 화면 출격 — 5:5 팀전, 기체 %s"), *AircraftId.ToString());
+			FActorSpawnParameters P;
+			P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			if (AFPGTeamMatchDirector* D = GetWorld()->SpawnActor<AFPGTeamMatchDirector>(FVector::ZeroVector, FRotator::ZeroRotator, P))
+			{
+				D->StartMatch(this, /*bTest=*/false);
+			}
+		}
+		else if (PlayMode.StartsWith(TEXT("Battle")))
 		{
 			// 매치 진행자가 봇을 세우고 카운트다운(DT_Mode.CountdownSec)을 돌립니다.
 			const int32 Bots = FMath::Max(1, UGameplayStatics::GetIntOption(GM->OptionsString, TEXT("FPGPlayBots"), 3));
@@ -293,6 +313,20 @@ void AFPGAircraftPawn::StartAfterLoading(bool bFromCommandLineMap)
 			if (AFPGMatchDirector* D = GetWorld()->SpawnActor<AFPGMatchDirector>(FVector::ZeroVector, FRotator::ZeroRotator, P))
 			{
 				D->StartMatch(this, Bots, Time, /*bTest=*/true, bLab);
+			}
+		}), 2.0f, false);
+	}
+	// 팀전 자동 테스트 — 사람 기체도 자동 조종, 경기 끝(승리 연출 포함)까지 → 보고서 (`-FPGTeamTest -FPGRoundTime=40`)
+	if (!bIsBot && FParse::Param(FCommandLine::Get(), TEXT("FPGTeamTest")))
+	{
+		FTimerHandle H;
+		GetWorldTimerManager().SetTimer(H, FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			FActorSpawnParameters P;
+			P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			if (AFPGTeamMatchDirector* D = GetWorld()->SpawnActor<AFPGTeamMatchDirector>(FVector::ZeroVector, FRotator::ZeroRotator, P))
+			{
+				D->StartMatch(this, /*bTest=*/true);
 			}
 		}), 2.0f, false);
 	}
@@ -1077,7 +1111,7 @@ void AFPGAircraftPawn::BuildBody(FName ForAircraft)
 		const int32 ByName = Body->GetMaterialIndex(FName(FPGAircraftBody::SlotName(Sec)));
 		Body->SetMaterial(ByName != INDEX_NONE ? ByName : Sec, M);
 	};
-	// 기체 도장 (D-37) — DT_Paint 색. 없으면 기체 고유 도장
+	// 기체 도장 (D-38) — DT_Paint 색. 없으면 기체 고유 도장
 	FLinearColor PaintLin = FLinearColor::Black;
 	const bool bPaint = InsigniaReg && InsigniaReg->GetPaintColor(PaintId, PaintLin);
 	UMaterialInterface* TexBase = FPGAircraftBody::HasTextures(ForAircraft) ? FPGMaterials::Get(EKind::AircraftTex) : nullptr;

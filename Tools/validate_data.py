@@ -44,7 +44,7 @@ EXPECTED_TABLES = [
     "DT_MapLayout",  # 레벨 배치 데이터 (docs/05 §5.6) — 상세 규칙은 C++ 테스트 FPG.World.MapLayout
     "DT_Pilot", "DT_PilotGear",  # 조종사·헬멧/옷 (D-34, docs/17 §17.15) — 외형 전용
     "DT_Emblem", "DT_Team", "DT_Squadron",  # 부대 엠블럼·팀 색·시안 부대 (D-35, docs/17 §17.16) — 외형 전용
-    "DT_Paint",  # 기체 도장 (D-37, docs/17 §17.17) — 외형 전용
+    "DT_Paint",  # 기체 도장 (D-38, docs/17 §17.17) — 외형 전용
 ]
 
 EMBLEM_KINDS = {"Frame", "Symbol", "Color"}
@@ -505,7 +505,7 @@ def extra_squadron(tables: dict[str, list[dict]], report: Report) -> None:
 
 
 def extra_paint(tables: dict[str, list[dict]], report: Report) -> None:
-    """E9. 기체 도장 (D-37) — 능력치·가격 열 금지(P8), 첫 행은 Color 빈 기본 도장, 색 형식, 색 중복, 팀 색과 같은 색 금지."""
+    """E9. 기체 도장 (D-38) — 능력치·가격 열 금지(P8), 첫 행은 Color 빈 기본 도장, 색 형식, 색 중복, 팀 색과 같은 색 금지."""
     rows = tables.get("DT_Paint", [])
     if rows:
         bad = set(rows[0].keys()) & PILOT_FORBIDDEN_COLUMNS

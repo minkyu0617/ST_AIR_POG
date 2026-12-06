@@ -38,8 +38,15 @@ public:
 
 	void ResetForRespawn();
 
+	/**
+	 * 팀전 목표 (D-37). 교전할 적이 없을 때 이 지점으로 갑니다.
+	 * bAttack = 상대 거점 골인 (링 중심을 그대로 통과), 아니면 우리 거점 둘레를 돌며 지킴.
+	 */
+	void SetObjective(const FVector& Location, double Radius, bool bAttack);
+	void ClearObjective() { bHasObjective = false; }
+
 private:
-	enum class EGoal : uint8 { Wander, Pickup, Shop, Repair, Fight };
+	enum class EGoal : uint8 { Wander, Pickup, Shop, Repair, Fight, Objective };
 
 	void Replan();
 	void UseItems();
@@ -61,6 +68,10 @@ private:
 	float ReplanIn = 0.f;
 	float WanderIn = 0.f;
 	float PeacefulUntil = -1.f;
+	bool bHasObjective = false;
+	bool bObjectiveAttack = false;
+	FVector ObjectiveLocation = FVector::ZeroVector;
+	double ObjectiveRadius = 0.0;
 	FVector AimJitter = FVector::ZeroVector;
 	float JitterIn = 0.f;
 	uint32 Frame = 0;

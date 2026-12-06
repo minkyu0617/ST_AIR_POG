@@ -92,7 +92,7 @@ public:
 	void FPGSetEmblem(const FString& CodeOrPreset);
 
 	/**
-	 * 기체 도장 (D-37) — DT_Paint 행. 몸통·날개 색만 바뀌고 패널선·때는 그대로. 외형 전용 (P8).
+	 * 기체 도장 (D-38) — DT_Paint 행. 몸통·날개 색만 바뀌고 패널선·때는 그대로. 외형 전용 (P8).
 	 * 모르는 ID 는 PAINT_DEFAULT. 기체를 바꿔도 유지됩니다. 실사화 텍스처가 없는 기체는 단색 재질 색을 바꿉니다.
 	 */
 	void SetPaint(FName InPaintId);
@@ -234,7 +234,7 @@ private:
 	 * 사람이 화면을 보지 않고도 맵 블록아웃을 검증하기 위한 것입니다. Shipping 에서는 무시.
 	 */
 	void StartAutoShotSequence();
-	/** 개발용 기체 도장 촬영 — 명령줄 `-FPGPaintShot`. 기본 → DESERT 도장 → 팀 0 → 엠블럼 SQ_HAWK 를 근접 카메라로 찍고 종료 (D-37). */
+	/** 개발용 기체 도장 촬영 — 명령줄 `-FPGPaintShot`. 기본 → DESERT 도장 → 팀 0 → 엠블럼 SQ_HAWK 를 근접 카메라로 찍고 종료 (D-38). */
 	void StartPaintShotSequence();
 	void TakeShot(const FString& Suffix, bool bShowUI);
 

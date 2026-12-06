@@ -52,7 +52,7 @@ void UFPGProfileSubsystem::Migrate(UFPGProfileSave& InOut) const
 	if (InOut.AircraftId.IsNone()) { InOut.AircraftId = TEXT("AIRCRAFT_FALCON"); }
 	// v2 → v3: 조종사 필드 추가 (D-34). 기본값이 곧 올바른 이전 값입니다.
 	if (InOut.PilotId.IsNone()) { InOut.PilotId = TEXT("PILOT_VEGA"); }
-	// v3 → v4: 기체 도장 (D-37). 기본 도장이 곧 이전 모습입니다.
+	// v3 → v4: 기체 도장 (D-38). 기본 도장이 곧 이전 모습입니다.
 	if (InOut.PaintId.IsNone()) { InOut.PaintId = TEXT("PAINT_DEFAULT"); }
 }
 

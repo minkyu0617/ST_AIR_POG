@@ -320,8 +320,9 @@ void UFPGHudWidget::BuildTree()
 		RecordBar = MakeBar(T, Record(), 3.f);
 		V->AddChildToVerticalBox(Sized(T, RecordBar, 0.f, 6.f))->SetPadding(FMargin(0.f, 10.f, 0.f, 0.f));
 
-		Place(Root, Sized(T, MakeGlassPlate(T, V, FMargin(24.f, 14.f, 24.f, 16.f), Record()), 440.f, 0.f),
-			FVector2D(0.5, 0), FVector2D(0.f, 40.f));
+		DistancePanel = Sized(T, MakeGlassPlate(T, V, FMargin(24.f, 14.f, 24.f, 16.f), Record()), 440.f, 0.f);
+		DistancePanel->SetVisibility(bDistancePanelHidden ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+		Place(Root, DistancePanel, FVector2D(0.5, 0), FVector2D(0.f, 40.f));
 	}
 
 	// ── 우상단: 일시정지 힌트 ────────────────────────────
@@ -609,6 +610,12 @@ void UFPGHudWidget::SetBestRecordKm(float InBestKm)
 	BestKm = InBestKm;
 }
 
+void UFPGHudWidget::SetDistancePanelVisible(bool bVisible)
+{
+	bDistancePanelHidden = !bVisible;
+	if (DistancePanel) { DistancePanel->SetVisibility(bVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed); }
+}
+
 void UFPGHudWidget::ResetDistance()
 {
 	DistanceCm = 0.0;
@@ -873,7 +880,7 @@ int32 UFPGHudWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Allott
 	{
 		PaintAttitude(AllottedGeometry, OutDrawElements, ++Layer);
 		PaintMinimap(AllottedGeometry, OutDrawElements, ++Layer);
-		Layer += 2;
+		Layer += 4;
 		PaintAltitudeTape(AllottedGeometry, OutDrawElements, Layer);
 		Layer += 2;
 	}
@@ -994,9 +1001,59 @@ void UFPGHudWidget::PaintMinimap(const FGeometry& Geo, FSlateWindowElementList& 
 	// 플레이어 화살표 — 기수 정렬이면 항상 위, North-up 이면 기수 방향으로 회전
 	const float ArrowRot = bMinimapNorthUp ? CachedYawDeg : 0.f;
 	auto A = [&](float X, float Y) { return M + Rotate(FVector2f(X, Y), ArrowRot); };
-	Poly(Out, Layer + 1, Geo, { A(0, -16), A(12, 12), A(0, 6), A(-12, 12), A(0, -16) }, Ink(), 3.f);
+	// 팀전 표식 (D-37) — 아군은 팀 색 삼각형 + 콜사인 앞글자, 거점은 고리(우리) · 과녁(목표). 내 화살표보다 아래 층.
+	const float Usable = R - 14.f;
+	for (const FFPGMinimapMark& Mk : MinimapMarks)
+	{
+		const FVector D = (Mk.World - MinimapSelf) / 100.f;        // m — 북 = +X, 동 = +Y
+		FVector2f P(float(D.Y), float(-D.X));
+		P *= Usable / MinimapRangeM;
+		const float Len = P.Size();
+		bool bEdge = false;
+		if (Len > Usable)
+		{
+			if (!Mk.bClampToEdge) { continue; }
+			P *= Usable / Len;
+			bEdge = true;
+		}
+		const FVector2f C = M + Rotate(P, MapRot);
+		switch (Mk.Kind)
+		{
+		case FFPGMinimapMark::EKind::Ally:
+		case FFPGMinimapMark::EKind::Enemy:
+		{
+			const float Rot = MapRot + Mk.YawDeg;
+			auto B = [&](float X, float Y) { return C + Rotate(FVector2f(X, Y), Rot); };
+			const bool bAlly = Mk.Kind == FFPGMinimapMark::EKind::Ally;
+			const float S = bAlly ? 1.f : 0.75f;
+			Poly(Out, Layer + 2, Geo, { B(0, -10 * S), B(8 * S, 8 * S), B(-8 * S, 8 * S), B(0, -10 * S) }, Mk.Color, bAlly ? 3.f : 2.f);
+			if (bAlly && !Mk.Label.IsEmpty())
+			{
+				Text(Out, Layer + 2, Geo, Mk.Label.Left(1), C + FVector2f(0.f, 15.f), Numeric(16.f), Mk.Color, 0.5f, 0.5f);
+			}
+			break;
+		}
+		case FFPGMinimapMark::EKind::Base:
+		case FFPGMinimapMark::EKind::TargetBase:
+		{
+			const float Pulse = Mk.Kind == FFPGMinimapMark::EKind::TargetBase ? 0.6f + 0.4f * FMath::Abs(FMath::Sin(PaintTime * 3.f)) : 1.f;
+			const FLinearColor Col(Mk.Color.R, Mk.Color.G, Mk.Color.B, Pulse);
+			Circle(Out, Layer + 2, Geo, C, bEdge ? 8.f : 11.f, Col, 3.f, 20);
+			if (Mk.Kind == FFPGMinimapMark::EKind::TargetBase)
+			{
+				Circle(Out, Layer + 2, Geo, C, 3.f, Col, 3.f, 8);
+			}
+			else
+			{
+				Box(Out, Layer + 2, Geo, C - FVector2f(4.f, 4.f), FVector2f(8.f, 8.f), Col);
+			}
+			break;
+		}
+		}
+	}
 
-	// TODO(M1): 정비소(POI)·적기 아이콘 — FPGPoiStation·적 AI 구현 후 연결.
+	const FLinearColor SelfCol = MinimapSelfColor.A > 0.f ? MinimapSelfColor : Ink();
+	Poly(Out, Layer + 3, Geo, { A(0, -16), A(12, 12), A(0, 6), A(-12, 12), A(0, -16) }, SelfCol, 3.f);
 }
 
 void UFPGHudWidget::PaintAltitudeTape(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const

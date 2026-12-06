@@ -1297,6 +1297,8 @@ void AFPGMapBlockout::BuildZone(const FFPGMapLayoutRow& Row)
 	const double R = Row.Width * 0.5 * M;
 	const FLinearColor Color = ParseColor(Row.Color, FLinearColor::White);
 
+	// 팀전 거점 링은 경기 규칙(팀전 진행자)이 직접 세웁니다 — 다른 모드에서는 보이지 않아야 합니다 (D-37).
+	if (Row.Shape == TEXT("TeamBase")) { return; }
 	// 우주 (D-36)
 	if (Row.Shape == TEXT("Space"))  { BuildStarfield(Row); return; }
 	if (Row.Shape == TEXT("Nebula")) { BuildNebula(Row); return; }
@@ -1369,6 +1371,25 @@ void AFPGMapBlockout::GetPois(TArray<FPoiInfo>& Out) const
 		Info.Center = Origin + FVector(PxToWorld(Pts[0]), Row.Altitude * M + D * 0.2);
 		Info.Radius = D * 0.6;
 	}
+}
+
+bool AFPGMapBlockout::GetTeamBases(TArray<FTeamBase>& Out) const
+{
+	Out.Reset();
+	for (const FFPGMapLayoutRow& Row : Data.Rows)
+	{
+		if (Row.Kind != KindZone || Row.Shape != TEXT("TeamBase")) { continue; }
+		TArray<FVector2D> Pts;
+		if (!ParsePoints(Row.Points, Pts) || Pts.Num() == 0) { continue; }
+		FTeamBase& B = Out.AddDefaulted_GetRef();
+		B.Team = Row.Count;
+		B.Center = GetActorLocation() + FVector(PxToWorld(Pts[0]), Row.Altitude * M);
+		B.Radius = Row.Width * 0.5 * M;
+		B.HalfHeight = Row.Height * 0.5 * M;
+		B.Label = Row.Label;
+	}
+	Out.Sort([](const FTeamBase& A, const FTeamBase& B) { return A.Team < B.Team; });
+	return Out.Num() == 2;
 }
 
 bool AFPGMapBlockout::GetBoundary(FVector& OutCenter, double& OutRadius) const

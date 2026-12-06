@@ -53,7 +53,7 @@ namespace FPGAircraftBody
 	FPG_API void GetEmblemSpot(FName AircraftId, FVector& OutCenter, float& OutSizeCm, bool& bOutOnWing);
 
 	/**
-	 * 실사화 텍스처 (D-37) — /Game/FPG/Textures/Aircraft/T_FPG_AC_<ID>_<Kind> (Kind: BaseColor · Roughness · Normal).
+	 * 실사화 텍스처 (D-38) — /Game/FPG/Textures/Aircraft/T_FPG_AC_<ID>_<Kind> (Kind: BaseColor · Roughness · Normal).
 	 * Tools/blender/make_aircraft_real.py 가 굽습니다. 세 장이 다 있어야 텍스처 재질을 씁니다 (없으면 nullptr → 단색 재질).
 	 */
 	FPG_API UTexture2D* GetTexture(FName AircraftId, const TCHAR* Kind);
@@ -63,7 +63,7 @@ namespace FPGAircraftBody
 	FPG_API FLinearColor BakedColor(FName AircraftId, int32 Sec);
 
 	/**
-	 * 도장 바꾸기 (D-37, 3D 뷰어 시안과 같은 식) — 구울 때처럼 너무 밝은 색은 선형 밝기 Cap 까지 회색 쪽으로 낮춥니다.
+	 * 도장 바꾸기 (D-38, 3D 뷰어 시안과 같은 식) — 구울 때처럼 너무 밝은 색은 선형 밝기 Cap 까지 회색 쪽으로 낮춥니다.
 	 * 개인 도장 Cap 0.40 · 팀 색 0.30. 재질 M_FPG_AircraftTex 의 PaintColor 에 넣습니다.
 	 */
 	FPG_API FLinearColor PaintTarget(const FLinearColor& Linear, float Cap);

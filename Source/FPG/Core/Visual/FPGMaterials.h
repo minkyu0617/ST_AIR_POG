@@ -27,7 +27,7 @@ namespace FPGMaterials
 		Facade,     // 모델 건물 외벽 (슬롯 0) — 건물별 밝기 차·아래쪽 때 (D-24, 없으면 Surface)
 		Foliage,    // 나무 잎 (슬롯 0) — 나무마다 톤 차, 아래쪽 그늘 (D-25, 없으면 Surface)
 		Window,     // 모델 건물 유리 (슬롯 1) — 반사 유리 + 야간 창 불빛, Building 과 같은 창 파라미터 (D-24, 없으면 Surface)
-		AircraftTex, // 실사화 기체 (D-37) — 구운 텍스처 + PaintColor·PaintOn·RefLum 로 도장·팀 색. 없으면 nullptr (대체 재질 없음)
+		AircraftTex, // 실사화 기체 (D-38) — 구운 텍스처 + PaintColor·PaintOn·RefLum 로 도장·팀 색. 없으면 nullptr (대체 재질 없음)
 	};
 
 	/** 도장 설정 (Surface 전용). 수치는 아트 값이라 CSV 가 아니라 코드에 둡니다 (P5 는 밸런스 수치 대상). */

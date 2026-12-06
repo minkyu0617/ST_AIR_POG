@@ -48,8 +48,8 @@
 | **Unreal Engine 5.8** | ✅ **설치 완료** `D:\UE_5.8` |
 | **`FPG` 프로젝트** | ✅ **생성·빌드·기동 확인 완료** (2026-08-11) — **M0 종료** |
 | **M1 진행** | 🟡 비행 코어 · 아이템전(16종) · 봇 전투 · 코인/상점 · 기체 교체 · HUD · 실존 맵 5종 블록아웃 · **우주 맵(MAP_SPACE, D-36)** · 시작 로딩 화면 · 홈 화면(메인 메뉴) · **경기 흐름 전 단계** — 부팅 스플래시 · 타이틀 · 멀티 방 로비(오프라인) · 출발 카운트다운 · 일시정지 · 결과/다시 하기 · 보상/레벨 · 첫 출격 튜토리얼 (D-30, 2026-12-04 기준) |
-| 코드 | 🟡 아이템전 한 판이 자동 테스트로 끝까지 돕니다 (`Tools/run_match.ps1`). 레이스 모드·POI 는 아직 |
-| 에셋 | 🟡 **프로그래머 아트** — 재질 8종(지형·기체 포함)은 `Tools/make_materials.ps1` 로 생성, **전투기 10종은 Blender 스크립트 모델** (D-33) → **실사화 v3(세대별 형상 + 구운 텍스처) 코드·재질·생성기 준비, 에셋 임포트는 PC 에서** (2026-12-05, D-37 — 텍스처가 없으면 단색 재질로 대체) · **기체 도장 선택**(DT_Paint 6종, 모든 기체 공통, 기체 탭), **조종사 8명은 메타휴먼(사실적 얼굴·머리카락, 리깅·빌드 완료)** (2026-12-05, D-32 2차) · **홈 화면 조종사 탭에서 조종사 선택 + 헬멧 7·비행복 8 갈아입히기** (D-34 — Geometry Script 생성 헬멧·비행복), 코인·산·구름 위 플랫폼은 코드 절차 메시, 건물 8종·나무 4종은 Blender 스크립트 모델, 도로·공원·가로수·강변·다리·산림은 코드 배치, 실존 랜드마크 19종·도시별 건물 양식·도로 방향은 사진 참고 (D-21, D-23~D-26) |
+| 코드 | 🟡 아이템전 한 판이 자동 테스트로 끝까지 돕니다 (`Tools/run_match.ps1`). **5:5 라운드제 팀전** (방 → 1분 출격 준비 → 7판 4선승 · 거점 골인 · 판 사이 아이템 변경 → 승리 연출 · 스탯보기, D-37) — **로컬 PC 빌드·테스트 29개·자동 경기(서울·우주) 확인 완료** (2026-12-06, `run_match.ps1 -Team`). 레이스 모드·POI 는 아직 |
+| 에셋 | 🟡 **프로그래머 아트** — 재질 8종(지형·기체 포함)은 `Tools/make_materials.ps1` 로 생성, **전투기 10종은 Blender 스크립트 모델 임포트 완료** (2026-12-05, D-33 — 모델이 없으면 코드 절차 메시로 대체) → **실사화 v3(세대별 형상 + 구운 텍스처)** (D-38 — 텍스처가 없으면 단색 재질로 대체) · **기체 도장 선택**(DT_Paint 6종, 모든 기체 공통, 기체 탭), **조종사 8명은 메타휴먼(사실적 얼굴·머리카락, 리깅·빌드 완료)** (2026-12-05, D-32 2차) · **홈 화면 조종사 탭에서 조종사 선택 + 헬멧 7·비행복 8 갈아입히기** (D-34 — Geometry Script 생성 헬멧·비행복), 코인·산·구름 위 플랫폼은 코드 절차 메시, 건물 8종·나무 4종은 Blender 스크립트 모델, 도로·공원·가로수·강변·다리·산림은 코드 배치, 실존 랜드마크 19종·도시별 건물 양식·도로 방향은 사진 참고 (D-21, D-23~D-26) |
 | 효과음 | 🟡 **1차 세트 44종 원본 확보** (2026-12-04, D-31) — `SourceArt/Audio/SFX/` (ElevenLabs 생성). Unreal 임포트·3D 감쇠 연결은 아직 → [18](docs/18_sfx_assets.md) |
 | ⚠️ 레벨 | **저장된 레벨이 없습니다** — `Untitled` 상태로 작업 중. 테스트 재개 시 `Content/Maps/`에 저장할 것 |
 | Steam 등록 | ❌ 안 함 |
@@ -162,7 +162,7 @@
 ### 즉시 (2026-12-02 갱신)
 - [x] ~~전투기 10종 디자인 · 3D 모델~~ → 2026-12-05 (D-33). 모델을 바꾸려면 `Tools/blender/make_aircraft.py` 수정 후 `Tools/blender/make_aircraft.ps1` (`-Render` 로 미리보기). 노즐·날개 끝을 옮기면 `FPGAircraftBody.cpp` 의 `FModelFit` 도 갱신
 - [ ] 전투기 표시 이름(HALCYON 등) 문자열 반영 · HAULER 처리 (D-33 미결정)
-- [ ] **실사화 전투기 v3 에셋 (D-37)** — PC 에서 `Tools/blender/make_aircraft.ps1`(FBX + 텍스처 굽기 + 임포트) → 출력의 "FPG fit:" 줄로 `FPGAircraftBody.cpp` `FModelFit` 갱신 → `Tools/make_materials.ps1`(M_FPG_AircraftTex) → 빌드·`run_tests.ps1`·`-FPGMenuShot` 기체 탭 → SourceArt·Content LFS 커밋. 3D 뷰어 시안: https://claude.ai/artifact/4paAk1DgmtsmveLwCG3VeV
+- [ ] **실사화 전투기 v3 에셋 (D-38)** — PC 에서 `Tools/blender/make_aircraft.ps1`(FBX + 텍스처 굽기 + 임포트) → 출력의 "FPG fit:" 줄로 `FPGAircraftBody.cpp` `FModelFit` 갱신 → `Tools/make_materials.ps1`(M_FPG_AircraftTex) → 빌드·`run_tests.ps1`·`-FPGMenuShot` 기체 탭 → SourceArt·Content LFS 커밋. 3D 뷰어 시안: https://claude.ai/artifact/4paAk1DgmtsmveLwCG3VeV
 - [ ] 기체 도장 남은 것 (D-37 미결정) — 기체별 도장 · 해금 · 팀전 도장 채도 제한/팀 띠 굵기(플레이테스트)
 - [x] ~~코인·전투기·맵 그래픽, HUD 다듬기~~ → 2026-12-02 (D-21). 재질을 고치면 `.Toolsmake_materials.ps1` 다시 실행
 - [ ] **D-19 ①~④ · D-20 ④ 결정** — 특히 코인 수입 대비 기체 가격 (한 판에 상위 기체를 거의 못 삼)
@@ -207,6 +207,9 @@
 
 - [x] ~~부대(클랜) · 엠블럼 · 팀 색~~ → 2026-12-05 (D-35). 개인 설정 → 부대 탭. 엠블럼 조각 `DT_Emblem.csv` · 팀 색 `DT_Team.csv` · 시안 부대 `DT_Squadron.csv`(매·독수리·번개·별). 경기 콘솔 `FPGSetEmblem SQ_HAWK` · `FPGSetTeam 1`
 - [ ] **D-35 로컬 확인** — 빌드·테스트(FPG.Squadron.*) · 부대 탭 촬영 · 꼬리날개 엠블럼 위치(특히 BASTION·PHANTOM)
+- [x] ~~5:5 팀전 (출격 준비 화면 · 7판 4선승 · 거점 골인 · 판 사이 아이템 · 미니맵 아군 · VICTORY 폭죽 · 시상대 · 스탯보기)~~ → 2026-12-05 (D-37). 자동 경기 `-FPGTeamTest -FPGRoundTime=40 -FPGRoundsToWin=2` → `FPG_TEAM_*.png`
+- [x] ~~**D-37 로컬 확인** — 빌드·테스트(FPG.Gameplay.TeamBattle.* · FPG.Net.Room.TeamSelect) · 팀전 자동 경기 촬영~~ → 2026-12-06. 29개 통과, 서울 0:2 · 우주 2:1(무승부 1) 끝까지 진행, 촬영 `SourceArt/TeamBattle/` (D-37 적용 확인 행)
+- [ ] 팀전 남은 것 (D-37 미결정) — 이탈자 처리 · 팀 보상 차등 · 거점 위치 플레이테스트 · 시상대 훈장 애니메이션
 - [ ] 부대 남은 것 (D-35 미결정) — 온라인 부대 백엔드(M3) · 초대·가입 신청 · 금칙어 · 엠블럼 조각 해금
 
 - [x] ~~우주 맵~~ → 2026-12-05 (D-36). `MAP_SPACE` — 별·성운·링 행성·소행성대(충돌)·난파 중계소, 팀전 거점 `SPC_BASE_RED`(Y −4.6 km)·`SPC_BASE_BLUE`(Y +4.6 km). 코드 `Source/FPG/World/FPGMapSpace.cpp`, 촬영 `.\Tools\capture_maps.ps1 -Maps MAP_SPACE` (10장: 8_nebula·9_star 추가), 콘솔 `FPGLoadMap MAP_SPACE`

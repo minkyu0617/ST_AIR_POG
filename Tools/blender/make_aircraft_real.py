@@ -8,7 +8,7 @@ make_aircraft.py 로 만든 기본 형상에
      → BaseColor / Roughness / Normal 2048 텍스처
 를 더해 GLB(웹 미리보기)와 FBX+텍스처(언리얼)로 내보냅니다.
 
-실행 (D-37):
+실행 (D-38):
   Tools/blender/make_aircraft.ps1 -Real                         ← 보통은 이것 (Blender 배경 실행 + 언리얼 임포트)
   blender -b --factory-startup -P make_aircraft_real.py -- <출력폴더> [ID,ID] [--glb] [--render]
   python make_aircraft_real.py <출력폴더> [ID,ID] [--glb] [--render]   (bpy 휠)

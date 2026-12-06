@@ -29,7 +29,7 @@ def main():
 
 
 def import_aircraft_textures(SRC, DST):
-    """실사화 기체 텍스처 (D-37, Tools/blender/make_aircraft_real.py) — T_FPG_AC_<ID>_BaseColor·Roughness·Normal.
+    """실사화 기체 텍스처 (D-38, Tools/blender/make_aircraft_real.py) — T_FPG_AC_<ID>_BaseColor·Roughness·Normal.
     Blender 노멀맵은 OpenGL(+Y) 이라 초록 채널을 뒤집습니다 (언리얼은 DirectX)."""
     files = sorted(f for f in os.listdir(SRC) if f.lower().endswith(".png") and f.startswith("T_FPG_AC_")
                    and f.rsplit("_", 1)[-1][:-4] in ("BaseColor", "Roughness", "Normal"))

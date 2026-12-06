@@ -3,7 +3,7 @@
   전투기 모델 10종을 Blender 로 만들고 언리얼로 가져옵니다 (docs/14 "전투기 3D 모델").
 
 .DESCRIPTION
-  1) Blender(배경 실행)가 Tools/blender/make_aircraft_real.py 로 실사화 기체(D-37)를 만듭니다:
+  1) Blender(배경 실행)가 Tools/blender/make_aircraft_real.py 로 실사화 기체(D-38)를 만듭니다:
      SourceArt/Aircraft/SM_FPG_AC_<ID>.fbx + SourceArt/Aircraft/Textures/T_FPG_AC_<ID>_BaseColor·Roughness·Normal.png
      (UV 펼치기 + 절차 셰이더 굽기, 2048 — 기체당 수 분). 꼬리 번호 데칼은 Blender 파이썬에 Pillow 가 있어야 합니다.
      -Basic 이면 예전 단색 모델(make_aircraft.py, 텍스처 없음)을 만듭니다.

@@ -540,7 +540,7 @@ return W * S * lerp(R * 0.12, lit, fade) * step(an.z, 0.6);
     finish(m, n)
 
 
-# ── M_FPG_AircraftTex — 실사화 기체 (D-37). Blender 에서 구운 텍스처 + 도장·팀 색 바꾸기 ──
+# ── M_FPG_AircraftTex — 실사화 기체 (D-38). Blender 에서 구운 텍스처 + 도장·팀 색 바꾸기 ──
 # 3D 뷰어 시안(viewer_tpl4.html)과 같은 식: 구운 BaseColor 의 밝기 비율 q = lum / RefLum 을 0.4~1.6 으로 묶어
 # 고른 색(PaintColor, 선형)에 곱합니다 → 패널선·때 자국은 살고 색만 바뀝니다. q 가 1.9 를 넘는 밝은 글씨(꼬리 번호)는 원래 색을 거의 유지.
 # PaintOn = 0 이면 텍스처 그대로. Body·Wing 슬롯은 개인 도장, Accent 슬롯은 팀전일 때 팀 색에 씁니다.

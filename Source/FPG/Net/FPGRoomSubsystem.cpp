@@ -1,6 +1,9 @@
 #include "Net/FPGRoomSubsystem.h"
 
 #include "Core/Services/FPGDataRegistry.h"
+#include "Core/Services/FPGProfileSubsystem.h"
+#include "Core/Types/FPGDataRowTypes.h"
+#include "Gameplay/FPGTeamBattle.h"
 #include "Squadron/FPGEmblem.h"
 #include "Squadron/FPGSquadronSubsystem.h"
 #include "Engine/GameInstance.h"
@@ -50,8 +53,8 @@ void UFPGRoomSubsystem::Deinitialize()
 
 bool UFPGRoomSubsystem::IsModeLaunchable(FName ModeId)
 {
-	// 레이스 규칙(체크포인트·결승선)과 팀 전투 규칙은 아직 없습니다 (FPG.md §1).
-	return ModeId == TEXT("BattleFFA");
+	// 레이스 규칙(체크포인트·결승선)은 아직 없습니다 (FPG.md §1). 팀 전투는 5:5 라운드제 (D-37).
+	return ModeId == TEXT("BattleFFA") || ModeId == FPGTeamBattle::ModeId();
 }
 
 bool UFPGRoomSubsystem::IsTeamMode(FName ModeId)
@@ -129,6 +132,8 @@ void UFPGRoomSubsystem::AddBotInternal()
 		}
 	}
 	Bot.BotReadyIn = BotReadyDelay * (0.6f + 0.25f * Serial);
+	// 팀 모드면 인원이 적은 팀으로 (자동 균등 배분 — docs/04 §4.6-6)
+	if (IsTeamMode(State.ModeId)) { Bot.Team = CountTeam(0) <= CountTeam(1) ? 0 : 1; }
 	State.Players.Add(Bot);
 }
 
@@ -174,6 +179,8 @@ EFPGRoomReject UFPGRoomSubsystem::RequestChangeMode(const FString& Sender, FName
 	State.ModeId = ModeId;
 	// 팀 모드면 번갈아 배정 (자동 균등 배분 — docs/04 §4.6-6)
 	for (int32 i = 0; i < State.Players.Num(); ++i) { State.Players[i].Team = IsTeamMode(ModeId) ? i % 2 : 0; }
+	// 5:5 팀전 — 빈자리를 봇으로 채웁니다 (오프라인 방, D-37).
+	if (ModeId == FPGTeamBattle::ModeId()) { FillTeams(); }
 	AfterSettingChange(TEXT("MODE_CHANGED"), LOCTEXT("ModeChanged", "게임 모드 변경"),
 		FText::Format(LOCTEXT("ModeChangedBody", "{0} → {1}"), ModeLabel(Before), ModeLabel(ModeId)), Before, ModeId);
 	return EFPGRoomReject::None;
@@ -194,7 +201,7 @@ EFPGRoomReject UFPGRoomSubsystem::RequestChangeMap(const FString& Sender, FName 
 EFPGRoomReject UFPGRoomSubsystem::RequestSetReady(const FString& Sender, bool bReady, uint32 Version)
 {
 	if (!bInRoom) { return EFPGRoomReject::NoRoom; }
-	if (State.Lock == EFPGRoomLock::Starting || State.Lock == EFPGRoomLock::InGame) { return EFPGRoomReject::Locked; }
+	if (State.Lock == EFPGRoomLock::Starting || State.Lock == EFPGRoomLock::Selecting || State.Lock == EFPGRoomLock::InGame) { return EFPGRoomReject::Locked; }
 	FFPGRoomPlayer* P = State.Players.FindByPredicate([&Sender](const FFPGRoomPlayer& X) { return X.Id == Sender; });
 	if (!P) { return EFPGRoomReject::NoRoom; }
 	// 경합 — 내가 본 설정과 지금 설정이 다르면 준비 거부 (docs/08 §8.4)
@@ -258,6 +265,8 @@ EFPGRoomReject UFPGRoomSubsystem::RequestStart(const FString& Sender)
 	if (Sender != State.HostId)                { return EFPGRoomReject::NotHost; }
 	if (State.Lock != EFPGRoomLock::Locked)    { return EFPGRoomReject::NotReady; }   // 전원 준비 = LOCKED
 	if (!IsModeLaunchable(State.ModeId))       { return EFPGRoomReject::Unsupported; }
+	// 팀전은 5초 카운트다운 대신 출격 준비 화면으로 (D-37). 보통은 전원 준비 즉시 자동으로 넘어갑니다.
+	if (State.ModeId == FPGTeamBattle::ModeId()) { BeginSelecting(); return EFPGRoomReject::None; }
 	State.Lock = EFPGRoomLock::Starting;
 	State.StartIn = StartDelaySec;
 	Changed();
@@ -284,15 +293,196 @@ void UFPGRoomSubsystem::ReturnToRoom()
 	{
 		P.bReady = false;
 		P.BotReadyIn = P.bBot ? BotReadyDelay * (0.6f + 0.25f * ++k) : -1.f;
+		P.bPicked = false;
+		P.BotPickIn = -1.f;
 	}
 	Changed();
 }
 
+// ── 팀전: 팀 채우기 · 출격 준비 (D-37) ────────────────────
+
+const UFPGDataRegistry* UFPGRoomSubsystem::Registry() const
+{
+	const UGameInstance* GI = GetGameInstance();
+	return GI ? GI->GetSubsystem<UFPGDataRegistry>() : nullptr;
+}
+
+int32 UFPGRoomSubsystem::GetTeamSize() const
+{
+	const UFPGDataRegistry* Reg = Registry();
+	const FFPGModeRow* Row = Reg ? Reg->FindMode(FPGTeamBattle::ModeId()) : nullptr;
+	return FMath::Clamp(Row && Row->TeamSize > 0 ? Row->TeamSize : 5, 1, MaxPlayers / 2);
+}
+
+int32 UFPGRoomSubsystem::CountTeam(int32 Team) const
+{
+	int32 N = 0;
+	for (const FFPGRoomPlayer& P : State.Players) { N += P.Team == Team ? 1 : 0; }
+	return N;
+}
+
+bool UFPGRoomSubsystem::IsTeamFull() const
+{
+	const int32 Size = GetTeamSize();
+	return CountTeam(0) == Size && CountTeam(1) == Size;
+}
+
+void UFPGRoomSubsystem::FillTeams()
+{
+	const int32 Size = GetTeamSize();
+	while (State.Players.Num() < Size * 2) { AddBotInternal(); }
+	// 사람·봇 순서와 무관하게 번갈아 배정 — 사람(방장)은 0번(레드)
+	for (int32 i = 0; i < State.Players.Num(); ++i) { State.Players[i].Team = i % 2; }
+}
+
+void UFPGRoomSubsystem::BeginSelecting()
+{
+	if (State.Lock != EFPGRoomLock::Locked && State.Lock != EFPGRoomLock::Open) { return; }
+	const UFPGDataRegistry* Reg = Registry();
+	const FFPGModeRow* Mode = Reg ? Reg->FindMode(FPGTeamBattle::ModeId()) : nullptr;
+	State.Lock = EFPGRoomLock::Selecting;
+	State.SelectTotal = SelectSecOverride > 0.f ? SelectSecOverride : (Mode && Mode->SelectSec > 0.f ? Mode->SelectSec : 60.f);
+	State.SelectIn = State.SelectTotal;
+	int32 k = 0;
+	for (FFPGRoomPlayer& P : State.Players)
+	{
+		P.bPicked = false;
+		if (P.bBot)
+		{
+			PickForBot(P, ++k);   // 고민 중에도 무엇을 보고 있는지 보이도록 미리 채움
+			P.BotPickIn = BotPickDelay * (0.5f + 0.15f * k);
+		}
+		else if (P.Id == LocalPlayerId)
+		{
+			DefaultPickForLocal(P);
+		}
+	}
+	FFPGRoomToast Toast;
+	Toast.Type = TEXT("SELECT_BEGIN");
+	Toast.Title = LOCTEXT("SelectBegin", "출격 준비");
+	Toast.Body = FText::Format(LOCTEXT("SelectBeginBody", "{0}초 안에 조종사 · 전투기 · 아이템 {1}개를 고르세요"),
+		FText::AsNumber(FMath::RoundToInt(State.SelectTotal)), FText::AsNumber(Mode && Mode->StartItemCount > 0 ? Mode->StartItemCount : 2));
+	Toast.Color = ToastBlue;
+	OnToast.Broadcast(Toast);
+	Changed();
+}
+
+void UFPGRoomSubsystem::FinishSelecting()
+{
+	int32 Salt = 0;
+	for (FFPGRoomPlayer& P : State.Players)
+	{
+		++Salt;
+		if (P.bPicked) { continue; }
+		// 시간 안에 확정하지 않으면 지금 고른 것(없으면 기본값)으로 출격
+		if (P.bBot) { PickForBot(P, Salt); }
+		else if (P.AircraftId.IsNone() || P.PilotId.IsNone() || P.Items.Num() == 0) { DefaultPickForLocal(P); }
+		P.bPicked = true;
+	}
+	State.SelectIn = 0.f;
+	State.Lock = EFPGRoomLock::InGame;
+	Changed();
+	OnStartMatch.Broadcast();
+}
+
+void UFPGRoomSubsystem::PickForBot(FFPGRoomPlayer& Bot, int32 Salt) const
+{
+	const UFPGDataRegistry* Reg = Registry();
+	if (!Reg) { return; }
+	FRandomStream Rng(int32(GetTypeHash(Bot.Id)) ^ (Salt * 7919) ^ int32(State.SettingsVersion * 104729));
+	TArray<FName> Aircraft;
+	for (const FName& Id : Reg->GetAircraftIds())
+	{
+		const FFPGAircraftRow* Row = Reg->FindAircraft(Id);
+		if (Row && Row->Tier != TEXT("Premium")) { Aircraft.Add(Id); }
+	}
+	if (Aircraft.Num() > 0) { Bot.AircraftId = Aircraft[Rng.RandRange(0, Aircraft.Num() - 1)]; }
+	const TArray<FName> Pilots = Reg->GetPilotIds();
+	if (Pilots.Num() > 0) { Bot.PilotId = Pilots[Rng.RandRange(0, Pilots.Num() - 1)]; }
+	TArray<FName> Pool = FPGTeamBattle::SelectableItems(*Reg);
+	const FFPGModeRow* Mode = Reg->FindMode(FPGTeamBattle::ModeId());
+	const int32 Count = Mode && Mode->StartItemCount > 0 ? Mode->StartItemCount : 2;
+	Bot.Items.Reset();
+	while (Bot.Items.Num() < Count && Pool.Num() > 0)
+	{
+		Bot.Items.Add(Pool[Rng.RandRange(0, Pool.Num() - 1)]);
+		Pool.Remove(Bot.Items.Last());
+	}
+}
+
+void UFPGRoomSubsystem::DefaultPickForLocal(FFPGRoomPlayer& Me) const
+{
+	const UFPGDataRegistry* Reg = Registry();
+	const UGameInstance* GI = GetGameInstance();
+	const UFPGProfileSubsystem* Prof = GI ? GI->GetSubsystem<UFPGProfileSubsystem>() : nullptr;
+	if (Prof)
+	{
+		const FName Air = Prof->GetProfile()->AircraftId;
+		Me.AircraftId = Prof->IsAircraftUnlocked(Air) ? Air : FName(TEXT("AIRCRAFT_FALCON"));
+		const FName Pilot = Prof->GetProfile()->PilotId;
+		Me.PilotId = Prof->IsPilotUnlocked(Pilot) ? Pilot : FName(TEXT("PILOT_VEGA"));
+	}
+	if (Me.AircraftId.IsNone()) { Me.AircraftId = TEXT("AIRCRAFT_FALCON"); }
+	if (Me.PilotId.IsNone()) { Me.PilotId = TEXT("PILOT_VEGA"); }
+	if (Reg && Me.Items.Num() == 0)
+	{
+		const FFPGModeRow* Mode = Reg->FindMode(FPGTeamBattle::ModeId());
+		Me.Items = FPGTeamBattle::DefaultItems(*Reg, Mode && Mode->StartItemCount > 0 ? Mode->StartItemCount : 2);
+	}
+}
+
+EFPGRoomReject UFPGRoomSubsystem::RequestSetPick(const FString& Sender, FName PilotId, FName AircraftId, const TArray<FName>& Items)
+{
+	if (!bInRoom)                                  { return EFPGRoomReject::NoRoom; }
+	if (State.Lock != EFPGRoomLock::Selecting)     { return EFPGRoomReject::Locked; }
+	FFPGRoomPlayer* P = State.Players.FindByPredicate([&Sender](const FFPGRoomPlayer& X) { return X.Id == Sender; });
+	if (!P)                                        { return EFPGRoomReject::NoRoom; }
+	if (P->bPicked)                                { return EFPGRoomReject::Locked; }
+	const UFPGDataRegistry* Reg = Registry();
+	const UGameInstance* GI = GetGameInstance();
+	// 잠금 해제 여부는 이 PC 의 프로필로만 확인할 수 있습니다 (M3: 서버가 진행도 DB 와 대조).
+	const UFPGProfileSubsystem* Prof = (GI && Sender == LocalPlayerId) ? GI->GetSubsystem<UFPGProfileSubsystem>() : nullptr;
+	if (!AircraftId.IsNone())
+	{
+		const FFPGAircraftRow* Row = Reg ? Reg->FindAircraft(AircraftId) : nullptr;
+		if (Reg && (!Row || Row->Tier == TEXT("Premium")))   { return EFPGRoomReject::Unsupported; }
+		if (Prof && !Prof->IsAircraftUnlocked(AircraftId))   { return EFPGRoomReject::Unsupported; }
+	}
+	if (!PilotId.IsNone())
+	{
+		if (Reg && !Reg->FindPilot(PilotId))                 { return EFPGRoomReject::Unsupported; }
+		if (Prof && !Prof->IsPilotUnlocked(PilotId))         { return EFPGRoomReject::Unsupported; }
+	}
+	if (Items.Num() > 0 && Reg)
+	{
+		const FFPGModeRow* Mode = Reg->FindMode(FPGTeamBattle::ModeId());
+		if (!FPGTeamBattle::IsValidItemSet(*Reg, Items, Mode && Mode->StartItemCount > 0 ? Mode->StartItemCount : 2)) { return EFPGRoomReject::Unsupported; }
+	}
+	if (!AircraftId.IsNone()) { P->AircraftId = AircraftId; }
+	if (!PilotId.IsNone())    { P->PilotId = PilotId; }
+	if (Items.Num() > 0)      { P->Items = Items; }
+	Changed();
+	return EFPGRoomReject::None;
+}
+
+EFPGRoomReject UFPGRoomSubsystem::RequestConfirmPick(const FString& Sender)
+{
+	if (!bInRoom)                                  { return EFPGRoomReject::NoRoom; }
+	if (State.Lock != EFPGRoomLock::Selecting)     { return EFPGRoomReject::Locked; }
+	FFPGRoomPlayer* P = State.Players.FindByPredicate([&Sender](const FFPGRoomPlayer& X) { return X.Id == Sender; });
+	if (!P)                                        { return EFPGRoomReject::NoRoom; }
+	if (P->AircraftId.IsNone() || P->PilotId.IsNone() || P->Items.Num() == 0) { DefaultPickForLocal(*P); }
+	P->bPicked = true;
+	Changed();
+	return EFPGRoomReject::None;
+}
+
 void UFPGRoomSubsystem::UpdateLock()
 {
-	if (State.Lock == EFPGRoomLock::Starting || State.Lock == EFPGRoomLock::InGame) { return; }
-	// 최소 2인 (docs/04 §4.6 "최소 시작 인원 2인")
+	if (State.Lock == EFPGRoomLock::Starting || State.Lock == EFPGRoomLock::Selecting || State.Lock == EFPGRoomLock::InGame) { return; }
+	// 최소 2인 (docs/04 §4.6 "최소 시작 인원 2인"). 팀전은 두 팀이 TeamSize 로 가득 차야 (5:5, D-37).
 	bool bAllReady = State.Players.Num() >= 2;
+	if (State.ModeId == FPGTeamBattle::ModeId()) { bAllReady &= IsTeamFull(); }
 	for (const FFPGRoomPlayer& P : State.Players) { bAllReady &= P.bReady; }
 	State.Lock = bAllReady ? EFPGRoomLock::Locked : EFPGRoomLock::Open;
 }
@@ -301,6 +491,8 @@ void UFPGRoomSubsystem::Advance(float DeltaSec)
 {
 	if (!bInRoom) { return; }
 	bool bDirty = false;
+	// 팀전 — 사람이 마지막으로 준비를 눌러 LOCKED 가 된 경우도 다음 틱에 출격 준비 화면으로 (D-37)
+	if (State.Lock == EFPGRoomLock::Locked && State.ModeId == FPGTeamBattle::ModeId()) { BeginSelecting(); return; }
 	if (State.Lock == EFPGRoomLock::Open)
 	{
 		for (FFPGRoomPlayer& P : State.Players)
@@ -315,6 +507,32 @@ void UFPGRoomSubsystem::Advance(float DeltaSec)
 			}
 		}
 		if (bDirty) { UpdateLock(); }
+		// 팀전 — 전원 준비가 되면 방장 버튼 없이 바로 출격 준비 화면 (사용자 요구, D-37)
+		if (State.Lock == EFPGRoomLock::Locked && State.ModeId == FPGTeamBattle::ModeId()) { BeginSelecting(); return; }
+	}
+	else if (State.Lock == EFPGRoomLock::Selecting)
+	{
+		State.SelectIn -= DeltaSec;
+		int32 Salt = 0;
+		for (FFPGRoomPlayer& P : State.Players)
+		{
+			++Salt;
+			if (!P.bBot || P.bPicked || P.BotPickIn < 0.f) { continue; }
+			P.BotPickIn -= DeltaSec;
+			if (P.BotPickIn <= 0.f)
+			{
+				PickForBot(P, Salt);
+				P.bPicked = true;
+				P.BotPickIn = -1.f;
+				bDirty = true;
+			}
+		}
+		const bool bAllPicked = !State.Players.ContainsByPredicate([](const FFPGRoomPlayer& P) { return !P.bPicked; });
+		if (bAllPicked || State.SelectIn <= 0.f)
+		{
+			FinishSelecting();
+			return;
+		}
 	}
 	else if (State.Lock == EFPGRoomLock::Starting)
 	{

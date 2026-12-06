@@ -217,6 +217,19 @@ struct FFPGModeRow : public FTableRowBase
 	UPROPERTY(EditAnywhere) FString ScoreTable;
 	/** 경기 전 카운트다운 (docs/09 §9.1 "3초 카운트다운"). 0 이면 바로 시작. */
 	UPROPERTY(EditAnywhere) float CountdownSec = 0.f;
+
+	// ── 라운드제 팀전 (BattleTeam, D-37). 다른 모드는 0 ──
+	/** 팀당 인원 (5 = 5:5). 빈자리는 봇이 채웁니다. */
+	UPROPERTY(EditAnywhere) int32 TeamSize = 0;
+	/** 이 판 수를 먼저 이기면 경기 승리 (4 = 7판 4선승). */
+	UPROPERTY(EditAnywhere) int32 RoundsToWin = 0;
+	UPROPERTY(EditAnywhere) int32 MaxRounds = 0;
+	/** 방에서 전원 준비 뒤 조종사·전투기·아이템을 고르는 시간 (초). */
+	UPROPERTY(EditAnywhere) float SelectSec = 0.f;
+	/** 판 사이 대기 (초) — 이때만 아이템을 바꿀 수 있습니다. */
+	UPROPERTY(EditAnywhere) float IntermissionSec = 0.f;
+	/** 최초 아이템 수. */
+	UPROPERTY(EditAnywhere) int32 StartItemCount = 0;
 };
 
 /**
@@ -370,7 +383,7 @@ struct FFPGTeamRow : public FTableRowBase
 };
 
 /**
- * DT_Paint.csv — 기체 도장 (D-37). 외형 전용 (P8) — 능력치·가격 열을 두지 않습니다.
+ * DT_Paint.csv — 기체 도장 (D-38). 외형 전용 (P8) — 능력치·가격 열을 두지 않습니다.
  * 한 사람의 도장이 모든 기체에 적용됩니다. Color 가 비면 기체 고유 도장(구운 텍스처 그대로).
  * 팀전에서도 도장은 그대로이고, 꼬리 끝·날개 끝·미사일 머리(Accent)만 팀 색이 됩니다.
  */

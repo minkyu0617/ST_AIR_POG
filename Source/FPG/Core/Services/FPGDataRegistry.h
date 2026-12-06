@@ -36,7 +36,7 @@ public:
 	const FFPGEmblemPartRow* FindEmblemPart(FName Id) const;
 	const FFPGTeamRow* FindTeam(FName Id) const;
 	const FFPGSquadronPresetRow* FindSquadronPreset(FName Id) const;
-	/** 기체 도장 (D-37). */
+	/** 기체 도장 (D-38). */
 	const FFPGPaintRow* FindPaint(FName Id) const;
 
 	/** DT_Flight 등 `Id,Value` 표의 값. 없으면 Fallback을 돌려줍니다. */

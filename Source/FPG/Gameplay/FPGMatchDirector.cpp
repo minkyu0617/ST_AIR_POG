@@ -415,7 +415,7 @@ void AFPGMatchDirector::BeginBattle()
 					const FFPGSquadronPresetRow* Row = Reg->FindSquadronPreset(Pick);
 					Bot->SetInsignia(FPGEmblem::FromPreset(Pick, Reg).ToCode(), -1, Row ? Row->Tag : FString());
 				}
-				// 봇 도장 — DT_Paint 를 돌아가며 (첫 행 기본 도장 포함). 외형만 (D-37)
+				// 봇 도장 — DT_Paint 를 돌아가며 (첫 행 기본 도장 포함). 외형만 (D-38)
 				const TArray<FName> Paints = Reg->GetPaintIds();
 				if (Paints.Num() > 0) { Bot->SetPaint(Paints[(i + 1) % Paints.Num()]); }
 			}

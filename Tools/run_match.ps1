@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   FPG item-battle automated test: item lab (16 items, PASS/FAIL) + live FFA match vs bots.
 
@@ -14,6 +14,7 @@
 .EXAMPLE
   .\Tools\run_match.ps1
   .\Tools\run_match.ps1 -Map MAP_KENYA -Bots 4 -MatchTime 240 -NoLab
+  .\Tools\run_match.ps1 -Team -Map MAP_SEOUL -RoundTime 40 -RoundsToWin 2
 #>
 [CmdletBinding()]
 param(
@@ -21,6 +22,9 @@ param(
     [int]$Bots = 3,
     [int]$MatchTime = 150,
     [switch]$NoLab,
+    [switch]$Team,
+    [int]$RoundTime = 40,
+    [int]$RoundsToWin = 2,
     [string]$EngineDir = 'D:\UE_5.8',
     [string]$Level = '/Engine/Maps/Templates/Template_Default',
     [int]$TimeoutSec = 600
@@ -32,6 +36,26 @@ $UProject = Join-Path $RepoRoot 'FPG.uproject'
 $Exe = Join-Path $EngineDir 'Engine\Binaries\Win64\UnrealEditor.exe'
 $ShotDir = Join-Path $RepoRoot 'Saved\Screenshots\WindowsEditor'
 $Report = Join-Path $RepoRoot "Saved\Logs\FPGMatchReport_$Map.txt"
+
+if ($Team) {
+    # 5:5 team battle (D-37): URL option ?FPGPlayMode=BattleTeam + -FPGTeamTest. Report goes to the log ("팀전 보고서").
+    $ShotDir = Join-Path $RepoRoot 'Saved\Screenshots\WindowsEditor'
+    Get-ChildItem $ShotDir -Filter 'FPG_TEAM_*' -ErrorAction SilentlyContinue | Remove-Item
+    $Log = Join-Path $RepoRoot 'Saved\Logs\FPGTeamTest.log'
+    $TArgs = @("`"$UProject`"", "${Level}?game=/Script/FPG.FPGGameModeBase?FPGPlayMode=BattleTeam?FPGPlayMap=$Map", '-game', '-LiveCoding=false',
+               '-windowed', '-ResX=1600', '-ResY=900', "-FPGMap=$Map", '-FPGTeamTest', "-FPGRoundTime=$RoundTime",
+               "-FPGRoundsToWin=$RoundsToWin", '-nosplash', '-log=FPGTeamTest.log')
+    $Proc = Start-Process -FilePath $Exe -ArgumentList $TArgs -PassThru
+    if (-not $Proc.WaitForExit($TimeoutSec * 1000)) { $Proc.Kill(); Write-Host 'TIMEOUT' -ForegroundColor Red; exit 1 }
+    $Shots = @(Get-ChildItem $ShotDir -Filter 'FPG_TEAM_*.png' -ErrorAction SilentlyContinue)
+    Write-Host "screenshots: $($Shots.Count)"
+    $Shots | ForEach-Object { Write-Host "  $($_.Name)" }
+    $Lines = Get-Content $Log -Encoding UTF8
+    $Start = ($Lines | Select-String -SimpleMatch '팀전 보고서' | Select-Object -First 1)
+    if (-not $Start) { Write-Host 'no team report - see Saved/Logs/FPGTeamTest.log' -ForegroundColor Red; exit 1 }
+    $Lines | Select-Object -Skip ($Start.LineNumber - 1) -First 40
+    exit 0
+}
 
 Get-ChildItem $ShotDir -Filter 'FPG_MATCH_*' -ErrorAction SilentlyContinue | Remove-Item
 if (Test-Path $Report) { Remove-Item $Report }
