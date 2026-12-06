@@ -293,7 +293,7 @@ void AFPGAircraftPawn::StartAfterLoading(bool bFromCommandLineMap)
 	{
 		StartAutoShotSequence();
 	}
-	if (bFromCommandLineMap && FParse::Param(FCommandLine::Get(), TEXT("FPGPaintShot")))
+	if (bFromCommandLineMap && (FParse::Param(FCommandLine::Get(), TEXT("FPGPaintShot")) || FParse::Param(FCommandLine::Get(), TEXT("FPGExhaustShot"))))
 	{
 		StartPaintShotSequence();
 	}
@@ -713,6 +713,27 @@ void AFPGAircraftPawn::StartPaintShotSequence()
 	};
 	const FVector Front34(0.9, 0.8, 0.45);
 	const FVector Top(-0.25, 0.15, 1.0);
+	// 엔진 화염 확인 (D-39) — `-FPGExhaustShot`: 공회전 → 최대 출력 → 애프터버너를 뒤 3/4 · 옆에서 찍고 종료
+	if (FParse::Param(FCommandLine::Get(), TEXT("FPGExhaustShot")))
+	{
+		const FVector Rear34(-0.9, 0.7, 0.35), Side(-0.3, 1.0, 0.12);
+		const float Modes[] = { 0.f, 1.f, 2.f };
+		const TCHAR* Names[] = { TEXT("exhaust_1_idle"), TEXT("exhaust_2_full"), TEXT("exhaust_3_afterburner") };
+		float T = 4.f;
+		for (int32 i = 0; i < 3; ++i)
+		{
+			const float Mode = Modes[i];
+			const FString Name = Names[i];
+			At(T, [this, Mode]() { ExhaustPreview = Mode; });
+			At(T + 0.5f, [View, Rear34]() { View(Rear34, 40.f, -0.35, 2.0); });
+			At(T + 2.0f, [this, Name]() { TakeShot(Name + TEXT("_rear"), false); });
+			At(T + 2.5f, [View, Side]() { View(Side, 40.f, -0.6, 1.9); });
+			At(T + 4.0f, [this, Name]() { TakeShot(Name + TEXT("_side"), false); });
+			T += 4.5f;
+		}
+		At(T + 1.f, []() { FPlatformMisc::RequestExit(false, TEXT("FPGExhaustShot")); });
+		return;
+	}
 	// 단계마다: 상태 바꾸기 → 앞 3/4 → 위
 	struct FStep { const TCHAR* Name; TFunction<void()> Apply; };
 	TArray<FStep> Steps;
@@ -751,6 +772,7 @@ void AFPGAircraftPawn::Tick(float DeltaSeconds)
 	}
 
 	SimTime += DeltaSeconds;
+	UpdateExhaust(DeltaSeconds);   // 화면 효과만 — 시뮬레이션과 무관 (D-39)
 
 	// ── 1. 입력 수집 ─────────────────────────────────────────
 	FFPGMove Move;
@@ -1181,8 +1203,6 @@ void AFPGAircraftPawn::BuildBody(FName ForAircraft)
 		Attach(Body);
 	}
 
-	UStaticMesh* Cyl = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-	UStaticMesh* Cone = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cone.Cone"));
 	UStaticMesh* Sphere = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	auto Prop = [&](UStaticMesh* Mesh, UMaterialInstanceDynamic* Mat, const FVector& Center, const FVector& SizeCm, const FRotator& Rot)
 	{
@@ -1195,16 +1215,9 @@ void AFPGAircraftPawn::BuildBody(FName ForAircraft)
 		C->SetRelativeScale3D(SizeCm / (Mesh->GetBounds().BoxExtent * 2.0));
 		Attach(C);
 	};
-	const FRotator AlongX(-90.f, 0.f, 0.f);   // 원통·원뿔의 +Z 를 기수(+X)로 → 뒤로는 Pitch +90
 
-	// 엔진 — 노즐 안쪽 발광 원판 + 반투명 화염 원뿔
-	TArray<FVector> Nozzles; float NozzleR = 30.f;
-	FPGAircraftBody::GetNozzles(ForAircraft, Nozzles, NozzleR);
-	for (const FVector& N : Nozzles)
-	{
-		Prop(Cyl, Make(this, EKind::Glow, FLinearColor(1.f, 0.55f, 0.2f) * 10.f), N + FVector(12, 0, 0), FVector(NozzleR * 1.7f, NozzleR * 1.7f, 10.f), AlongX);
-		Prop(Cone, Make(this, EKind::Glass, FLinearColor(1.f, 0.6f, 0.25f, 0.28f)), N - FVector(90, 0, 0), FVector(NozzleR * 1.6f, NozzleR * 1.6f, 180.f), FRotator(90.f, 0.f, 0.f));
-	}
+	// 엔진 화염·애프터버너 (D-39) — 출력·부스트·피격 상태에 따라 매 틱 바뀝니다 (UpdateExhaust)
+	BuildExhaust(Body, ForAircraft);
 
 	// 항법등 — 왼쪽 빨강 · 오른쪽 초록 (어느 쪽으로 기울었는지 멀리서도 읽힘)
 	FVector TipL, TipR;

@@ -10,6 +10,8 @@ C++ 쪽 접근: Source/FPG/Core/Visual/FPGMaterials.h — 에셋이 없으면 �
 파라미터 이름 "Color" 는 기존 코드(BasicShapeMaterial 시절)와 호환되도록 그대로 씁니다.
 """
 
+import os
+
 import unreal
 
 PATH = "/Game/FPG/Materials"
@@ -179,6 +181,39 @@ def build_glow():
     m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
     color = vec(m, "Color", (1, 1, 1, 1), -400, 0)
     MEL.connect_material_property(color, "", MP.MP_EMISSIVE_COLOR)
+    finish(m, n)
+
+
+# ── M_FPG_Flame — 엔진 화염·애프터버너 (2026-12-06, D-39) ───────────────────────
+# 가산 반투명 + 무조명 + 양면. 메시는 FPGAircraftBody::GetFlameMesh (UV.x = 노즐 0 → 꼬리 1, UV.y = 둘레).
+# 파라미터: Color(HDR) · Intensity · Fade(꼬리 쪽으로 어두워지는 지수, 0 = 고르게) · Seed(기체마다 다른 일렁임)
+# 앞·뒷면이 함께 더해져 덩어리처럼 보이고, 뒤에서 봐도 0.35 밑으로는 어두워지지 않게 합니다 (추격 카메라).
+def build_flame():
+    n = "M_FPG_Flame"
+    m = new_material(n)
+    m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_ADDITIVE)
+    m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    m.set_editor_property("two_sided", True)
+    color = vec(m, "Color", (1.0, 0.5, 0.15, 1), -700, 0)
+    inten = scal(m, "Intensity", 1.0, -700, 120)
+    fade = scal(m, "Fade", 1.5, -700, 200)
+    seed = scal(m, "Seed", 0.0, -700, 280)
+    uv = node(m, unreal.MaterialExpressionTextureCoordinate, -700, 360)
+    t = node(m, unreal.MaterialExpressionTime, -700, 440)
+    nrm = node(m, unreal.MaterialExpressionVertexNormalWS, -700, 520)
+    cam = node(m, unreal.MaterialExpressionCameraVectorWS, -700, 600)
+    em = custom(m, HASH + VNOISE + """
+float u = saturate(UV.x);
+float a = UV.y * 6.2831853;
+float along = pow(max(1.0 - u, 0.001), Fd);
+float n1 = fpg_vn(float2(u * 7.0 - T * 13.0 + cos(a) * 1.3, sin(a) * 1.3 + S));
+float n2 = fpg_vn(float2(u * 19.0 - T * 31.0 + cos(a) * 2.1, sin(a) * 2.1 + S * 1.7));
+float flick = 0.55 + 0.6 * n1 + 0.3 * n2;
+float facing = 0.35 + 0.65 * pow(saturate(abs(dot(normalize(N), normalize(V)))), 0.7);
+return C.rgb * I * along * flick * facing;
+""" + UNVNOISE + UNHASH, [("C", color, ""), ("I", inten, ""), ("Fd", fade, ""), ("S", seed, ""), ("UV", uv, ""),
+                          ("T", t, ""), ("N", nrm, ""), ("V", cam, "")], F3, -300, 200)
+    MEL.connect_material_property(em, "", MP.MP_EMISSIVE_COLOR)
     finish(m, n)
 
 
@@ -595,11 +630,17 @@ return lerp(B, c, step(0.5, On));
     finish(m, n)
 
 
+ONLY = [s.strip().lower() for s in os.environ.get("FPG_MAT_ONLY", "").split(",") if s.strip()]
+
+
 def main():
     if not EAL.does_directory_exist(PATH):
         EAL.make_directory(PATH)
-    for build in (build_surface, build_aircraft, build_aircraft_tex, build_glow, build_glass, build_water, build_terrain, build_ground, build_building,
+    for build in (build_surface, build_aircraft, build_aircraft_tex, build_glow, build_glass, build_flame, build_water, build_terrain, build_ground, build_building,
                   build_facade, build_window, build_foliage):
+        # FPG_MAT_ONLY=flame,glow — 일부만 다시 만들기 (나머지 .uasset 을 건드리지 않음)
+        if ONLY and build.__name__[len("build_"):] not in ONLY:
+            continue
         build()
     unreal.log("FPG materials: all done")
 

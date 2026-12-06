@@ -42,6 +42,12 @@ namespace FPGAircraftBody
 	 */
 	FPG_API UStaticMesh* GetMesh(FName AircraftId);
 
+	/**
+	 * 엔진 화염 메시 (D-39) — 원점(노즐)에서 -X 로 길이 1, 뿌리 반지름 1 (스케일로 늘림). UV.x = 노즐 0 → 꼬리 1.
+	 * bSpindle = 양 끝이 뾰족한 방추 (애프터버너 충격파 마디). 재질은 FPGMaterials::EKind::Flame.
+	 */
+	FPG_API UStaticMesh* GetFlameMesh(bool bSpindle = false);
+
 	/** 엔진 노즐 중심 (cm, 기체 로컬). 분사광 위치. */
 	FPG_API void GetNozzles(FName AircraftId, TArray<FVector>& Out, float& OutRadiusCm);
 

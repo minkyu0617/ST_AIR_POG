@@ -21,6 +21,7 @@ namespace
 		case FPGMaterials::EKind::Foliage:  return TEXT("/Game/FPG/Materials/M_FPG_Foliage.M_FPG_Foliage");
 		case FPGMaterials::EKind::Window:   return TEXT("/Game/FPG/Materials/M_FPG_Window.M_FPG_Window");
 		case FPGMaterials::EKind::AircraftTex: return TEXT("/Game/FPG/Materials/M_FPG_AircraftTex.M_FPG_AircraftTex");
+		case FPGMaterials::EKind::Flame:    return TEXT("/Game/FPG/Materials/M_FPG_Flame.M_FPG_Flame");
 		}
 		return nullptr;
 	}
@@ -30,7 +31,8 @@ namespace
 		switch (Kind)
 		{
 		case FPGMaterials::EKind::Glow:  return TEXT("/Engine/EngineMaterials/EmissiveMeshMaterial.EmissiveMeshMaterial");
-		case FPGMaterials::EKind::Glass: return TEXT("/Engine/EngineDebugMaterials/M_SimpleTranslucent.M_SimpleTranslucent");
+		case FPGMaterials::EKind::Glass:
+		case FPGMaterials::EKind::Flame: return TEXT("/Engine/EngineDebugMaterials/M_SimpleTranslucent.M_SimpleTranslucent");
 		default:                         return TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial");
 		}
 	}
