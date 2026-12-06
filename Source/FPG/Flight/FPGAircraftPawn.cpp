@@ -1138,53 +1138,13 @@ void AFPGAircraftPawn::BuildBody(FName ForAircraft)
 	UStaticMeshComponent* Body = NewObject<UStaticMeshComponent>(this);
 	Body->SetStaticMesh(FPGAircraftBody::GetMesh(ForAircraft));
 	using namespace FPGMaterials;
-	const FLinearColor Base(FColor::FromHex(Sh.Base)), WingC(FColor::FromHex(Sh.Wing));
 	// 팀전이면 강조색(꼬리·날개 끝 띠) 자리를 팀 색으로 — 고유 색 자리를 쓰므로 기체 실루엣은 그대로 (D-35)
 	const UFPGDataRegistry* InsigniaReg = GetGameInstance() ? GetGameInstance()->GetSubsystem<UFPGDataRegistry>() : nullptr;
 	const FLinearColor Acc = (TeamIndex >= 0 && InsigniaReg) ? InsigniaReg->GetTeamColor(TeamIndex) : FLinearColor(FColor::FromHex(Sh.Acc));
-	// 가져온 Blender 모델은 슬롯 이름으로, 절차적 메시는 순서로 찾습니다
-	auto Paint = [&](int32 Sec, UMaterialInterface* M)
-	{
-		const int32 ByName = Body->GetMaterialIndex(FName(FPGAircraftBody::SlotName(Sec)));
-		Body->SetMaterial(ByName != INDEX_NONE ? ByName : Sec, M);
-	};
 	// 기체 도장 (D-38) — DT_Paint 색. 없으면 기체 고유 도장
 	FLinearColor PaintLin = FLinearColor::Black;
 	const bool bPaint = InsigniaReg && InsigniaReg->GetPaintColor(PaintId, PaintLin);
-	UMaterialInterface* TexBase = FPGAircraftBody::HasTextures(ForAircraft) ? FPGMaterials::Get(EKind::AircraftTex) : nullptr;
-	if (TexBase)
-	{
-		// 실사화 모델 — 구운 텍스처 하나를 모든 슬롯이 나눠 씁니다. 3D 뷰어 시안과 같은 식으로 색만 바꿈.
-		UTexture2D* TexC = FPGAircraftBody::GetTexture(ForAircraft, TEXT("BaseColor"));
-		UTexture2D* TexR = FPGAircraftBody::GetTexture(ForAircraft, TEXT("Roughness"));
-		UTexture2D* TexN = FPGAircraftBody::GetTexture(ForAircraft, TEXT("Normal"));
-		auto Tex = [&](int32 Sec, float Metallic, bool bOn, const FLinearColor& Target)
-		{
-			UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(TexBase, this);
-			M->SetTextureParameterValue(TEXT("BaseColorTex"), TexC);
-			M->SetTextureParameterValue(TEXT("RoughnessTex"), TexR);
-			M->SetTextureParameterValue(TEXT("NormalTex"), TexN);
-			M->SetScalarParameterValue(TEXT("Metallic"), Metallic);
-			M->SetScalarParameterValue(TEXT("PaintOn"), bOn ? 1.f : 0.f);
-			M->SetScalarParameterValue(TEXT("RefLum"), FPGAircraftBody::RefLum(FPGAircraftBody::BakedColor(ForAircraft, Sec)));
-			M->SetVectorParameterValue(TEXT("PaintColor"), Target);
-			M->SetVectorParameterValue(TEXT("RimColor"), FPaint::Jet().Rim);
-			return M;
-		};
-		const FLinearColor PaintT = FPGAircraftBody::PaintTarget(PaintLin, 0.40f);
-		Paint(FPGAircraftBody::SecBody, Tex(FPGAircraftBody::SecBody, 0.05f, bPaint, PaintT));
-		Paint(FPGAircraftBody::SecWing, Tex(FPGAircraftBody::SecWing, 0.05f, bPaint, PaintT * 0.9f));
-		Paint(FPGAircraftBody::SecAccent, Tex(FPGAircraftBody::SecAccent, 0.05f, TeamIndex >= 0, FPGAircraftBody::PaintTarget(Acc, 0.30f)));
-		Paint(FPGAircraftBody::SecMetal, Tex(FPGAircraftBody::SecMetal, 0.9f, false, FLinearColor::Black));
-	}
-	else
-	{
-		Paint(FPGAircraftBody::SecBody, MakeSurface(this, bPaint ? PaintLin : Base, FPaint::Jet(), EKind::Aircraft));
-		Paint(FPGAircraftBody::SecWing, MakeSurface(this, bPaint ? PaintLin * 0.9f : WingC, FPaint::Jet(), EKind::Aircraft));
-		Paint(FPGAircraftBody::SecAccent, MakeSurface(this, Acc, FPaint::Jet(), EKind::Aircraft));
-		Paint(FPGAircraftBody::SecMetal, MakeSurface(this, FLinearColor(0.06f, 0.06f, 0.065f), FPaint::Metal()));
-	}
-	Paint(FPGAircraftBody::SecCanopy, MakeSurface(this, FLinearColor(0.02f, 0.05f, 0.09f), FPaint::Canopy()));
+	FPGAircraftBody::PaintBody(Body, ForAircraft, this, bPaint ? &PaintLin : nullptr, Acc, TeamIndex >= 0);
 	if (!EmblemCode.IsEmpty())
 	{
 		// 엠블럼 자리를 찾는 선 추적용 — 질의만, 모든 채널 무시 (게임플레이 충돌은 Hull 이 맡음)

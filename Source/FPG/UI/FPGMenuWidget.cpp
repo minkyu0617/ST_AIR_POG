@@ -9,6 +9,7 @@
 #include "Modes/FPGFrontEndGameMode.h"
 #include "Net/FPGRoomSubsystem.h"
 #include "UI/FPGLobbyWidget.h"
+#include "UI/FPGTeamSelectWidget.h"
 #include "UI/FPGPilotPreview.h"
 #include "Pilots/FPGPilotAppearance.h"
 #include "Pilots/FPGPilotStudio.h"
@@ -1921,6 +1922,13 @@ void UFPGMenuWidget::ShowPageForCapture(int32 Index)
 			R->Advance(3.f);    // 봇 몇 명은 확정한 모습으로
 		}
 		if (Lobby) { Lobby->ClearToasts(); }
+	}
+	else if (Index == 13)
+	{
+		// 전투기 선택 화면 (D-40) — 다른 기체를 고르고 아이템 1번 칸 격자를 연 모습
+		Page = EPage::Lobby;
+		if (UFPGRoomSubsystem* R = UFPGRoomSubsystem::Get(this)) { R->RequestSetPick(R->GetLocalId(), NAME_None, TEXT("AIRCRAFT_DART"), {}); }
+		if (Lobby && Lobby->GetTeamSelect()) { Lobby->GetTeamSelect()->DemoItemPicker(0); }
 	}
 	Refresh();
 }

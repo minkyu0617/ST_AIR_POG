@@ -125,6 +125,7 @@ bool UFPGDataRegistry::LoadFromDirectory(const FString& Directory, TArray<FStrin
 	TeamTable        = LoadTable(Directory, TEXT("DT_Team"),        FFPGTeamRow::StaticStruct(),       OutProblems);
 	SquadronTable    = LoadTable(Directory, TEXT("DT_Squadron"),    FFPGSquadronPresetRow::StaticStruct(), OutProblems);
 	PaintTable       = LoadTable(Directory, TEXT("DT_Paint"),       FFPGPaintRow::StaticStruct(),      OutProblems);
+	TeamRoleTable    = LoadTable(Directory, TEXT("DT_TeamRole"),    FFPGTeamRoleRow::StaticStruct(),   OutProblems);
 
 	// DT_Map·DT_Enemy·DT_LevelCurve 는 아직 읽지 않습니다. 그 값을 쓰는 시스템
 	// (맵 선택·적기·진행도)을 만들 때 여기에 한 줄씩 추가하십시오.
@@ -284,6 +285,22 @@ TArray<FName> UFPGDataRegistry::GetEmblemPartIds(FName Kind) const
 		if (Row && Row->Kind == Kind) { Out.Add(Id); }
 	}
 	return Out;
+}
+
+const FFPGTeamRoleRow* UFPGDataRegistry::FindTeamRole(FName Id) const
+{
+	return TeamRoleTable ? TeamRoleTable->FindRow<FFPGTeamRoleRow>(Id, TEXT("FindTeamRole"), false) : nullptr;
+}
+
+TArray<FName> UFPGDataRegistry::GetTeamRoleIds() const
+{
+	return TeamRoleTable ? TeamRoleTable->GetRowNames() : TArray<FName>();
+}
+
+FName UFPGDataRegistry::GetTeamRoleForSlot(int32 Slot) const
+{
+	const TArray<FName> Ids = GetTeamRoleIds();
+	return Ids.IsValidIndex(Slot) ? Ids[Slot] : NAME_None;
 }
 
 TArray<FName> UFPGDataRegistry::GetTeamIds() const

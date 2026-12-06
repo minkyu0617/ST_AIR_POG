@@ -383,6 +383,47 @@ struct FFPGTeamRow : public FTableRowBase
 };
 
 /**
+ * DT_TeamRole.csv — 5:5 팀전 역할 (D-40, 잠정). 행 순서 = 팀 안 자리 순서 (자리 k → 역할 k).
+ * 이름(DisplayName·ClassName)은 가제 — 바꿀 때 이 표만 고칩니다. 코드는 Id 만 씁니다.
+ * 수치 열은 역할 능력 설계값입니다. ⚠️ 2026-12-06 현재 전투기 선택 화면 표시만 쓰고 게임 규칙엔 아직 반영 전.
+ */
+USTRUCT(BlueprintType)
+struct FFPGTeamRoleRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	/** 역할 이름 (가제) — 예: 워처 */
+	UPROPERTY(EditAnywhere) FString DisplayName;
+	/** 기종 분류 — 예: 정찰기 */
+	UPROPERTY(EditAnywhere) FString ClassName;
+	/** 영문 대문자 표기 (기본 폰트 영역) */
+	UPROPERTY(EditAnywhere) FString Label;
+	/** 역할 아이콘 글자 한 개 (KS X 1001 도형 — 기본 폰트 CJK 폴백에 있음) */
+	UPROPERTY(EditAnywhere) FString Glyph;
+	/** RRGGBB — 역할 아이콘 색 */
+	UPROPERTY(EditAnywhere) FString Color;
+	/** 한 줄 설명 — 수치는 넣지 않습니다 (아래 열에서 붙임) */
+	UPROPERTY(EditAnywhere) FString Summary;
+	/** 적 탐지 반경 (km) */
+	UPROPERTY(EditAnywhere) float DetectRadiusKm = 10.f;
+	/** 적 탐지에 잡히지 않음 */
+	UPROPERTY(EditAnywhere) bool bStealth = false;
+	/** 스텔스여도 적 본부 이 반경(km) 안에서는 드러남. 0 = 해당 없음 */
+	UPROPERTY(EditAnywhere) float RevealRadiusKm = 0.f;
+	/** 기본 미사일 수 */
+	UPROPERTY(EditAnywhere) int32 MissileCount = 0;
+	UPROPERTY(EditAnywhere) bool bGun = false;
+	/** 고유 무기 이름. 비면 없음 */
+	UPROPERTY(EditAnywhere) FString SpecialName;
+	/** 고유 무기 쿨타임 (초) */
+	UPROPERTY(EditAnywhere) float SpecialCooldown = 0.f;
+	/** 고유 무기 폭발 반경 (m). 0 = 직격 */
+	UPROPERTY(EditAnywhere) float SpecialRadiusM = 0.f;
+	/** 고유 무기가 아군에게도 피해 */
+	UPROPERTY(EditAnywhere) bool bFriendlyFire = false;
+};
+
+/**
  * DT_Paint.csv — 기체 도장 (D-38). 외형 전용 (P8) — 능력치·가격 열을 두지 않습니다.
  * 한 사람의 도장이 모든 기체에 적용됩니다. Color 가 비면 기체 고유 도장(구운 텍스처 그대로).
  * 팀전에서도 도장은 그대로이고, 꼬리 끝·날개 끝·미사일 머리(Accent)만 팀 색이 됩니다.

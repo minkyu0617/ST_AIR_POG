@@ -1,6 +1,9 @@
 #include "Flight/FPGAircraftBody.h"
 
 #include "Core/Visual/FPGMeshBuilder.h"
+#include "Core/Visual/FPGMaterials.h"
+#include "Components/StaticMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
 
@@ -407,5 +410,56 @@ namespace FPGAircraftBody
 		Bld.AddMesh(0, P, N, UV, Tris);
 		Slot = Bld.Build(bSpindle ? TEXT("FPGFlameSpindle") : TEXT("FPGFlame"));
 		return Slot;
+	}
+
+	void PaintBody(UStaticMeshComponent* Body, FName Id, UObject* Outer,
+		const FLinearColor* PaintLin, const FLinearColor& Accent, bool bAccentPaint)
+	{
+		if (!Body) { return; }
+		using namespace FPGMaterials;
+		const FShape& Sh = ShapeFor(Id);
+		const FLinearColor Base(FColor::FromHex(Sh.Base)), WingC(FColor::FromHex(Sh.Wing));
+		// 가져온 Blender 모델은 슬롯 이름으로, 절차적 메시는 순서로 찾습니다
+		auto Paint = [&](int32 Sec, UMaterialInterface* M)
+		{
+			const int32 ByName = Body->GetMaterialIndex(FName(SlotName(Sec)));
+			Body->SetMaterial(ByName != INDEX_NONE ? ByName : Sec, M);
+		};
+		const bool bPaint = PaintLin != nullptr;
+		const FLinearColor PaintC = bPaint ? *PaintLin : FLinearColor::Black;
+		UMaterialInterface* TexBase = HasTextures(Id) ? Get(EKind::AircraftTex) : nullptr;
+		if (TexBase)
+		{
+			// 실사화 모델 — 구운 텍스처 하나를 모든 슬롯이 나눠 씁니다. 3D 뷰어 시안과 같은 식으로 색만 바꿈.
+			UTexture2D* TexC = GetTexture(Id, TEXT("BaseColor"));
+			UTexture2D* TexR = GetTexture(Id, TEXT("Roughness"));
+			UTexture2D* TexN = GetTexture(Id, TEXT("Normal"));
+			auto Tex = [&](int32 Sec, float Metallic, bool bOn, const FLinearColor& Target)
+			{
+				UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(TexBase, Outer);
+				M->SetTextureParameterValue(TEXT("BaseColorTex"), TexC);
+				M->SetTextureParameterValue(TEXT("RoughnessTex"), TexR);
+				M->SetTextureParameterValue(TEXT("NormalTex"), TexN);
+				M->SetScalarParameterValue(TEXT("Metallic"), Metallic);
+				M->SetScalarParameterValue(TEXT("PaintOn"), bOn ? 1.f : 0.f);
+				M->SetScalarParameterValue(TEXT("RefLum"), RefLum(BakedColor(Id, Sec)));
+				M->SetVectorParameterValue(TEXT("PaintColor"), Target);
+				M->SetVectorParameterValue(TEXT("RimColor"), FPaint::Jet().Rim);
+				return M;
+			};
+			const FLinearColor PaintT = PaintTarget(PaintC, 0.40f);
+			Paint(SecBody, Tex(SecBody, 0.05f, bPaint, PaintT));
+			Paint(SecWing, Tex(SecWing, 0.05f, bPaint, PaintT * 0.9f));
+			Paint(SecAccent, Tex(SecAccent, 0.05f, bAccentPaint, PaintTarget(Accent, 0.30f)));
+			Paint(SecMetal, Tex(SecMetal, 0.9f, false, FLinearColor::Black));
+		}
+		else
+		{
+			Paint(SecBody, MakeSurface(Outer, bPaint ? PaintC : Base, FPaint::Jet(), EKind::Aircraft));
+			Paint(SecWing, MakeSurface(Outer, bPaint ? PaintC * 0.9f : WingC, FPaint::Jet(), EKind::Aircraft));
+			Paint(SecAccent, MakeSurface(Outer, Accent, FPaint::Jet(), EKind::Aircraft));
+			Paint(SecMetal, MakeSurface(Outer, FLinearColor(0.06f, 0.06f, 0.065f), FPaint::Metal()));
+		}
+		Paint(SecCanopy, MakeSurface(Outer, FLinearColor(0.02f, 0.05f, 0.09f), FPaint::Canopy()));
 	}
 }

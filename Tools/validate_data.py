@@ -45,6 +45,7 @@ EXPECTED_TABLES = [
     "DT_Pilot", "DT_PilotGear",  # 조종사·헬멧/옷 (D-34, docs/17 §17.15) — 외형 전용
     "DT_Emblem", "DT_Team", "DT_Squadron",  # 부대 엠블럼·팀 색·시안 부대 (D-35, docs/17 §17.16) — 외형 전용
     "DT_Paint",  # 기체 도장 (D-38, docs/17 §17.17) — 외형 전용
+    "DT_TeamRole",  # 5:5 팀전 역할 (D-40, 잠정)
 ]
 
 EMBLEM_KINDS = {"Frame", "Symbol", "Color"}
@@ -533,6 +534,33 @@ def extra_paint(tables: dict[str, list[dict]], report: Report) -> None:
     report.finish("E9")
 
 
+def extra_team_roles(tables: dict[str, list[dict]], report: Report) -> None:
+    """E10. 팀전 역할 (D-40) — 팀 인원(5)만큼, Label 영문 대문자, Glyph 한 글자, 색 형식, 수치 0 이상, 고유 무기 쿨타임."""
+    rows = tables.get("DT_TeamRole", [])
+    if len(rows) != 5:
+        report.fail("E10", f"DT_TeamRole: 역할 {len(rows)}개 (5:5 팀전은 5개 — 자리 k → 역할 k)")
+    labels: set[str] = set()
+    for i, row in enumerate(rows, start=2):
+        rid = row.get("Id", "")
+        label = row.get("Label", "")
+        if not re.fullmatch(r"[A-Z0-9]{2,10}", label):
+            report.fail("E10", f"DT_TeamRole:{i}: {rid} Label='{label}' 는 영문 대문자·숫자 2~10자")
+        if label in labels:
+            report.fail("E10", f"DT_TeamRole:{i}: {rid} Label 중복")
+        labels.add(label)
+        if len(row.get("Glyph", "")) != 1:
+            report.fail("E10", f"DT_TeamRole:{i}: {rid} Glyph 는 한 글자")
+        if not re.fullmatch(r"[0-9A-Fa-f]{6}", row.get("Color", "")):
+            report.fail("E10", f"DT_TeamRole:{i}: {rid} Color 는 RRGGBB")
+        for col in ("DetectRadiusKm", "RevealRadiusKm", "MissileCount", "SpecialCooldown", "SpecialRadiusM"):
+            v = to_float(row.get(col, ""))
+            if v is None or v < 0:
+                report.fail("E10", f"DT_TeamRole:{i}: {rid} {col} 는 0 이상 숫자")
+        if row.get("SpecialName", "") and (to_float(row.get("SpecialCooldown", "")) or 0) <= 0:
+            report.fail("E10", f"DT_TeamRole:{i}: {rid} 고유 무기가 있으면 SpecialCooldown > 0")
+    report.finish("E10")
+
+
 def extra_numeric_sanity(tables: dict[str, list[dict]], report: Report) -> None:
     """E3. 음수가 들어오면 안 되는 열에 음수가 있는가.
 
@@ -594,6 +622,7 @@ def main() -> int:
         rule_v6_drop_rate, rule_v8_unlock_level, rule_v9_speed_order,
         rule_v10_mode_mask, extra_enums, extra_level_curve, extra_flight_keys,
         extra_health_keys, extra_numeric_sanity, extra_pilots, extra_squadron, extra_paint,
+        extra_team_roles,
     ):
         rule(tables, report)
 

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 
 class UStaticMesh;
+class UStaticMeshComponent;
 class UTexture2D;
 
 /**
@@ -75,6 +76,13 @@ namespace FPGAircraftBody
 	FPG_API FLinearColor PaintTarget(const FLinearColor& Linear, float Cap);
 	/** 재질 RefLum — 구운 도장 색의 선형 밝기 (굽기 상한 0.30). */
 	FPG_API float RefLum(const FLinearColor& Linear);
+
+	/**
+	 * 기체 메시 컴포넌트에 재질을 입힙니다 (폰·전투기 선택 화면 초상 스튜디오 공용).
+	 * PaintLin = DT_Paint 색(선형), nullptr 이면 기체 고유 도장. Accent = 강조색 자리 색, bAccentPaint = 실사화 텍스처에서도 강조색을 칠할지(팀전).
+	 */
+	FPG_API void PaintBody(UStaticMeshComponent* Body, FName AircraftId, UObject* Outer,
+		const FLinearColor* PaintLin, const FLinearColor& Accent, bool bAccentPaint);
 
 	/** 좌우 날개 끝 (cm, 기체 로컬) — 항법등. */
 	FPG_API void GetWingTips(FName AircraftId, FVector& OutLeft, FVector& OutRight);

@@ -31,6 +31,8 @@ public:
 	void DemoChangeMap();
 	/** 자동 촬영용 — 떠 있는 토스트를 바로 지웁니다 (출격 준비 화면을 가리지 않게). */
 	void ClearToasts() { Toasts.Reset(); RebuildToasts(); }
+	/** 팀전 전투기 선택 화면 (자동 촬영용). */
+	class UFPGTeamSelectWidget* GetTeamSelect() const { return TeamSelect; }
 
 protected:
 	virtual void BuildTree() override;

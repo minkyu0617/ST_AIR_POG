@@ -1,0 +1,6 @@
+Id,DisplayName,ClassName,Label,Glyph,Color,Summary,DetectRadiusKm,bStealth,RevealRadiusKm,MissileCount,bGun,SpecialName,SpecialCooldown,SpecialRadiusM,bFriendlyFire
+ROLE_RECON,워처,정찰기,WATCHER,◎,5CC8FF,넓은 탐지 범위로 적과 오브젝트를 찾아 아군에게 알립니다.,50,false,0,2,true,,0,0,false
+ROLE_ASSASSIN,섀도,암살기,SHADE,◆,B57BFF,스텔스 — 정찰기를 포함한 적의 탐지에 잡히지 않습니다. 쿨타임마다 유도 미사일.,10,true,0,2,true,유도 미사일,60,0,false
+ROLE_STRIKER,노바,대형 미사일기,NOVA,★,FF8A1F,대형 미사일을 쏘고 맞히거나 폭파 버튼을 누르면 넓은 범위가 폭발합니다. 아군도 피해를 입습니다.,10,false,0,0,false,대형 미사일,90,1000,true
+ROLE_VANGUARD,랜서,선봉기,LANCER,▲,FFC23D,적 본부(골인 지점)에 닿으면 승리합니다. 기본 스텔스지만 적 정찰기 탐지 범위와 적 본부 근처에서는 드러납니다.,10,true,2,0,false,,0,0,false
+ROLE_INTERCEPTOR,가디언,요격기,GUARDIAN,◈,4BE3C1,근접 신관 미사일 — 터진 자리 주변의 적에게 피해를 줍니다. 기관총.,10,false,0,0,true,근접 신관 미사일,10,200,false

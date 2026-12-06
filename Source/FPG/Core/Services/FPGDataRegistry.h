@@ -35,6 +35,12 @@ public:
 	/** 부대 엠블럼 조각 · 팀 색 · 시안 부대 (D-35). */
 	const FFPGEmblemPartRow* FindEmblemPart(FName Id) const;
 	const FFPGTeamRow* FindTeam(FName Id) const;
+	/** DT_TeamRole (D-40) — 팀전 역할. */
+	const FFPGTeamRoleRow* FindTeamRole(FName Id) const;
+	/** 역할 ID (CSV 순서 = 팀 안 자리 순서). */
+	TArray<FName> GetTeamRoleIds() const;
+	/** 팀 안 k 번째 자리의 역할 (자리가 역할 수보다 많으면 NAME_None). */
+	FName GetTeamRoleForSlot(int32 Slot) const;
 	const FFPGSquadronPresetRow* FindSquadronPreset(FName Id) const;
 	/** 기체 도장 (D-38). */
 	const FFPGPaintRow* FindPaint(FName Id) const;
@@ -148,6 +154,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UDataTable> PilotGearTable;
 	UPROPERTY(Transient) TObjectPtr<UDataTable> EmblemTable;
 	UPROPERTY(Transient) TObjectPtr<UDataTable> TeamTable;
+	UPROPERTY(Transient) TObjectPtr<UDataTable> TeamRoleTable;
 	UPROPERTY(Transient) TObjectPtr<UDataTable> SquadronTable;
 	UPROPERTY(Transient) TObjectPtr<UDataTable> PaintTable;
 };
