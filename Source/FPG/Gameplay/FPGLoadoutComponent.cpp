@@ -128,13 +128,20 @@ FFPGFlightModifiers UFPGLoadoutComponent::GetBuffModifiers() const
 
 float UFPGLoadoutComponent::GetBuffRemaining() const { return FMath::Max(0.f, BuffUntil - Now()); }
 
+bool UFPGLoadoutComponent::AreAllies(const AFPGAircraftPawn* A, const AFPGAircraftPawn* B)
+{
+	return A && B && A != B && A->GetTeam() >= 0 && A->GetTeam() == B->GetTeam();
+}
+
 TArray<AFPGAircraftPawn*> UFPGLoadoutComponent::GetEnemies() const
 {
 	TArray<AFPGAircraftPawn*> Out;
 	if (!GetWorld()) { return Out; }
+	// 팀전 (D-37) — 같은 팀은 적이 아닙니다 (락온·봇 표적·범위 피해 전부 이 목록을 씁니다).
+	const AFPGAircraftPawn* Me = GetPawn();
 	for (TFPGActorIterator<AFPGAircraftPawn> It(GetWorld()); It; ++It)
 	{
-		if (*It != GetOwner() && It->GetHealth() && !It->GetHealth()->IsDead() && !It->IsHidden()) { Out.Add(*It); }
+		if (*It != GetOwner() && It->GetHealth() && !It->GetHealth()->IsDead() && !It->IsHidden() && !AreAllies(Me, *It)) { Out.Add(*It); }
 	}
 	return Out;
 }
@@ -245,6 +252,8 @@ float UFPGLoadoutComponent::DealDamage(AActor* Victim, float Amount, AActor* Att
 {
 	AFPGAircraftPawn* P = Cast<AFPGAircraftPawn>(Victim);
 	if (!P || !P->HasAuthority() || !P->GetHealth()) { return 0.f; }
+	// 아군 오사 없음 (DT_Mode BattleTeam.AllowFriendlyFire=false, docs/04) — 팀이 같으면 피해 0.
+	if (P != Attacker && AreAllies(P, Cast<AFPGAircraftPawn>(Attacker))) { return 0.f; }
 
 	if (UFPGLoadoutComponent* VL = P->GetLoadout())
 	{

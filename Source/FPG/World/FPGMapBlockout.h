@@ -77,6 +77,17 @@ public:
 	/** 전투 공역 경계 (Zone/Boundary). 없으면 false. */
 	bool GetBoundary(FVector& OutCenter, double& OutRadius) const;
 
+	/** 팀전 거점 링 (DT_MapLayout Zone/TeamBase, D-37). 월드 cm. 맵이 팀전 거점을 갖지 않으면 false. */
+	struct FTeamBase
+	{
+		int32 Team = 0;
+		FVector Center = FVector::ZeroVector;
+		double Radius = 0.0;
+		double HalfHeight = 0.0;
+		FString Label;
+	};
+	bool GetTeamBases(TArray<FTeamBase>& Out) const;
+
 	/** 우주 맵인가 (DT_MapLayout 에 Zone/Space 행이 있음, D-36). Build() 후에 유효. */
 	bool IsSpaceMap() const { return bSpaceMap; }
 	/** 이 맵의 태양(항성) 방향광 회전 — ApplyMood 와 같은 값 */

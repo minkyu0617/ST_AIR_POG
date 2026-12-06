@@ -42,6 +42,20 @@ struct FFPGHudSlotView
 	FLinearColor GradeColor = FLinearColor::Transparent;
 };
 
+/** 미니맵 표식 (팀전 아군·거점, D-37). 위치는 월드 cm. */
+struct FFPGMinimapMark
+{
+	enum class EKind : uint8 { Ally, Enemy, Base, TargetBase };
+	EKind Kind = EKind::Ally;
+	FVector World = FVector::ZeroVector;
+	float YawDeg = 0.f;
+	FLinearColor Color = FLinearColor::White;
+	/** 아군 콜사인 앞글자 · 거점 이름. */
+	FString Label;
+	/** 범위 밖이면 테두리에 붙여 방향만 보여 줌 (거점). */
+	bool bClampToEdge = false;
+};
+
 UCLASS()
 class FPG_API UFPGHudWidget : public UUserWidget
 {
@@ -62,6 +76,9 @@ public:
 	/** 비행 거리 표시를 0으로. 리스폰 시 호출합니다. */
 	void ResetDistance();
 
+	/** 상단 중앙 "비행 거리 / 최고 기록" 판. 팀전은 같은 자리에 점수판을 그리므로 숨깁니다 (D-37). */
+	void SetDistancePanelVisible(bool bVisible);
+
 	/** 개발용 예시 슬롯(FPGDemoItems)을 쓰는 중이면 로드아웃으로 덮어쓰지 않습니다. */
 	void SetDemoSlots(bool bInDemo) { bDemoSlots = bInDemo; }
 
@@ -72,6 +89,18 @@ public:
 	/** docs/05 §5.3 — 미니맵 방향. 기본은 기수 정렬(false). 설정 메뉴가 생기면 연결합니다. */
 	void SetMinimapNorthUp(bool bNorthUp) { bMinimapNorthUp = bNorthUp; }
 	bool IsMinimapNorthUp() const { return bMinimapNorthUp; }
+
+	/**
+	 * 미니맵 표식 (팀전 — 아군 위치·우리 거점·목표 거점). 매 틱 다시 넣습니다.
+	 * Self = 내 기체 위치, RangeM = 미니맵 반지름이 나타내는 거리, SelfColor = 내 화살표 색(투명이면 기본).
+	 */
+	void SetMinimapMarks(TArray<FFPGMinimapMark>&& InMarks, const FVector& Self, float RangeM, const FLinearColor& SelfColor)
+	{
+		MinimapMarks = MoveTemp(InMarks);
+		MinimapSelf = Self;
+		MinimapRangeM = FMath::Max(RangeM, 100.f);
+		MinimapSelfColor = SelfColor;
+	}
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
@@ -109,6 +138,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> DistanceText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> BestText;
 	UPROPERTY(Transient) TObjectPtr<UProgressBar> RecordBar;
+	UPROPERTY(Transient) TObjectPtr<UWidget> DistancePanel;
+	bool bDistancePanelHidden = false;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> SpeedText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> HpStateText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> HpValueText;
@@ -150,6 +181,10 @@ private:
 	bool bShowSafeZone = false;
 	bool bMinimapNorthUp = false;
 	bool bDemoSlots = false;
+	TArray<FFPGMinimapMark> MinimapMarks;
+	FVector MinimapSelf = FVector::ZeroVector;
+	float MinimapRangeM = 4000.f;
+	FLinearColor MinimapSelfColor = FLinearColor::Transparent;
 	int32 LastCredits = -1;
 	int32 GainAmount = 0;
 	float GainUntil = -1.f;

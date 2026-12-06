@@ -1,6 +1,6 @@
-Id,GameModeClass,Lives,RespawnDelay,InvulnDuration,TimeLimitSec,SuddenDeathAtSec,HardCutSec,TeamCountMin,TeamCountMax,AllowFriendlyFire,ScoreTable,CountdownSec
-SingleEndurance,/Script/FPG.SingleEnduranceGameMode,1,0,0,0,0,0,0,0,false,,3
-SpeedSolo,/Script/FPG.SpeedRaceGameMode,-1,5.0,3.0,480,0,480,0,0,false,,3
-SpeedTeam,/Script/FPG.SpeedRaceGameMode,-1,5.0,3.0,480,0,480,2,5,false,10;8;6;5;4;3;2;1,3
-BattleFFA,/Script/FPG.BattleGameMode,3,8.0,3.0,360,360,480,0,0,false,,3
-BattleTeam,/Script/FPG.BattleGameMode,-1,8.0,3.0,360,360,480,2,5,false,,3
+Id,GameModeClass,Lives,RespawnDelay,InvulnDuration,TimeLimitSec,SuddenDeathAtSec,HardCutSec,TeamCountMin,TeamCountMax,AllowFriendlyFire,ScoreTable,CountdownSec,TeamSize,RoundsToWin,MaxRounds,SelectSec,IntermissionSec,StartItemCount
+SingleEndurance,/Script/FPG.SingleEnduranceGameMode,1,0,0,0,0,0,0,0,false,,3,0,0,0,0,0,0
+SpeedSolo,/Script/FPG.SpeedRaceGameMode,-1,5.0,3.0,480,0,480,0,0,false,,3,0,0,0,0,0,0
+SpeedTeam,/Script/FPG.SpeedRaceGameMode,-1,5.0,3.0,480,0,480,2,5,false,10;8;6;5;4;3;2;1,3,0,0,0,0,0,0
+BattleFFA,/Script/FPG.BattleGameMode,3,8.0,3.0,360,360,480,0,0,false,,3,0,0,0,0,0,0
+BattleTeam,/Script/FPG.BattleGameMode,1,0,3.0,600,0,600,2,2,false,,3,5,4,7,60,15,2

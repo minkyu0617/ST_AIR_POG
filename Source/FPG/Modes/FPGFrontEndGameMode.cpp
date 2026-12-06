@@ -248,7 +248,8 @@ void AFPGFrontEndPlayerController::TakeNextShot()
 		TEXT("0_title"),
 		TEXT("1_play"), TEXT("2_pilot_profile"), TEXT("3_pilot_aircraft"), TEXT("4_pilot_loadout"),
 		TEXT("5_env_graphics"), TEXT("6_env_sound"), TEXT("7_env_controls"),
-		TEXT("8_lobby"), TEXT("9_lobby_ready"), TEXT("10_practice"), TEXT("11_pilot_select"), TEXT("12_pilot_squadron") };
+		TEXT("8_lobby"), TEXT("9_lobby_ready"), TEXT("10_practice"), TEXT("11_pilot_select"), TEXT("12_pilot_squadron"),
+		TEXT("13_lobby_team_select") };
 	constexpr int32 NumShots = static_cast<int32>(UE_ARRAY_COUNT(Names));
 
 	const int32 Index = ShotStep / 2;

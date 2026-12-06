@@ -1,0 +1,578 @@
+#include "UI/FPGTeamScreens.h"
+
+#include "UI/FPGHUD.h"
+#include "UI/FPGHudWidget.h"
+#include "UI/FPGMenuWidget.h"
+#include "Core/Services/FPGDataRegistry.h"
+#include "Core/Types/FPGDataRowTypes.h"
+#include "Flight/FPGAircraftPawn.h"
+#include "Gameplay/FPGItemRules.h"
+#include "Gameplay/FPGMatchFlow.h"
+#include "Gameplay/FPGTeamMatchDirector.h"
+#include "Items/FPGItemVisuals.h"
+#include "Modes/FPGFrontEndGameMode.h"
+
+#include "Blueprint/WidgetTree.h"
+#include "Components/Border.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
+#include "Components/Image.h"
+#include "Components/ProgressBar.h"
+#include "Components/SizeBox.h"
+#include "Components/Spacer.h"
+#include "Components/TextBlock.h"
+#include "Components/UniformGridPanel.h"
+#include "Components/UniformGridSlot.h"
+#include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
+#include "Components/WidgetSwitcher.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "Misc/CommandLine.h"
+
+#define LOCTEXT_NAMESPACE "FPGTeamScreens"
+
+using namespace FPGHud;
+using namespace FPGUi;
+
+namespace
+{
+	UCanvasPanelSlot* FillSlot(UCanvasPanel* Root, UWidget* W)
+	{
+		UCanvasPanelSlot* S = Root->AddChildToCanvas(W);
+		S->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
+		S->SetOffsets(FMargin(0.f));
+		return S;
+	}
+
+	UCanvasPanelSlot* Pin(UCanvasPanel* Root, UWidget* W, const FVector2D& Anchor, const FVector2D& Offset = FVector2D::ZeroVector)
+	{
+		UCanvasPanelSlot* S = Root->AddChildToCanvas(W);
+		S->SetAnchors(FAnchors(Anchor.X, Anchor.Y));
+		S->SetAlignment(Anchor);
+		S->SetPosition(Offset);
+		S->SetAutoSize(true);
+		return S;
+	}
+
+	FText StatName(FPGTeamBattle::EStat S)
+	{
+		switch (S)
+		{
+		case FPGTeamBattle::EStat::Distance: return LOCTEXT("S_Dist", "주행거리");
+		case FPGTeamBattle::EStat::Damage:   return LOCTEXT("S_Dmg", "딜");
+		case FPGTeamBattle::EStat::Evades:   return LOCTEXT("S_Evade", "회피");
+		case FPGTeamBattle::EStat::Defense:  return LOCTEXT("S_Def", "방어");
+		case FPGTeamBattle::EStat::Assists:  return LOCTEXT("S_Assist", "도움");
+		case FPGTeamBattle::EStat::Kills:    return LOCTEXT("S_Kill", "처치");
+		default: return FText::GetEmpty();
+		}
+	}
+
+	FText StatHint(FPGTeamBattle::EStat S)
+	{
+		switch (S)
+		{
+		case FPGTeamBattle::EStat::Distance: return LOCTEXT("H_Dist", "비행한 거리 (km)");
+		case FPGTeamBattle::EStat::Damage:   return LOCTEXT("H_Dmg", "상대에게 준 피해");
+		case FPGTeamBattle::EStat::Evades:   return LOCTEXT("H_Evade", "락온·조준 경고를 맞지 않고 벗어난 횟수");
+		case FPGTeamBattle::EStat::Defense:  return LOCTEXT("H_Def", "차폐로 막은 피해 + 우리 거점 근처 처치 ×100");
+		case FPGTeamBattle::EStat::Assists:  return LOCTEXT("H_Assist", "아군 처치 10초 전 안에 피해를 준 횟수");
+		case FPGTeamBattle::EStat::Kills:    return LOCTEXT("H_Kill", "직접 격추한 수");
+		default: return FText::GetEmpty();
+		}
+	}
+
+	FText StatText(FPGTeamBattle::EStat S, float V)
+	{
+		FNumberFormattingOptions O;
+		O.MaximumFractionalDigits = S == FPGTeamBattle::EStat::Distance ? 1 : 0;
+		O.MinimumFractionalDigits = O.MaximumFractionalDigits;
+		return FText::AsNumber(S == FPGTeamBattle::EStat::Distance ? V / 1000.f : V, &O);
+	}
+
+	FText PilotCallsign(const UObject* Ctx, FName PilotId)
+	{
+		const UFPGDataRegistry* Reg = FPGItems::Registry(Ctx);
+		const FFPGPilotRow* Row = Reg ? Reg->FindPilot(PilotId) : nullptr;
+		return FText::FromString(Row ? Row->Callsign : PilotId.ToString().Replace(TEXT("PILOT_"), TEXT("")));
+	}
+}
+
+// ─────────────────────────────────────────────────────────────
+// 경기 중 판 정보
+// ─────────────────────────────────────────────────────────────
+
+AFPGTeamMatchDirector* UFPGTeamHudWidget::Director() const
+{
+	return AFPGTeamMatchDirector::Get(GetWorld());
+}
+
+void UFPGTeamHudWidget::BuildTree()
+{
+	UWidgetTree* T = WidgetTree;
+	UCanvasPanel* Root = T->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("TeamHudRoot"));
+	T->RootWidget = Root;
+
+	// ── 위 가운데: RED 점수 · 판/시계 · BLUE 점수, 아래 생존 점 ──
+	{
+		UHorizontalBox* H = T->ConstructWidget<UHorizontalBox>();
+		auto TeamBox = [&](int32 Team)
+		{
+			UVerticalBox* V = T->ConstructWidget<UVerticalBox>();
+			UTextBlock* Score = MakeDynText([this, Team]()
+			{
+				const AFPGTeamMatchDirector* D = Director();
+				return D ? FText::Format(LOCTEXT("TeamScore", "{0}  {1}"), D->GetTeamName(Team), FText::AsNumber(D->GetSeries().Wins[Team])) : FText::GetEmpty();
+			}, Numeric(38.f), Ink());
+			Score->SetJustification(Team == 0 ? ETextJustify::Right : ETextJustify::Left);
+			V->AddChildToVerticalBox(Score)->SetHorizontalAlignment(Team == 0 ? HAlign_Right : HAlign_Left);
+			UTextBlock* Alive = MakeDynText([this, Team]()
+			{
+				const AFPGTeamMatchDirector* D = Director();
+				if (!D) { return FText::GetEmpty(); }
+				FString S;
+				for (const AFPGTeamMatchDirector::FMember& Mb : D->GetMembers())
+				{
+					if (Mb.Team == Team) { S += Mb.bAlive ? TEXT("● ") : TEXT("○ "); }
+				}
+				return FText::FromString(S.TrimEnd());
+			}, Font(20.f, "Bold"), Ink());
+			Alive->SetJustification(Team == 0 ? ETextJustify::Right : ETextJustify::Left);
+			V->AddChildToVerticalBox(Alive)->SetHorizontalAlignment(Team == 0 ? HAlign_Right : HAlign_Left);
+			const AFPGTeamMatchDirector* D = Director();
+			const FLinearColor C = D ? D->GetTeamColor(Team) : (Team == 0 ? Hex(TEXT("E0463A")) : Hex(TEXT("2F7BE0")));
+			return MakePlate(T, Sized(T, V, 230.f, 0.f), FMargin(18.f, 8.f), FLinearColor(C.R, C.G, C.B, 0.55f), 12.f, C, 1.5f);
+		};
+		H->AddChildToHorizontalBox(TeamBox(0))->SetVerticalAlignment(VAlign_Center);
+		UVerticalBox* Mid = T->ConstructWidget<UVerticalBox>();
+		UTextBlock* Round = MakeDynText([this]()
+		{
+			const AFPGTeamMatchDirector* D = Director();
+			return D ? FText::Format(LOCTEXT("RoundNo", "{0}판 · {1}선승"), FText::AsNumber(D->GetRoundNumber()), FText::AsNumber(D->GetSeries().RoundsToWin)) : FText::GetEmpty();
+		}, Font(20.f, "Bold"), InkSub());
+		Round->SetJustification(ETextJustify::Center);
+		Mid->AddChildToVerticalBox(Round)->SetHorizontalAlignment(HAlign_Center);
+		UTextBlock* ClockText = MakeDynText([this]()
+		{
+			const AFPGTeamMatchDirector* D = Director();
+			return D ? Clock(D->GetPhaseRemaining()) : FText::GetEmpty();
+		}, Numeric(40.f), Ink());
+		ClockText->SetJustification(ETextJustify::Center);
+		Mid->AddChildToVerticalBox(ClockText)->SetHorizontalAlignment(HAlign_Center);
+		H->AddChildToHorizontalBox(MakePlate(T, Sized(T, Mid, 170.f, 0.f), FMargin(10.f, 6.f), PlateDeep(), 12.f))->SetPadding(FMargin(10.f, 0.f));
+		H->AddChildToHorizontalBox(TeamBox(1))->SetVerticalAlignment(VAlign_Center);
+		Pin(Root, H, FVector2D(0.5f, 0.f), FVector2D(0.f, 18.f));
+	}
+
+	// ── 판 결과 배너 (판 사이) ──
+	{
+		UVerticalBox* V = T->ConstructWidget<UVerticalBox>();
+		UTextBlock* Title = MakeDynText([this]()
+		{
+			const AFPGTeamMatchDirector* D = Director();
+			return D ? D->GetRoundBanner() : FText::GetEmpty();
+		}, Font(36.f, "Bold"), Select());
+		Title->SetJustification(ETextJustify::Center);
+		V->AddChildToVerticalBox(Title)->SetHorizontalAlignment(HAlign_Center);
+		UTextBlock* Sub = MakeDynText([this]()
+		{
+			const AFPGTeamMatchDirector* D = Director();
+			if (!D) { return FText::GetEmpty(); }
+			if (D->GetSeries().IsOver()) { return LOCTEXT("SeriesOver", "경기 종료 — 승리 팀 축하 비행으로 이어집니다"); }
+			return FText::Format(LOCTEXT("NextIn", "다음 판까지 {0}초 — 지금만 아이템을 바꿀 수 있습니다"), FText::AsNumber(FMath::CeilToInt(D->GetPhaseRemaining())));
+		}, Font(22.f, "Medium"), Ink());
+		Sub->SetJustification(ETextJustify::Center);
+		V->AddChildToVerticalBox(Sub)->SetHorizontalAlignment(HAlign_Center);
+		BannerPanel = MakePlate(T, V, FMargin(36.f, 16.f), PlateDeep(), 14.f, Select(), 1.5f);
+		Pin(Root, BannerPanel, FVector2D(0.5f, 0.24f));
+	}
+
+	// ── 판 사이 아이템 바꾸기 ──
+	{
+		UVerticalBox* V = T->ConstructWidget<UVerticalBox>();
+		V->AddChildToVerticalBox(MakeDynText([this]()
+		{
+			const AFPGTeamMatchDirector* D = Director();
+			const int32 N = D ? D->GetStartItemCount() : 2;
+			TArray<FText> Names;
+			for (const FName& Id : Picks) { Names.Add(FPGItemVisuals::GetDisplayName(Id)); }
+			return FText::Format(LOCTEXT("PickTitle", "다음 판 아이템 {0}개 — 지금: {1}"), FText::AsNumber(N),
+				Names.Num() ? FText::Join(LOCTEXT("PickSep", " · "), Names) : LOCTEXT("PickNone", "없음"));
+		}, Font(22.f, "Bold"), Ink()))->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f));
+		UUniformGridPanel* Grid = T->ConstructWidget<UUniformGridPanel>();
+		Grid->SetSlotPadding(FMargin(4.f));
+		TArray<FName> Pool;
+		if (const UFPGDataRegistry* Reg = FPGItems::Registry(this)) { Pool = FPGTeamBattle::SelectableItems(*Reg); }
+		for (int32 i = 0; i < Pool.Num(); ++i)
+		{
+			const FName Id = Pool[i];
+			UTextBlock* Label = MakeText(T, FPGItemVisuals::GetDisplayName(Id), Font(18.f, "Medium"), Ink());
+			Label->SetJustification(ETextJustify::Center);
+			UWidget* B = MakeButton(Sized(T, Label, 150.f, 0.f), [this, Id]() { TogglePick(Id); },
+				[this, Id]() { return Picks.Contains(Id); }, nullptr, EButtonKind::Normal, FMargin(8.f, 8.f));
+			Grid->AddChildToUniformGrid(B, i / 5, i % 5);
+		}
+		V->AddChildToVerticalBox(Grid);
+		V->AddChildToVerticalBox(MakeText(T, LOCTEXT("PickHint", "누르면 가장 먼저 고른 것과 바뀝니다. 판이 시작되면 바꿀 수 없습니다."), Font(18.f), InkSub()))
+			->SetPadding(FMargin(0.f, 10.f, 0.f, 0.f));
+		ItemPanel = MakeGlass(T, V, FMargin(28.f, 20.f), Select(), 16.f);
+		Pin(Root, ItemPanel, FVector2D(0.5f, 0.86f));
+	}
+
+	// ── 관전 ──
+	{
+		UTextBlock* Spec = MakeDynText([this]()
+		{
+			const AFPGTeamMatchDirector* D = Director();
+			const AFPGAircraftPawn* P = D ? D->GetSpectateTarget() : nullptr;
+			const FString Name = P && P->Tags.Num() ? P->Tags[0].ToString() : FString(TEXT("-"));
+			return FText::Format(LOCTEXT("Spectate", "격추됨 — 아군 {0} 관전 중 · 다음 판에 다시 출격합니다"), FText::FromString(Name));
+		}, Font(22.f, "Bold"), Ink());
+		SpectatePanel = MakePlate(T, Spec, FMargin(24.f, 10.f), PlateDeep(), 12.f);
+		Pin(Root, SpectatePanel, FVector2D(0.5f, 0.70f));
+	}
+}
+
+void UFPGTeamHudWidget::TogglePick(FName ItemId)
+{
+	AFPGTeamMatchDirector* D = Director();
+	if (!D) { return; }
+	const int32 N = D->GetStartItemCount();
+	if (Picks.Contains(ItemId)) { return; }   // 이미 든 것 — 다른 것을 누르면 가장 오래된 것과 바뀜
+	TArray<FName> Next = Picks;
+	if (Next.Num() >= N) { Next.RemoveAt(0); }
+	Next.Add(ItemId);
+	if (Next.Num() < N || D->RequestSetItems(D->GetPlayerIndex(), Next)) { Picks = Next; }
+}
+
+void UFPGTeamHudWidget::SyncIntermission(AFPGTeamMatchDirector* D)
+{
+	const bool bInter = D->GetPhase() == AFPGTeamMatchDirector::EPhase::Intermission;
+	const bool bWant = bInter && !D->GetSeries().IsOver() && D->GetMembers().IsValidIndex(D->GetPlayerIndex());
+	if (bWant && PickRound != D->GetSeries().RoundsPlayed)
+	{
+		PickRound = D->GetSeries().RoundsPlayed;
+		Picks = D->GetMembers()[D->GetPlayerIndex()].Items;
+	}
+	if (bWant == bPicking) { return; }
+	bPicking = bWant;
+	// 판 사이에만 마우스로 고를 수 있게 — 판이 시작되면 비행 조작으로 돌려 놓음
+	if (APlayerController* PC = GetOwningPlayer())
+	{
+		if (bPicking)
+		{
+			FInputModeGameAndUI Mode;
+			Mode.SetHideCursorDuringCapture(false);
+			Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+			PC->SetInputMode(Mode);
+			PC->SetShowMouseCursor(true);
+		}
+		else
+		{
+			PC->SetInputMode(FInputModeGameOnly());
+			PC->SetShowMouseCursor(false);
+		}
+	}
+}
+
+void UFPGTeamHudWidget::FeedMinimap(AFPGTeamMatchDirector* D)
+{
+	APlayerController* PC = GetOwningPlayer();
+	AFPGHUD* Hud = PC ? Cast<AFPGHUD>(PC->GetHUD()) : nullptr;
+	UFPGHudWidget* HudW = Hud ? Hud->GetHudWidget() : nullptr;
+	if (!HudW) { return; }
+	const int32 MyTeam = D->GetPlayerTeam();
+	const AActor* Viewed = D->GetSpectateTarget();
+	if (!Viewed && D->GetMembers().IsValidIndex(D->GetPlayerIndex())) { Viewed = D->GetMembers()[D->GetPlayerIndex()].Pawn.Get(); }
+	if (!Viewed) { return; }
+
+	TArray<FFPGMinimapMark> Marks;
+	for (const AFPGTeamMatchDirector::FMember& Mb : D->GetMembers())
+	{
+		const AFPGAircraftPawn* P = Mb.Pawn.Get();
+		if (!P || !Mb.bAlive || Mb.Team != MyTeam || P == Viewed) { continue; }
+		FFPGMinimapMark& K = Marks.AddDefaulted_GetRef();
+		K.Kind = FFPGMinimapMark::EKind::Ally;
+		K.World = P->GetActorLocation();
+		K.YawDeg = P->GetActorRotation().Yaw;
+		K.Color = D->GetTeamColor(Mb.Team);
+		K.Label = Mb.Name.Left(1);
+	}
+	for (int32 Team = 0; Team < FPGTeamBattle::NumTeams; ++Team)
+	{
+		FVector C; double R; FString Label;
+		if (!D->GetBase(Team, C, R, Label)) { continue; }
+		FFPGMinimapMark& K = Marks.AddDefaulted_GetRef();
+		K.Kind = Team == MyTeam ? FFPGMinimapMark::EKind::Base : FFPGMinimapMark::EKind::TargetBase;
+		K.World = C;
+		K.Color = D->GetTeamColor(Team);
+		K.Label = Team == MyTeam ? FString(TEXT("우리 거점")) : FString(TEXT("목표"));
+		K.bClampToEdge = true;
+	}
+	HudW->SetMinimapMarks(MoveTemp(Marks), Viewed->GetActorLocation(), 4000.f, D->GetTeamColor(MyTeam));
+}
+
+void UFPGTeamHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+	AFPGTeamMatchDirector* D = Director();
+	if (!D) { return; }
+	using EPhase = AFPGTeamMatchDirector::EPhase;
+	const EPhase Ph = D->GetPhase();
+	const bool bCeremony = Ph == EPhase::Ceremony || Ph == EPhase::Finished;
+	SetVisibility(bCeremony ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
+	if (bCeremony)
+	{
+		if (bPicking) { bPicking = false; if (APlayerController* PC = GetOwningPlayer()) { PC->SetInputMode(FInputModeGameOnly()); PC->SetShowMouseCursor(false); } }
+		return;
+	}
+	SyncIntermission(D);
+	if (BannerPanel) { BannerPanel->SetVisibility(Ph == EPhase::Intermission ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed); }
+	if (ItemPanel) { ItemPanel->SetVisibility(bPicking ? ESlateVisibility::Visible : ESlateVisibility::Collapsed); }
+	const bool bDead = D->GetMembers().IsValidIndex(D->GetPlayerIndex()) && !D->GetMembers()[D->GetPlayerIndex()].bAlive && D->GetSpectateTarget();
+	if (SpectatePanel) { SpectatePanel->SetVisibility(bDead && Ph == EPhase::Round ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed); }
+	FeedMinimap(D);
+}
+
+// ─────────────────────────────────────────────────────────────
+// 결과 — 요약 · 스탯보기
+// ─────────────────────────────────────────────────────────────
+
+void UFPGTeamResultsWidget::BuildTree()
+{
+	bTest = FParse::Param(FCommandLine::Get(), TEXT("FPGTeamTest"));
+	UWidgetTree* T = WidgetTree;
+	UCanvasPanel* Root = T->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("TeamResultsRoot"));
+	T->RootWidget = Root;
+	FillSlot(Root, MakeScrim(T, Hex(TEXT("030914"), 0.66f)));
+
+	AFPGTeamMatchDirector* D = AFPGTeamMatchDirector::Get(GetWorld());
+	Pages = T->ConstructWidget<UWidgetSwitcher>();
+	if (D)
+	{
+		Pages->AddChild(BuildSummary(D));
+		Pages->AddChild(BuildStats(D));
+	}
+	Pin(Root, Sized(T, MakeGlass(T, Pages, FMargin(44.f, 32.f), Select(), 20.f), 1400.f, 0.f), FVector2D(0.5f, 0.5f));
+}
+
+UWidget* UFPGTeamResultsWidget::BuildSummary(AFPGTeamMatchDirector* D)
+{
+	UWidgetTree* T = WidgetTree;
+	UVerticalBox* V = T->ConstructWidget<UVerticalBox>();
+	const int32 W = D->GetMatchWinner();
+	const int32 Mine = D->GetPlayerTeam();
+	const bool bWin = W == Mine;
+	const FPGTeamBattle::FSeries& S = D->GetSeries();
+
+	// 머리
+	{
+		UHorizontalBox* H = T->ConstructWidget<UHorizontalBox>();
+		H->AddChildToHorizontalBox(MakeText(T, W < 0 ? LOCTEXT("Draw", "무승부") : (bWin ? LOCTEXT("Win", "승리!") : LOCTEXT("Lose", "패배")),
+			Font(64.f, "Bold"), W < 0 ? Ink() : (bWin ? Select() : InkSub())))->SetVerticalAlignment(VAlign_Bottom);
+		UVerticalBox* Side = T->ConstructWidget<UVerticalBox>();
+		Side->AddChildToVerticalBox(MakeText(T, FText::Format(LOCTEXT("Score", "{0} {1} : {2} {3}"), D->GetTeamName(0), FText::AsNumber(S.Wins[0]),
+			FText::AsNumber(S.Wins[1]), D->GetTeamName(1)), Numeric(40.f), Ink()));
+		const UFPGMatchFlowSubsystem* Flow = UFPGMatchFlowSubsystem::Get(this);
+		const FFPGMatchResult Empty;
+		const FFPGMatchResult& R = Flow ? Flow->GetResult() : Empty;
+		Side->AddChildToVerticalBox(MakeText(T, FText::Format(LOCTEXT("Sub", "5:5 팀전 · {0} · 치른 판 {1} (무승부 재대결 {2}) · {3}"),
+			MapName(R.MapId), FText::AsNumber(S.RoundsPlayed), FText::AsNumber(S.Draws), Clock(R.DurationSec)), Font(20.f, "Medium"), InkSub()));
+		H->AddChildToHorizontalBox(Side)->SetPadding(FMargin(28.f, 0.f, 0.f, 8.f));
+		V->AddChildToVerticalBox(H)->SetPadding(FMargin(0.f, 0.f, 0.f, 14.f));
+	}
+
+	// MVP
+	const int32 Mvp = D->GetMvpIndex();
+	if (D->GetMembers().IsValidIndex(Mvp))
+	{
+		const AFPGTeamMatchDirector::FMember& M = D->GetMembers()[Mvp];
+		V->AddChildToVerticalBox(MakePlate(T, MakeText(T, FText::Format(LOCTEXT("Mvp", "MVP  {0} · {1} · {2}   처치 {3} · 도움 {4} · 골인 {5}"),
+			FText::FromString(M.Name), PilotCallsign(this, M.PilotId), AircraftName(M.AircraftId), FText::AsNumber(M.Stats.Kills),
+			FText::AsNumber(M.Stats.Assists), FText::AsNumber(M.Stats.Captures)), Font(22.f, "Bold"), Select()),
+			FMargin(18.f, 10.f), Hex(TEXT("FFC23D"), 0.12f), 10.f, Select(), 1.5f))->SetPadding(FMargin(0.f, 0.f, 0.f, 14.f));
+	}
+
+	// 팀별 표
+	{
+		UHorizontalBox* Teams = T->ConstructWidget<UHorizontalBox>();
+		for (int32 Team = 0; Team < FPGTeamBattle::NumTeams; ++Team)
+		{
+			UVerticalBox* Col = T->ConstructWidget<UVerticalBox>();
+			const FLinearColor C = D->GetTeamColor(Team);
+			Col->AddChildToVerticalBox(MakeText(T, FText::Format(LOCTEXT("TeamHead", "{0}{1}"), D->GetTeamName(Team),
+				Team == W ? LOCTEXT("TeamWon", "  · 승리") : FText::GetEmpty()), Font(24.f, "Bold"), C))->SetPadding(FMargin(4.f, 0.f, 0.f, 6.f));
+			for (const AFPGTeamMatchDirector::FMember& M : D->GetMembers())
+			{
+				if (M.Team != Team) { continue; }
+				UHorizontalBox* Row = T->ConstructWidget<UHorizontalBox>();
+				Row->AddChildToHorizontalBox(MakeText(T, FText::FromString(M.Name), Font(20.f, M.bPlayer ? "Bold" : "Medium"), M.bPlayer ? Select() : Ink()))
+					->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+				Row->AddChildToHorizontalBox(Sized(T, MakeText(T, AircraftName(M.AircraftId), Font(18.f), InkSub()), 150.f, 0.f));
+				Row->AddChildToHorizontalBox(Sized(T, MakeText(T, FText::Format(LOCTEXT("KA", "{0} / {1} / {2}"), FText::AsNumber(M.Stats.Kills),
+					FText::AsNumber(M.Stats.Assists), FText::AsNumber(M.Stats.Deaths)), Font(20.f, "Bold"), Ink()), 120.f, 0.f));
+				Col->AddChildToVerticalBox(MakePlate(T, Row, FMargin(14.f, 6.f), M.bPlayer ? Hex(TEXT("FFC23D"), 0.12f) : FLinearColor(C.R, C.G, C.B, 0.14f), 8.f,
+					M.bPlayer ? Select() : Hex(TEXT("FFFFFF"), 0.08f)))->SetPadding(FMargin(0.f, 0.f, 0.f, 4.f));
+			}
+			Col->AddChildToVerticalBox(MakeText(T, LOCTEXT("KADLegend", "처치 / 도움 / 격추당함"), Font(16.f), InkSub()))->SetHorizontalAlignment(HAlign_Right);
+			UHorizontalBoxSlot* Sl = Teams->AddChildToHorizontalBox(Col);
+			Sl->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+			Sl->SetPadding(FMargin(Team == 0 ? 0.f : 12.f, 0.f, Team == 0 ? 12.f : 0.f, 0.f));
+		}
+		V->AddChildToVerticalBox(Teams);
+	}
+
+	// 보상
+	{
+		const UFPGMatchFlowSubsystem* Flow = UFPGMatchFlowSubsystem::Get(this);
+		const bool bReward = Flow && Flow->GetResult().bHasRewards;
+		const FText Line = bReward
+			? FText::Format(LOCTEXT("Reward", "+{0} XP   ·   +{1} Sky Coin"), FText::AsNumber(Flow->GetResult().Rewards.TotalXp), FText::AsNumber(Flow->GetResult().Rewards.SkyCoin))
+			: LOCTEXT("NoReward", "자동 테스트 경기 — 보상을 지급하지 않습니다.");
+		V->AddChildToVerticalBox(MakeText(T, Line, bReward ? Numeric(30.f) : Font(20.f), bReward ? Boost() : InkSub()))->SetPadding(FMargin(0.f, 16.f, 0.f, 0.f));
+	}
+
+	// 버튼 — 종료하기 · 스탯보기
+	{
+		UHorizontalBox* H = T->ConstructWidget<UHorizontalBox>();
+		H->AddChildToHorizontalBox(T->ConstructWidget<USpacer>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		H->AddChildToHorizontalBox(MakeTextButton(LOCTEXT("Quit", "종료하기"), [this]() { GoBack(); }, EButtonKind::Normal, 28.f));
+		H->AddChildToHorizontalBox(MakeTextButton(LOCTEXT("Stats", "스탯보기"), [this]() { if (Pages) { Pages->SetActiveWidgetIndex(1); } }, EButtonKind::Primary, 28.f))
+			->SetPadding(FMargin(14.f, 0.f, 0.f, 0.f));
+		V->AddChildToVerticalBox(H)->SetPadding(FMargin(0.f, 22.f, 0.f, 0.f));
+	}
+	return V;
+}
+
+UWidget* UFPGTeamResultsWidget::BuildStats(AFPGTeamMatchDirector* D)
+{
+	using namespace FPGTeamBattle;
+	UWidgetTree* T = WidgetTree;
+	UVerticalBox* V = T->ConstructWidget<UVerticalBox>();
+	const TArray<AFPGTeamMatchDirector::FMember>& Ms = D->GetMembers();
+	const int32 NStat = int32(EStat::Count);
+
+	V->AddChildToVerticalBox(MakeText(T, LOCTEXT("StatsTitle", "경기 스탯 분석"), Font(40.f, "Bold"), Ink()));
+	V->AddChildToVerticalBox(MakeText(T, FText::Format(LOCTEXT("StatsSub", "{0}판 동안 쌓은 기록 — 항목 1위는 금색"), FText::AsNumber(D->GetSeries().RoundsPlayed)), Font(20.f), InkSub()))->SetPadding(FMargin(0.f, 0.f, 0.f, 14.f));
+
+	// 전체 표
+	{
+		UVerticalBox* Table = T->ConstructWidget<UVerticalBox>();
+		auto Cell = [&](UHorizontalBox* H, const FText& Text, float Width, const FLinearColor& Color, const char* Weight = "Medium")
+		{
+			UTextBlock* C = MakeText(T, Text, Font(20.f, Weight), Color);
+			if (Width > 0.f) { C->SetJustification(ETextJustify::Right); H->AddChildToHorizontalBox(Sized(T, C, Width, 0.f)); }
+			else { H->AddChildToHorizontalBox(C)->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); }
+		};
+		UHorizontalBox* Head = T->ConstructWidget<UHorizontalBox>();
+		Cell(Head, LOCTEXT("C_Name", "조종사"), 0.f, InkSub());
+		for (int32 s = 0; s < NStat; ++s) { Cell(Head, StatName(EStat(s)), 120.f, InkSub()); }
+		Table->AddChildToVerticalBox(Head)->SetPadding(FMargin(14.f, 0.f, 14.f, 4.f));
+		TArray<int32> Leaders;
+		for (int32 s = 0; s < NStat; ++s) { Leaders.Add(D->GetStatLeader(EStat(s))); }
+		for (int32 i = 0; i < Ms.Num(); ++i)
+		{
+			const AFPGTeamMatchDirector::FMember& M = Ms[i];
+			UHorizontalBox* Row = T->ConstructWidget<UHorizontalBox>();
+			Cell(Row, FText::Format(LOCTEXT("C_NameV", "{0}  ({1})"), FText::FromString(M.Name), D->GetTeamName(M.Team)), 0.f, M.bPlayer ? Select() : D->GetTeamColor(M.Team), "Bold");
+			for (int32 s = 0; s < NStat; ++s)
+			{
+				Cell(Row, StatText(EStat(s), StatValue(M.Stats, EStat(s))), 120.f, Leaders[s] == i ? Select() : Ink(), Leaders[s] == i ? "Bold" : "Medium");
+			}
+			Table->AddChildToVerticalBox(MakePlate(T, Row, FMargin(14.f, 4.f), M.bPlayer ? Hex(TEXT("FFC23D"), 0.12f) : Hex(TEXT("0A1A2E"), 0.4f), 8.f,
+				M.bPlayer ? Select() : Hex(TEXT("FFFFFF"), 0.06f)))->SetPadding(FMargin(0.f, 0.f, 0.f, 3.f));
+		}
+		V->AddChildToVerticalBox(Table);
+	}
+
+	// 내 분석 — 항목별 막대(전체 최고 대비) + 팀 평균 비교
+	if (Ms.IsValidIndex(D->GetPlayerIndex()))
+	{
+		const AFPGTeamMatchDirector::FMember& Me = Ms[D->GetPlayerIndex()];
+		UHorizontalBox* Split = T->ConstructWidget<UHorizontalBox>();
+		UVerticalBox* Bars = T->ConstructWidget<UVerticalBox>();
+		Bars->AddChildToVerticalBox(MakeText(T, LOCTEXT("MyTitle", "내 분석"), Font(26.f, "Bold"), Select()))->SetPadding(FMargin(0.f, 0.f, 0.f, 6.f));
+		TArray<TPair<float, EStat>> Ratios;   // 팀 평균 대비
+		for (int32 s = 0; s < NStat; ++s)
+		{
+			const EStat St = EStat(s);
+			float Max = 0.f, Sum = 0.f; int32 N = 0;
+			for (const AFPGTeamMatchDirector::FMember& M : Ms)
+			{
+				const float v = StatValue(M.Stats, St);
+				Max = FMath::Max(Max, v);
+				if (M.Team == Me.Team) { Sum += v; ++N; }
+			}
+			const float Mine = StatValue(Me.Stats, St);
+			const float Avg = N ? Sum / N : 0.f;
+			Ratios.Add({ Avg > 0.f ? Mine / Avg : (Mine > 0.f ? 2.f : 1.f), St });
+			UHorizontalBox* Row = T->ConstructWidget<UHorizontalBox>();
+			Row->AddChildToHorizontalBox(Sized(T, MakeText(T, StatName(St), Font(20.f, "Bold"), Ink()), 110.f, 0.f))->SetVerticalAlignment(VAlign_Center);
+			const float Frac = Max > 0.f ? Mine / Max : 0.f;
+			Row->AddChildToHorizontalBox(Sized(T, MakeDynBar([Frac]() { return Frac; }, Mine >= Avg ? Climb() : Boost(), 10.f), 300.f, 10.f))->SetVerticalAlignment(VAlign_Center);
+			Row->AddChildToHorizontalBox(MakeText(T, FText::Format(LOCTEXT("MyVal", "  {0}  (팀 평균 {1})"), StatText(St, Mine), StatText(St, Avg)), Font(18.f), InkSub()))
+				->SetVerticalAlignment(VAlign_Center);
+			Bars->AddChildToVerticalBox(Row)->SetPadding(FMargin(0.f, 3.f));
+		}
+		Split->AddChildToHorizontalBox(Bars)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+
+		// 한 줄 평
+		Ratios.Sort([](const TPair<float, EStat>& A, const TPair<float, EStat>& B) { return A.Key > B.Key; });
+		UVerticalBox* Notes = T->ConstructWidget<UVerticalBox>();
+		Notes->AddChildToVerticalBox(MakeText(T, LOCTEXT("NotesTitle", "한 줄 평"), Font(26.f, "Bold"), Select()))->SetPadding(FMargin(0.f, 0.f, 0.f, 6.f));
+		auto Note = [&](const FText& Text, const FLinearColor& C) { UTextBlock* B = MakeText(T, Text, Font(19.f, "Medium"), C); B->SetAutoWrapText(true); Notes->AddChildToVerticalBox(B)->SetPadding(FMargin(0.f, 3.f)); };
+		Note(FText::Format(LOCTEXT("Best", "강점: {0} — 팀 평균의 {1}배. {2}"), StatName(Ratios[0].Value), FText::AsNumber(FMath::RoundToFloat(Ratios[0].Key * 10.f) / 10.f), StatHint(Ratios[0].Value)), Climb());
+		if (Ratios.Num() > 1)
+		{
+			Note(FText::Format(LOCTEXT("Second", "다음 강점: {0} (팀 평균의 {1}배)"), StatName(Ratios[1].Value), FText::AsNumber(FMath::RoundToFloat(Ratios[1].Key * 10.f) / 10.f)), Ink());
+		}
+		const EStat Weak = Ratios.Last().Value;
+		Note(FText::Format(LOCTEXT("Weak", "보완: {0} — {1}"), StatName(Weak), StatHint(Weak)), Boost());
+		Note(FText::Format(LOCTEXT("Rounds", "살아남은 판 {0} · 거점 골인 {1} · 격추당함 {2}"), FText::AsNumber(Me.Stats.RoundsSurvived),
+			FText::AsNumber(Me.Stats.Captures), FText::AsNumber(Me.Stats.Deaths)), InkSub());
+		Split->AddChildToHorizontalBox(Sized(T, Notes, 520.f, 0.f))->SetPadding(FMargin(24.f, 0.f, 0.f, 0.f));
+		V->AddChildToVerticalBox(MakePlate(T, Split, FMargin(20.f, 14.f), Hex(TEXT("0A1A2E"), 0.45f), 12.f))->SetPadding(FMargin(0.f, 14.f, 0.f, 0.f));
+	}
+
+	{
+		UHorizontalBox* H = T->ConstructWidget<UHorizontalBox>();
+		H->AddChildToHorizontalBox(MakeTextButton(LOCTEXT("Back", "‹ 요약"), [this]() { if (Pages) { Pages->SetActiveWidgetIndex(0); } }, EButtonKind::Normal, 26.f));
+		H->AddChildToHorizontalBox(T->ConstructWidget<USpacer>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		H->AddChildToHorizontalBox(MakeTextButton(LOCTEXT("Quit2", "종료하기"), [this]() { GoBack(); }, EButtonKind::Primary, 26.f));
+		V->AddChildToVerticalBox(H)->SetPadding(FMargin(0.f, 18.f, 0.f, 0.f));
+	}
+	return V;
+}
+
+void UFPGTeamResultsWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+	Elapsed += InDeltaTime;
+	// 자동 테스트 — 요약을 찍은 뒤 스탯보기로 넘김
+	if (bTest && Pages && Elapsed > 3.f && Pages->GetActiveWidgetIndex() == 0) { Pages->SetActiveWidgetIndex(1); }
+}
+
+void UFPGTeamResultsWidget::GoBack()
+{
+	if (bLeaving) { return; }
+	bLeaving = true;
+	const UFPGGameFlowSubsystem* Flow = UFPGGameFlowSubsystem::Get(this);
+	AFPGFrontEndGameMode::OpenHome(this, Flow && Flow->bLaunchedFromLobby);
+}
+
+FReply UFPGTeamResultsWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+	const FKey Key = InKeyEvent.GetKey();
+	if (Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right)
+	{
+		if (Pages && Pages->GetActiveWidgetIndex() == 1) { Pages->SetActiveWidgetIndex(0); }
+		else { GoBack(); }
+		return FReply::Handled();
+	}
+	return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
+}
+
+#undef LOCTEXT_NAMESPACE

@@ -13,6 +13,8 @@ class UFPGHudWidget;
 class UFPGCountdownWidget;
 class UFPGPauseWidget;
 class UFPGResultsWidget;
+class UFPGScreenWidget;
+class UFPGTeamHudWidget;
 class UFPGTutorialWidget;
 
 UCLASS()
@@ -24,6 +26,9 @@ public:
 	AFPGHUD();
 
 	UFPGHudWidget* GetHudWidget() const { return HudWidget; }
+
+	/** 5:5 팀전 판 정보 화면 (AFPGTeamMatchDirector 가 경기를 시작할 때 부름). */
+	void ShowTeamHud();
 
 	/** ESC — 일시정지 메뉴 (docs/09 §9.1). 로딩 중·결과 화면에서는 무시합니다. */
 	void TogglePauseMenu();
@@ -72,7 +77,8 @@ private:
 
 	UPROPERTY(Transient) TObjectPtr<UFPGCountdownWidget> CountdownWidget;
 	UPROPERTY(Transient) TObjectPtr<UFPGPauseWidget> PauseWidget;
-	UPROPERTY(Transient) TObjectPtr<UFPGResultsWidget> ResultsWidget;
+	UPROPERTY(Transient) TObjectPtr<UFPGScreenWidget> ResultsWidget;
+	UPROPERTY(Transient) TObjectPtr<UFPGTeamHudWidget> TeamHudWidget;
 	UPROPERTY(Transient) TObjectPtr<UFPGTutorialWidget> TutorialWidget;
 
 	void ShowCountdown();
