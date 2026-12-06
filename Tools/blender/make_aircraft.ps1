@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   전투기 모델 10종을 Blender 로 만들고 언리얼로 가져옵니다 (docs/14 "전투기 3D 모델").
 
@@ -39,11 +39,11 @@ if (-not $Basic) {
         Where-Object { $_.FullName -match '\\python\\bin\\' } | Select-Object -First 1
     if ($Py) {
         & $Py.FullName -c "import PIL" 2>$null
-        if ($LASTEXITCODE -ne 0) { & $Py.FullName -m pip install --quiet pillow 2>&1 | Out-Null }
+        if ($LASTEXITCODE -ne 0) { & $Py.FullName -m pip install --quiet --user pillow 2>&1 | Out-Null }
     }
 }
 $Script = if ($Basic) { 'make_aircraft.py' } else { 'make_aircraft_real.py' }
-$BArgs = @('-b', '--factory-startup', '-P', (Join-Path $PSScriptRoot $Script), '--', $Out, $Only)
+$BArgs = @('-b', '--factory-startup', '--python-exit-code', '1', '-P', (Join-Path $PSScriptRoot $Script), '--', $Out, $Only)
 if ($Render) { $BArgs += '--render' }
 & $Blender @BArgs | Select-String -Pattern 'FPG aircraft|FPG real|FPG fit|Error|Traceback' | ForEach-Object { $_.Line }
 if ($LASTEXITCODE -ne 0) { Write-Host "Blender 실패 (exit $LASTEXITCODE)" -ForegroundColor Red; exit 1 }

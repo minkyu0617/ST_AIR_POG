@@ -253,8 +253,14 @@ def make_decal(sid, path):
     try:
         from PIL import Image, ImageDraw, ImageFont
     except ImportError:
-        print("FPG real: Pillow 없음 — 꼬리 번호 데칼 생략")
-        return None
+        # Blender 는 사용자 site-packages 를 끕니다. make_aircraft.ps1 이 pip --user 로 깐 Pillow 를 찾아 붙입니다.
+        import site, sys
+        sys.path.append(site.getusersitepackages())
+        try:
+            from PIL import Image, ImageDraw, ImageFont
+        except ImportError:
+            print("FPG real: Pillow 없음 — 꼬리 번호 데칼 생략")
+            return None
     W, H = 1024, 512
     im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
@@ -560,6 +566,8 @@ def build_real(sid):
         decal = dict(cant=math.radians(abs(cant)), x0=xr + chord * 0.12, w=w, h=w * 0.5,
                      s0=abs(F0.d(dx)) * math.sin(math.radians(abs(cant))) + zb * R0 * math.cos(math.radians(cant)) + h * 0.12,
                      path=make_decal(sid, os.path.join(OUT, f"T_FPG_AC_{sid}_Decal.png")))
+        if not decal["path"]:
+            decal = None  # Pillow 없음 → 데칼 없이 계속
     mats = make_real_materials(sid, F0.x(F0.y0), decal)
     bm = bmesh.new()
     F, R = A.build(bm, sid)

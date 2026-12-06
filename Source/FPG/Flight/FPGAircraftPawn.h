@@ -234,6 +234,8 @@ private:
 	 * 사람이 화면을 보지 않고도 맵 블록아웃을 검증하기 위한 것입니다. Shipping 에서는 무시.
 	 */
 	void StartAutoShotSequence();
+	/** 개발용 기체 도장 촬영 — 명령줄 `-FPGPaintShot`. 기본 → DESERT 도장 → 팀 0 → 엠블럼 SQ_HAWK 를 근접 카메라로 찍고 종료 (D-37). */
+	void StartPaintShotSequence();
 	void TakeShot(const FString& Suffix, bool bShowUI);
 
 	/**

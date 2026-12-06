@@ -135,6 +135,15 @@ FString UFPGProfileSubsystem::BuildPlayUrlOptions() const
 		*Aircraft.ToString(), FMath::Max(1, Profile->BotCount), *GetPaint().ToString());
 }
 
+namespace
+{
+	const UFPGDataRegistry* RegistryOf(const UGameInstanceSubsystem* Self)
+	{
+		const UGameInstance* GI = Self ? Self->GetGameInstance() : nullptr;
+		return GI ? GI->GetSubsystem<UFPGDataRegistry>() : nullptr;
+	}
+}
+
 bool UFPGProfileSubsystem::IsPaintUnlocked(FName PaintId) const
 {
 	const UFPGDataRegistry* Reg = RegistryOf(this);
@@ -157,15 +166,6 @@ void UFPGProfileSubsystem::SetPaint(FName PaintId)
 // ─────────────────────────────────────────────────────────────
 // 진행도
 // ─────────────────────────────────────────────────────────────
-
-namespace
-{
-	const UFPGDataRegistry* RegistryOf(const UGameInstanceSubsystem* Self)
-	{
-		const UGameInstance* GI = Self ? Self->GetGameInstance() : nullptr;
-		return GI ? GI->GetSubsystem<UFPGDataRegistry>() : nullptr;
-	}
-}
 
 int32 UFPGProfileSubsystem::GetLevel() const
 {

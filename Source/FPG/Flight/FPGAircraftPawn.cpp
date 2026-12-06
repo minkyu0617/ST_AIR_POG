@@ -273,6 +273,10 @@ void AFPGAircraftPawn::StartAfterLoading(bool bFromCommandLineMap)
 	{
 		StartAutoShotSequence();
 	}
+	if (bFromCommandLineMap && FParse::Param(FCommandLine::Get(), TEXT("FPGPaintShot")))
+	{
+		StartPaintShotSequence();
+	}
 	// 전투 자동 테스트 — 아이템 실험실 → 봇과 실전 → 보고서 후 종료
 	if (FParse::Param(FCommandLine::Get(), TEXT("FPGMatchTest")))
 	{
@@ -636,6 +640,56 @@ void AFPGAircraftPawn::StartAutoShotSequence()
 		ExitAt = 36.f;
 	}
 	At(ExitAt, []()              { FPlatformMisc::RequestExit(false, TEXT("FPGAutoShot")); });
+}
+
+void AFPGAircraftPawn::StartPaintShotSequence()
+{
+	UWorld* World = GetWorld();
+	if (!World) { return; }
+	FTimerManager& Timers = World->GetTimerManager();
+	auto At = [this, &Timers](float Seconds, TFunction<void()> Fn)
+	{
+		FTimerHandle Handle;
+		Timers.SetTimer(Handle, FTimerDelegate::CreateWeakLambda(this, MoveTemp(Fn)), Seconds, false);
+	};
+	// 기체에 붙인 카메라 — 날아가도 같은 구도. Dir = 기체 기준 카메라 방향(앞 +X, 오른쪽 +Y, 위 +Z).
+	auto View = [this](const FVector& Dir, float Fov)
+	{
+		APlayerController* PC = Cast<APlayerController>(GetController());
+		if (!PC) { return; }
+		const FBox Box = GetComponentsBoundingBox(/*bNonColliding=*/true);
+		const double Radius = Box.IsValid ? Box.GetExtent().Size() : 1500.0;
+		const FVector Center = Box.IsValid ? Box.GetCenter() : GetActorLocation();
+		const FVector Loc = Center + GetActorTransform().TransformVectorNoScale(Dir.GetSafeNormal()) * Radius * 2.2;
+		if (ACameraActor* Cam = GetWorld()->SpawnActor<ACameraActor>(Loc, (Center - Loc).Rotation()))
+		{
+			Cam->GetCameraComponent()->SetFieldOfView(Fov);
+			Cam->GetCameraComponent()->bConstrainAspectRatio = false;
+			Cam->AttachToActor(this, FAttachmentTransformRules::KeepWorldTransform);
+			PC->SetViewTarget(Cam);
+		}
+	};
+	const FVector Front34(0.9, 0.8, 0.45);
+	const FVector Top(-0.25, 0.15, 1.0);
+	// 단계마다: 상태 바꾸기 → 앞 3/4 → 위
+	struct FStep { const TCHAR* Name; TFunction<void()> Apply; };
+	TArray<FStep> Steps;
+	Steps.Add({ TEXT("paint_1_default"), [this]() { FPGSetPaint(TEXT("DEFAULT")); } });
+	Steps.Add({ TEXT("paint_2_desert"),  [this]() { FPGSetPaint(TEXT("DESERT")); } });
+	Steps.Add({ TEXT("paint_3_team0"),   [this]() { FPGSetTeam(0); } });
+	Steps.Add({ TEXT("paint_4_emblem"),  [this]() { FPGSetEmblem(TEXT("SQ_HAWK")); } });
+	float T = 4.f;
+	for (FStep& S : Steps)
+	{
+		const FString Name = S.Name;
+		At(T, MoveTemp(S.Apply));
+		At(T + 0.5f, [View, Front34]() { View(Front34, 40.f); });
+		At(T + 2.0f, [this, Name]() { TakeShot(Name + TEXT("_front"), false); });
+		At(T + 2.5f, [View, Top]() { View(Top, 40.f); });
+		At(T + 4.0f, [this, Name]() { TakeShot(Name + TEXT("_top"), false); });
+		T += 4.5f;
+	}
+	At(T + 1.f, []() { FPlatformMisc::RequestExit(false, TEXT("FPGPaintShot")); });
 }
 
 void AFPGAircraftPawn::Tick(float DeltaSeconds)

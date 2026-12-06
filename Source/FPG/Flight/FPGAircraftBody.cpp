@@ -46,7 +46,7 @@ namespace FPGAircraftBody { namespace
 			{ TEXT("AIRCRAFT_DART"),    { -8.65f, 0.00f, 0.00f, 0.60f, 1, -5.86f, 4.49f,  0.00f } },   // v3 델타익 (D-37)
 			{ TEXT("AIRCRAFT_BASTION"), { -5.45f, 1.87f, 1.05f, 0.50f, 2,  0.09f, 7.88f, -0.50f } },
 			{ TEXT("AIRCRAFT_WHISPER"), { -7.64f, 0.36f, 0.00f, 0.38f, 2, -0.71f, 6.25f, -0.04f } },
-			{ TEXT("AIRCRAFT_COMET"),   { -7.53f, 3.56f, 0.00f, 0.50f, 2, -7.41f, 6.04f, -0.06f } },
+			{ TEXT("AIRCRAFT_COMET"),   { -7.53f, 3.56f, 0.00f, 0.50f, 2, -7.53f, 6.04f, -0.06f } },
 			{ TEXT("AIRCRAFT_VEX"),     { -8.41f, 0.55f, 0.00f, 0.45f, 2, -3.45f, 6.18f,  0.08f } },
 			{ TEXT("AIRCRAFT_ZENITH"),  { -7.65f, 0.00f, 0.00f, 0.42f, 1, -0.65f, 7.04f,  0.10f } },
 			{ TEXT("AIRCRAFT_PHANTOM"), { -6.00f, 1.00f, 0.63f, 0.30f, 2, -5.02f, 9.65f,  0.00f } },
