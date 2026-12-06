@@ -11,7 +11,10 @@
   .\Tools\make_materials.ps1
 #>
 [CmdletBinding()]
-param([string]$EngineDir = 'D:\UE_5.8')
+param(
+    [string]$EngineDir = 'D:\UE_5.8',
+    [string]$Only = ''   # 예: -Only flame — 그 재질만 다시 만듭니다 (나머지 .uasset 은 그대로)
+)
 
 $ErrorActionPreference = 'Stop'
 $RepoRoot = Split-Path -Parent $PSScriptRoot
@@ -19,6 +22,7 @@ $UProject = Join-Path $RepoRoot 'FPG.uproject'
 $Cmd = Join-Path $EngineDir 'Engine\Binaries\Win64\UnrealEditor-Cmd.exe'
 $Script = Join-Path $PSScriptRoot 'make_materials.py'
 
+$env:FPG_MAT_ONLY = $Only
 & $Cmd $UProject -run=pythonscript "-script=$Script" -unattended -nosplash -nullrhi:0 -stdout -FullStdOutLogOutput |
     Select-String -Pattern 'FPG material|FPG materials|Error|error C|LogPython' |
     ForEach-Object { $_.Line }

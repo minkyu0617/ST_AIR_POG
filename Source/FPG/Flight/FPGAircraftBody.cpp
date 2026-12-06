@@ -362,3 +362,50 @@ namespace FPGAircraftBody
 		OutRight = FVector(X, (Sh.Span + 0.05f) * Scale, -Sh.R * 0.05f * Scale);
 	}
 }
+
+namespace FPGAircraftBody
+{
+	UStaticMesh* GetFlameMesh(bool bSpindle)
+	{
+		// 단위 화염 — 노즐(원점)에서 -X 로 길이 1, 뿌리 반지름 1. UV.x = 0(노즐) → 1(꼬리), UV.y = 둘레 0~1.
+		// 화염: 뿌리에서 살짝 부풀었다가 끝으로 가늘어짐. 방추: 양 끝이 뾰족한 충격파 마디(마하 다이아몬드).
+		static UStaticMesh* Cache[2] = { nullptr, nullptr };
+		UStaticMesh*& Slot = Cache[bSpindle ? 1 : 0];
+		if (Slot) { return Slot; }
+		constexpr int32 Rings = 22, Seg = 16;
+		TArray<FVector3f> P, N; TArray<FVector2f> UV; TArray<int32> Tris;
+		auto Radius = [bSpindle](float T)
+		{
+			if (bSpindle) { return FMath::Sin(T * PI); }
+			return FMath::Pow(FMath::Max(1.f - T, 0.f), 0.65f) * (1.f + 0.18f * FMath::Sin(FMath::Min(T * 3.f, 1.f) * PI));
+		};
+		for (int32 r = 0; r <= Rings; ++r)
+		{
+			const float T = static_cast<float>(r) / Rings;
+			const float Rad = FMath::Max(Radius(T), 0.002f);
+			// 옆면 기울기로 법선 (반지름 변화량)
+			const float Dt = 0.01f;
+			const float Slope = (Radius(FMath::Min(T + Dt, 1.f)) - Radius(FMath::Max(T - Dt, 0.f))) / (2.f * Dt);
+			for (int32 s = 0; s <= Seg; ++s)
+			{
+				const float A = 2.f * PI * s / Seg;
+				const float C = FMath::Cos(A), S = FMath::Sin(A);
+				P.Add(FVector3f(-T, C * Rad, S * Rad));
+				N.Add(FVector3f(Slope, C, S).GetSafeNormal());   // -X 로 진행하므로 기울기 부호가 반대 → +Slope
+				UV.Add(FVector2f(T, static_cast<float>(s) / Seg));
+			}
+		}
+		for (int32 r = 0; r < Rings; ++r)
+		{
+			for (int32 s = 0; s < Seg; ++s)
+			{
+				const int32 A = r * (Seg + 1) + s, B = A + 1, C = A + Seg + 1, D = C + 1;
+				Tris.Append({ A, C, B, B, C, D });
+			}
+		}
+		FFPGMeshBuilder Bld(1);
+		Bld.AddMesh(0, P, N, UV, Tris);
+		Slot = Bld.Build(bSpindle ? TEXT("FPGFlameSpindle") : TEXT("FPGFlame"));
+		return Slot;
+	}
+}

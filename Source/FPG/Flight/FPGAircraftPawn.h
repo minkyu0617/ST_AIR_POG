@@ -23,6 +23,8 @@ class UTextRenderComponent;
 class USpringArmComponent;
 class UCameraComponent;
 class UStaticMeshComponent;
+class UMaterialInstanceDynamic;
+class UPointLightComponent;
 enum class EDamageState : uint8;
 
 UCLASS()
@@ -189,6 +191,25 @@ protected:
 	void BuildBody(FName ForAircraft);
 	/** 부대 엠블럼 메시를 기체 표면에 붙입니다 (D-35). Body = 기체 메시 컴포넌트. */
 	void AttachEmblems(UStaticMeshComponent* Body, FName ForAircraft);
+
+	/** 엔진 화염·애프터버너 (D-39) — 노즐마다 바깥 불꽃·안쪽 심·충격파 마디 + 노즐 발광. 기체 메시에 붙습니다. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> ExhaustParts;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> ExhaustMats;
+	UPROPERTY(Transient)
+	TObjectPtr<UPointLightComponent> ExhaustLight;
+	/** ExhaustParts 와 같은 순서 — 종류(0 노즐 발광 · 1 불꽃 · 2 심 · 3+ 충격파 마디 번호+3) · 노즐 위치. */
+	TArray<uint8> ExhaustKind;
+	TArray<FVector> ExhaustNozzle;
+	float ExhaustNozzleR = 30.f;
+	/** 부드럽게 따라가는 출력(0~1)·애프터버너(0~1). */
+	float ExhaustBurn = 0.f;
+	float ExhaustAB = 0.f;
+	/** 촬영용 강제 상태 (-FPGExhaustShot) — 음수면 끔, 0 공회전 · 1 최대 출력 · 2 애프터버너. */
+	float ExhaustPreview = -1.f;
+	void BuildExhaust(UStaticMeshComponent* Body, FName ForAircraft);
+	void UpdateExhaust(float DeltaSeconds);
 	/** 이름표 글자·색 (부대 태그·팀 색 반영). */
 	void RefreshNameTag();
 
