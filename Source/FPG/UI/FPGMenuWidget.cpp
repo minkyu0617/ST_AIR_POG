@@ -5,6 +5,7 @@
 #include "Core/Services/FPGDataRegistry.h"
 #include "Core/Services/FPGProfileSubsystem.h"
 #include "Flight/FPGInputHandler.h"
+#include "Gameplay/FPGTeamBattle.h"
 #include "Modes/FPGFrontEndGameMode.h"
 #include "Net/FPGRoomSubsystem.h"
 #include "UI/FPGLobbyWidget.h"
@@ -1873,6 +1874,23 @@ void UFPGMenuWidget::ShowPageForCapture(int32 Index)
 		if (UFPGRoomSubsystem* R = UFPGRoomSubsystem::Get(this)) { R->LeaveRoom(); }
 		Page = EPage::Play;
 		if (PracticeModal) { PracticeModal->SetVisibility(ESlateVisibility::Visible); }
+	}
+	else if (Index == 12)
+	{
+		// 팀전 출격 준비 화면 (D-37) — 방을 새로 만들고 5:5 팀전으로 바꾼 뒤 전원 준비 → Selecting
+		Page = EPage::Lobby;
+		if (UFPGRoomSubsystem* R = UFPGRoomSubsystem::Get(this))
+		{
+			R->LeaveRoom();
+			if (Lobby) { Lobby->CreateRoom(); }
+			const FString Me = R->GetLocalId();
+			R->RequestChangeMode(Me, FPGTeamBattle::ModeId(), R->GetState().SettingsVersion);
+			R->Advance(10.f);   // 봇 준비
+			R->RequestSetReady(Me, true, R->GetState().SettingsVersion);
+			R->Advance(0.1f);   // 전원 준비 → 출격 준비 화면
+			R->Advance(3.f);    // 봇 몇 명은 확정한 모습으로
+		}
+		if (Lobby) { Lobby->ClearToasts(); }
 	}
 	Refresh();
 }

@@ -320,8 +320,9 @@ void UFPGHudWidget::BuildTree()
 		RecordBar = MakeBar(T, Record(), 3.f);
 		V->AddChildToVerticalBox(Sized(T, RecordBar, 0.f, 6.f))->SetPadding(FMargin(0.f, 10.f, 0.f, 0.f));
 
-		Place(Root, Sized(T, MakeGlassPlate(T, V, FMargin(24.f, 14.f, 24.f, 16.f), Record()), 440.f, 0.f),
-			FVector2D(0.5, 0), FVector2D(0.f, 40.f));
+		DistancePanel = Sized(T, MakeGlassPlate(T, V, FMargin(24.f, 14.f, 24.f, 16.f), Record()), 440.f, 0.f);
+		DistancePanel->SetVisibility(bDistancePanelHidden ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+		Place(Root, DistancePanel, FVector2D(0.5, 0), FVector2D(0.f, 40.f));
 	}
 
 	// ── 우상단: 일시정지 힌트 ────────────────────────────
@@ -607,6 +608,12 @@ void UFPGHudWidget::SetLockOn(bool bInLocked, float InDistanceMeters)
 void UFPGHudWidget::SetBestRecordKm(float InBestKm)
 {
 	BestKm = InBestKm;
+}
+
+void UFPGHudWidget::SetDistancePanelVisible(bool bVisible)
+{
+	bDistancePanelHidden = !bVisible;
+	if (DistancePanel) { DistancePanel->SetVisibility(bVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed); }
 }
 
 void UFPGHudWidget::ResetDistance()

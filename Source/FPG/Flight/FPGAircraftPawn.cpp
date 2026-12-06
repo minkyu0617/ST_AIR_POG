@@ -242,7 +242,15 @@ void AFPGAircraftPawn::StartAfterLoading(bool bFromCommandLineMap)
 	if (const AGameModeBase* GM = GetWorld() ? GetWorld()->GetAuthGameMode() : nullptr)
 	{
 		const FString PlayMode = UGameplayStatics::ParseOption(GM->OptionsString, TEXT("FPGPlayMode"));
-		if (PlayMode == TEXT("BattleTeam"))
+		bool bTeamTestCmd = false;
+#if !UE_BUILD_SHIPPING
+		// 자동 테스트(-FPGTeamTest)는 아래에서 테스트용 진행자를 따로 세웁니다 — 진행자가 둘이 되지 않도록
+		bTeamTestCmd = FParse::Param(FCommandLine::Get(), TEXT("FPGTeamTest"));
+#endif
+		if (PlayMode == TEXT("BattleTeam") && bTeamTestCmd)
+		{
+		}
+		else if (PlayMode == TEXT("BattleTeam"))
 		{
 			// 5:5 팀전 (D-37) — 방의 팀·선택을 가지고 라운드제 진행자가 경기를 돌립니다.
 			UE_LOG(LogTemp, Log, TEXT("FPG: 홈 화면 출격 — 5:5 팀전, 기체 %s"), *AircraftId.ToString());

@@ -159,7 +159,7 @@ private:
 	FVector StageOrigin = FVector::ZeroVector;
 	TArray<int32> PodiumOrder;        // 시상대 자리 순서 (가운데 = MVP)
 	UPROPERTY(Transient) TArray<TObjectPtr<AActor>> PodiumPilots;
-	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> StageParts;
+	UPROPERTY(Transient) TArray<TObjectPtr<USceneComponent>> StageParts;   // 거점·시상대 부품 + 무대 조명
 	int32 MedalsGiven = 0;
 	TArray<int32> FlyMembers;         // 편대 비행하는 승리 팀 참가자
 	float LastTrail = 0.f;

@@ -89,6 +89,7 @@ void AFPGHUD::SetUiFocus(UUserWidget* Focus)
 void AFPGHUD::ShowTeamHud()
 {
 	APlayerController* PC = GetOwningPlayerController();
+	if (HudWidget) { HudWidget->SetDistancePanelVisible(false); }   // 같은 자리에 팀 점수판
 	if (TeamHudWidget || !PC) { return; }
 	TeamHudWidget = CreateWidget<UFPGTeamHudWidget>(PC, UFPGTeamHudWidget::StaticClass(), TEXT("FPGTeamHud"));
 	if (TeamHudWidget) { TeamHudWidget->AddToViewport(5); }
@@ -108,7 +109,7 @@ void AFPGHUD::ShowTutorialIfNeeded()
 	const UFPGProfileSubsystem* Profiles = UFPGProfileSubsystem::Get(this);
 	if (TutorialWidget || !PC || !Profiles) { return; }
 	const bool bForce = FParse::Param(FCommandLine::Get(), TEXT("FPGFlowShot"));
-	if (!bForce && (Profiles->GetProfile()->bTutorialDone || FParse::Param(FCommandLine::Get(), TEXT("FPGMatchTest")))) { return; }
+	if (!bForce && (Profiles->GetProfile()->bTutorialDone || FParse::Param(FCommandLine::Get(), TEXT("FPGMatchTest")) || FParse::Param(FCommandLine::Get(), TEXT("FPGTeamTest")))) { return; }
 
 	TutorialWidget = CreateWidget<UFPGTutorialWidget>(PC, UFPGTutorialWidget::StaticClass(), TEXT("FPGTutorial"));
 	if (TutorialWidget)

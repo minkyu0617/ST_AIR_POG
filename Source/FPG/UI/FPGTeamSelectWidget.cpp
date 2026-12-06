@@ -10,6 +10,8 @@
 #include "Pilots/FPGPilotAppearance.h"
 #include "Pilots/FPGPilotStudio.h"
 #include "UI/FPGPilotPreview.h"
+#include "UI/FPGMenuWidget.h"
+#include "Components/ProgressBar.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -179,10 +181,10 @@ void UFPGTeamSelectWidget::BuildTree()
 	// ── 본문: 레드 · 고르기 · 블루 ──
 	{
 		UHorizontalBox* H = T->ConstructWidget<UHorizontalBox>();
-		H->AddChildToHorizontalBox(Sized(T, BuildRoster(0), 300.f, 0.f))->SetPadding(FMargin(0.f, 0.f, 16.f, 0.f));
+		H->AddChildToHorizontalBox(Sized(T, BuildRoster(0), 250.f, 0.f))->SetPadding(FMargin(0.f, 0.f, 12.f, 0.f));
 		UHorizontalBoxSlot* C = H->AddChildToHorizontalBox(BuildPickers());
 		C->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-		H->AddChildToHorizontalBox(Sized(T, BuildRoster(1), 300.f, 0.f))->SetPadding(FMargin(16.f, 0.f, 0.f, 0.f));
+		H->AddChildToHorizontalBox(Sized(T, BuildRoster(1), 250.f, 0.f))->SetPadding(FMargin(12.f, 0.f, 0.f, 0.f));
 		UVerticalBoxSlot* S = V->AddChildToVerticalBox(H);
 		S->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	}
@@ -233,13 +235,14 @@ UWidget* UFPGTeamSelectWidget::BuildRoster(int32 Team)
 			const FFPGRoomPlayer* Mine = Me();
 			if (Mine && P->Team != Mine->Team && !P->bPicked) { return LOCTEXT("Hidden", "고르는 중…"); }
 			return FText::Format(LOCTEXT("RosterPick", "{0} · {1}"), PilotCallsign(this, P->PilotId), AircraftName(P->AircraftId));
-		}, Font(20.f), InkSub()));
+		}, Font(18.f), InkSub()));
+		Who->SetClipping(EWidgetClipping::ClipToBounds);
 		Row->AddChildToHorizontalBox(Who)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 		UTextBlock* St = MakeDynText([Nth]()
 		{
 			const FFPGRoomPlayer* P = Nth();
 			return (P && P->bPicked) ? LOCTEXT("Picked", "✔ 확정") : FText::GetEmpty();
-		}, Font(20.f, "Bold"), Climb());
+		}, Font(18.f, "Bold"), Climb());
 		Row->AddChildToHorizontalBox(St)->SetVerticalAlignment(VAlign_Center);
 		V->AddChildToVerticalBox(MakePlate(T, Row, FMargin(14.f, 8.f), PlateDeep(), 10.f, TC * FLinearColor(1, 1, 1, 0.55f), 1.5f))
 			->SetPadding(FMargin(0.f, 0.f, 0.f, 6.f));
@@ -270,8 +273,8 @@ UWidget* UFPGTeamSelectWidget::BuildPickers()
 			const FFPGPilotRow* Row = (P && R) ? R->FindPilot(P->PilotId) : nullptr;
 			return Row ? FText::Format(LOCTEXT("PvName", "{0} · {1}"), FText::FromString(Row->Callsign), FText::FromString(Row->DisplayName)) : FText::GetEmpty();
 		}, Font(22.f, "Bold"), Ink()))->SetHorizontalAlignment(HAlign_Center);
-		H->AddChildToHorizontalBox(Sized(T, MakePlate(T, PV, FMargin(10.f), Hex(TEXT("0A1A2E"), 0.40f), 14.f, Hex(TEXT("FFFFFF"), 0.08f)), 300.f, 0.f))
-			->SetPadding(FMargin(0.f, 0.f, 14.f, 0.f));
+		H->AddChildToHorizontalBox(Sized(T, MakePlate(T, PV, FMargin(10.f), Hex(TEXT("0A1A2E"), 0.40f), 14.f, Hex(TEXT("FFFFFF"), 0.08f)), 220.f, 0.f))
+			->SetPadding(FMargin(0.f, 0.f, 12.f, 0.f));
 	}
 
 	UVerticalBox* V = T->ConstructWidget<UVerticalBox>();
@@ -298,6 +301,7 @@ UWidget* UFPGTeamSelectWidget::BuildPickers()
 				Row ? FPGPilotAppearance::ParseGearColor(Row->SignatureColor, Ink(), Ink()) : Ink()));
 			C->AddChildToVerticalBox(MakeText(T, bOpen ? FText::FromString(Row ? Row->DisplayName : FString())
 				: FText::Format(LOCTEXT("PilotLock", "잠김 Lv.{0}"), FText::AsNumber(Row ? Row->UnlockLevel : 0)), Font(18.f), InkSub()));
+			C->SetClipping(EWidgetClipping::ClipToBounds);
 			UWidget* B = MakeButton(C, [this, Id]()
 			{
 				if (UFPGRoomSubsystem* Rm = Room()) { Rm->RequestSetPick(Rm->GetLocalId(), Id, NAME_None, {}); }
@@ -321,8 +325,9 @@ UWidget* UFPGTeamSelectWidget::BuildPickers()
 			UVerticalBox* C = T->ConstructWidget<UVerticalBox>();
 			C->AddChildToVerticalBox(MakeText(T, AircraftName(Id), Font(20.f, "Bold"), Ink()));
 			C->AddChildToVerticalBox(MakeText(T, bOpen
-				? FText::Format(LOCTEXT("AirSub", "HP {0} · 슬롯 {1}"), FText::AsNumber(Row ? FMath::RoundToInt(Row->BaseHP) : 0), FText::AsNumber(ItemCount))
+				? FText::Format(LOCTEXT("AirSub", "HP {0}"), FText::AsNumber(Row ? FMath::RoundToInt(Row->BaseHP) : 0))
 				: FText::Format(LOCTEXT("AirLock", "잠김 Lv.{0}"), FText::AsNumber(Prof ? Prof->GetUnlockLevel(Id) : 0)), Font(18.f), InkSub()));
+			C->SetClipping(EWidgetClipping::ClipToBounds);
 			UWidget* B = MakeButton(C, [this, Id]()
 			{
 				if (UFPGRoomSubsystem* Rm = Room()) { Rm->RequestSetPick(Rm->GetLocalId(), NAME_None, Id, {}); }
@@ -333,7 +338,7 @@ UWidget* UFPGTeamSelectWidget::BuildPickers()
 		V->AddChildToVerticalBox(G)->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f));
 	}
 
-	// 아이템 (5 열) — 두 개를 고르면 가장 먼저 고른 것이 빠집니다
+	// 아이템 (4 열) — 두 개를 고르면 가장 먼저 고른 것이 빠집니다
 	V->AddChildToVerticalBox(MakeDynText([this]()
 	{
 		return FText::Format(LOCTEXT("SecItems", "최초 아이템 {0}개  ·  고른 것: {1}"), FText::AsNumber(ItemCount), [this]()
@@ -355,10 +360,11 @@ UWidget* UFPGTeamSelectWidget::BuildPickers()
 			C->AddChildToVerticalBox(MakeText(T, FPGItemVisuals::GetDisplayName(Id), Font(18.f, "Bold"), Ink()));
 			C->AddChildToVerticalBox(MakeText(T, Row ? FText::Format(LOCTEXT("ItemSub", "{0} · {1}발"), GradeName(Row->Grade),
 				FText::AsNumber(Row->Ammo)) : FText::GetEmpty(), Font(18.f), Row ? FPGItemVisuals::GradeColor(Row->Grade) : InkSub()));
+			C->SetClipping(EWidgetClipping::ClipToBounds);
 			UWidget* B = MakeButton(C, [this, Id]() { ToggleItem(Id); },
 				[this, Id]() { const FFPGRoomPlayer* P = Me(); return (P && P->Items.Contains(Id)) || PendingRemove == Id; },
 				[this]() { return CanEdit(); }, EButtonKind::Normal, FMargin(8.f, 5.f));
-			G->AddChildToUniformGrid(B, i / 5, i % 5)->SetHorizontalAlignment(HAlign_Fill);
+			G->AddChildToUniformGrid(B, i / 4, i % 4)->SetHorizontalAlignment(HAlign_Fill);
 		}
 		V->AddChildToVerticalBox(G);
 	}
@@ -416,6 +422,8 @@ void UFPGTeamSelectWidget::SyncStudio()
 	if (Key == StudioShown) { return; }
 	StudioShown = Key;
 	Studio->ShowPilot(P->PilotId, O);
+	// 렌더 타깃은 첫 ShowPilot 에서 만들어집니다 — 그 전에 붙였다면 그림 크기(32 px 기본)가 그대로라 다시 붙입니다.
+	Preview->SetStudio(Studio);
 }
 
 void UFPGTeamSelectWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)

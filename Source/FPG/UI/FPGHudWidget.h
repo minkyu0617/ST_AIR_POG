@@ -76,6 +76,9 @@ public:
 	/** 비행 거리 표시를 0으로. 리스폰 시 호출합니다. */
 	void ResetDistance();
 
+	/** 상단 중앙 "비행 거리 / 최고 기록" 판. 팀전은 같은 자리에 점수판을 그리므로 숨깁니다 (D-37). */
+	void SetDistancePanelVisible(bool bVisible);
+
 	/** 개발용 예시 슬롯(FPGDemoItems)을 쓰는 중이면 로드아웃으로 덮어쓰지 않습니다. */
 	void SetDemoSlots(bool bInDemo) { bDemoSlots = bInDemo; }
 
@@ -135,6 +138,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> DistanceText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> BestText;
 	UPROPERTY(Transient) TObjectPtr<UProgressBar> RecordBar;
+	UPROPERTY(Transient) TObjectPtr<UWidget> DistancePanel;
+	bool bDistancePanelHidden = false;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> SpeedText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> HpStateText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> HpValueText;

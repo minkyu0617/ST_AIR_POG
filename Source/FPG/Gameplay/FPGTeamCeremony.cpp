@@ -21,6 +21,7 @@
 
 #include "Algo/Reverse.h"
 
+#include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -160,8 +161,25 @@ void AFPGTeamMatchDirector::BuildPodium()
 	Part(Cyl, StageOrigin - FVector(0, 0, 10.0), FVector(9.0, 9.0, 0.2), Floor);
 	Part(Cyl, StageOrigin - FVector(0, 0, 22.0), FVector(9.3, 9.3, 0.06), Edge);
 
-	const FRotator Face = (-FlyDir).Rotation();   // 카메라(앞쪽)를 봄
-	const FFPGPilotOutfit NoOutfit;
+	// 카메라는 +FlyDir 쪽에 있습니다. 메타휴먼은 액터 +Y 를 보고 서 있으므로(FPGPilotStudio 와 같음) 요 −90°.
+	const FRotator Face(0.0, FlyDir.Rotation().Yaw - 90.0, 0.0);
+	// 무대 조명 — 우주 맵처럼 해가 뒤에 있으면 조종사가 실루엣만 남습니다. 앞쪽 위 주광 + 반대편 보조광.
+	auto AddLight = [this](const FVector& At, const FLinearColor& Color, float Candela)
+	{
+		UPointLightComponent* L = NewObject<UPointLightComponent>(this);
+		L->SetupAttachment(GetRootComponent());
+		L->RegisterComponent();
+		L->SetWorldLocation(At);
+		L->SetLightColor(Color);
+		L->SetIntensityUnits(ELightUnits::Candelas);
+		L->SetIntensity(Candela);
+		L->SetAttenuationRadius(3000.f);
+		L->SetSourceRadius(60.f);
+		L->SetCastShadows(false);
+		StageParts.Add(L);
+	};
+	AddLight(StageOrigin + FlyDir * 700.0 + Right * 350.0 + FVector(0, 0, 450.0), FPGItemVisuals::Hex(TEXT("FFF1E2")), 1800.f);
+	AddLight(StageOrigin + FlyDir * 600.0 - Right * 450.0 + FVector(0, 0, 200.0), FPGItemVisuals::Hex(TEXT("BFD4FF")), 900.f);
 	const UFPGDataRegistry* Reg = FPGItems::Registry(this);
 	for (int32 r = 0; r < N; ++r)
 	{
@@ -176,7 +194,11 @@ void AFPGTeamMatchDirector::BuildPodium()
 		AActor* Pilot = Row ? FPGPilotAppearance::SpawnPilot(World, *Row, FTransform(Face, Foot)) : nullptr;
 		if (Pilot)
 		{
-			FPGPilotAppearance::ApplyOutfit(Pilot, Mb.PilotId, Mb.bPlayer ? Mb.Outfit : NoOutfit, Reg);
+			// 봇·빈 장비는 DT_Pilot 기본 헬멧·비행복 (빈 값이면 메타휴먼 속옷 차림이 됩니다)
+			FFPGPilotOutfit Outfit = Mb.bPlayer ? Mb.Outfit : FFPGPilotOutfit();
+			if (Outfit.HelmetId.IsNone()) { Outfit.HelmetId = Row->DefaultHelmet; }
+			if (Outfit.SuitId.IsNone())   { Outfit.SuitId = Row->DefaultSuit; }
+			FPGPilotAppearance::ApplyOutfit(Pilot, Mb.PilotId, Outfit, Reg);
 		}
 		else
 		{
@@ -231,16 +253,17 @@ void AFPGTeamMatchDirector::AwardMedal(int32 Step)
 		Rib->SetMaterial(0, FPGMaterials::Make(this, FPGMaterials::EKind::Glow, GetTeamColor(FMath::Max(0, Series.GetWinner())) * 3.f));
 		StageParts.Add(Rib);
 	}
-	AFPGFx::Flash(GetWorld(), Chest, bMvp ? 260.f : 160.f, Gold() * 25.f, 0.6f);
+	// 카메라가 8~11 m 앞이라 크게 터뜨리면 조종사를 통째로 가립니다 — 가슴 높이 작은 반짝임만
+	AFPGFx::Flash(GetWorld(), Chest - FlyDir * 6.0, bMvp ? 38.f : 26.f, Gold() * 12.f, 0.45f);
 	// 무대 뒤 축하 불꽃
 	const float Now = GetWorld()->GetTimeSeconds();
 	for (int32 k = 0; k < (bMvp ? 10 : 3); ++k)
 	{
 		FSpark Sp;
 		Sp.At = Now + k * 0.15f;
-		Sp.Loc = StageOrigin + FlyDir * (-2500.0) + Right * FMath::FRandRange(-1800.0, 1800.0) + FVector(0, 0, FMath::FRandRange(600.0, 1500.0));
+		Sp.Loc = StageOrigin + FlyDir * (-4000.0) + Right * FMath::FRandRange(-2600.0, 2600.0) + FVector(0, 0, FMath::FRandRange(900.0, 1800.0));
 		Sp.Color = (k % 2 ? Gold() : GetTeamColor(FMath::Max(0, Series.GetWinner()))) * 14.f;
-		Sp.Size = bMvp ? 900.f : 600.f;
+		Sp.Size = bMvp ? 260.f : 180.f;
 		Sp.Life = 1.2f;
 		Sparks.Add(Sp);
 	}

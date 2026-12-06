@@ -29,6 +29,8 @@ public:
 	void CreateRoom();
 	/** 자동 촬영용 — 방장이 맵을 바꿔 토스트를 띄웁니다. */
 	void DemoChangeMap();
+	/** 자동 촬영용 — 떠 있는 토스트를 바로 지웁니다 (출격 준비 화면을 가리지 않게). */
+	void ClearToasts() { Toasts.Reset(); RebuildToasts(); }
 
 protected:
 	virtual void BuildTree() override;

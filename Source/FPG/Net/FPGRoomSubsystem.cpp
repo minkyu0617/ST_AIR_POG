@@ -491,6 +491,8 @@ void UFPGRoomSubsystem::Advance(float DeltaSec)
 {
 	if (!bInRoom) { return; }
 	bool bDirty = false;
+	// 팀전 — 사람이 마지막으로 준비를 눌러 LOCKED 가 된 경우도 다음 틱에 출격 준비 화면으로 (D-37)
+	if (State.Lock == EFPGRoomLock::Locked && State.ModeId == FPGTeamBattle::ModeId()) { BeginSelecting(); return; }
 	if (State.Lock == EFPGRoomLock::Open)
 	{
 		for (FFPGRoomPlayer& P : State.Players)

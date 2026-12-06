@@ -195,7 +195,8 @@ void AFPGTeamMatchDirector::BuildMembers(AFPGAircraftPawn* InPlayer)
 	for (const FSeat& S : Seats)
 	{
 		FMember& Mb = Members.AddDefaulted_GetRef();
-		Mb.Name = S.Name;
+		// 프로필 콜사인이 비어 있으면 태그가 "None" 이 되어 킬 피드에 그대로 찍힙니다
+		Mb.Name = S.Name.IsEmpty() ? FString(S.bPlayer ? TEXT("PILOT") : TEXT("BOT")) : S.Name;
 		Mb.PilotId = S.Pilot.IsNone() ? FName(TEXT("PILOT_VEGA")) : S.Pilot;
 		Mb.AircraftId = S.Aircraft.IsNone() ? FName(TEXT("AIRCRAFT_FALCON")) : S.Aircraft;
 		Mb.Team = S.Team;
@@ -211,7 +212,7 @@ void AFPGTeamMatchDirector::BuildMembers(AFPGAircraftPawn* InPlayer)
 		{
 			Pawn = InPlayer;
 			PlayerIndex = MyIndex;
-			Pawn->Tags.Insert(FName(*S.Name), 0);
+			Pawn->Tags.Insert(FName(*Mb.Name), 0);
 			Pawn->Tags.AddUnique(TEXT("PLAYER"));
 			if (bTestMode) { Pawn->SetAutopilot(true); }
 		}
@@ -220,7 +221,7 @@ void AFPGTeamMatchDirector::BuildMembers(AFPGAircraftPawn* InPlayer)
 			const FTransform Xf(Rot, Loc);
 			Pawn = World->SpawnActorDeferred<AFPGAircraftPawn>(AFPGAircraftPawn::StaticClass(), Xf, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 			if (!Pawn) { continue; }
-			Pawn->ConfigureAsBot(S.Name, GetTeamColor(S.Team));
+			Pawn->ConfigureAsBot(Mb.Name, GetTeamColor(S.Team));
 			UGameplayStatics::FinishSpawningActor(Pawn, Xf);
 		}
 		Pawn->ChangeAircraft(Mb.AircraftId);
@@ -600,7 +601,10 @@ void AFPGTeamMatchDirector::EndRound(const FPGTeamBattle::FRoundResult& Result, 
 			FText::FromString(Bases[1 - Result.Winner].Label));
 		break;
 	case FPGTeamBattle::ERoundEnd::Elimination: How = LOCTEXT("HowElim", "상대 전멸"); break;
-	default: How = LOCTEXT("HowTime", "시간 종료 — 생존 수 우세"); break;
+	default:
+		How = Result.Winner >= 0 ? LOCTEXT("HowTime", "시간 종료 — 생존 수 우세")
+		                         : LOCTEXT("HowTimeTie", "시간 종료 — 생존 수 같음");
+		break;
 	}
 	RoundBanner = Result.Winner >= 0
 		? FText::Format(LOCTEXT("RoundWin", "{0} 승리 · {1}"), GetTeamName(Result.Winner), How)

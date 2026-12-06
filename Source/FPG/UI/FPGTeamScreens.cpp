@@ -2,6 +2,7 @@
 
 #include "UI/FPGHUD.h"
 #include "UI/FPGHudWidget.h"
+#include "UI/FPGMenuWidget.h"
 #include "Core/Services/FPGDataRegistry.h"
 #include "Core/Types/FPGDataRowTypes.h"
 #include "Flight/FPGAircraftPawn.h"
@@ -455,7 +456,7 @@ UWidget* UFPGTeamResultsWidget::BuildStats(AFPGTeamMatchDirector* D)
 	const int32 NStat = int32(EStat::Count);
 
 	V->AddChildToVerticalBox(MakeText(T, LOCTEXT("StatsTitle", "경기 스탯 분석"), Font(40.f, "Bold"), Ink()));
-	V->AddChildToVerticalBox(MakeText(T, LOCTEXT("StatsSub", "7판 동안 쌓은 기록 — 항목 1위는 금색"), Font(20.f), InkSub()))->SetPadding(FMargin(0.f, 0.f, 0.f, 14.f));
+	V->AddChildToVerticalBox(MakeText(T, FText::Format(LOCTEXT("StatsSub", "{0}판 동안 쌓은 기록 — 항목 1위는 금색"), FText::AsNumber(D->GetSeries().RoundsPlayed)), Font(20.f), InkSub()))->SetPadding(FMargin(0.f, 0.f, 0.f, 14.f));
 
 	// 전체 표
 	{
