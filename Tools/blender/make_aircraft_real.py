@@ -1,0 +1,664 @@
+"""
+FPG 전투기 실사화 패스 (Blender 5.x).
+
+make_aircraft.py 로 만든 기본 형상에
+  1) 작은 형상 디테일 (피토관, 캐노피 프레임, 안테나)
+  2) UV 펼치기
+  3) 절차 셰이더 (패널 라인·패널별 톤 차이·AO 오염·공기 흐름 얼룩)를 굽기
+     → BaseColor / Roughness / Normal 2048 텍스처
+를 더해 GLB(웹 미리보기)와 FBX+텍스처(언리얼)로 내보냅니다.
+
+실행 (D-38):
+  Tools/blender/make_aircraft.ps1 -Real                         ← 보통은 이것 (Blender 배경 실행 + 언리얼 임포트)
+  blender -b --factory-startup -P make_aircraft_real.py -- <출력폴더> [ID,ID] [--glb] [--render]
+  python make_aircraft_real.py <출력폴더> [ID,ID] [--glb] [--render]   (bpy 휠)
+결과: <출력폴더>/SM_FPG_AC_<ID>.fbx (×0.7, make_aircraft.py 와 같은 축·단위) · <출력폴더>/Textures/T_FPG_AC_<ID>_*.png
+      --glb 면 웹 3D 뷰어용 <출력폴더>/_web/<ID>.glb, --render 면 _web/_real_<ID>.png
+노즐·날개 끝 값(FPGAircraftBody.cpp FModelFit)은 "FPG fit:" 줄로 출력합니다 — 형상을 바꾸면 그 표도 갱신하십시오.
+게임 쪽 도장 밝기 기준(FPGAircraftBody::BakedColor)은 아래 STYLE_COLORS 와 같아야 합니다.
+make_aircraft.py 를 모듈로 씁니다 (FPG_AIRCRAFT_NO_MAIN=1).
+"""
+import math
+import os
+import sys
+
+os.environ["FPG_AIRCRAFT_NO_MAIN"] = "1"
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bpy
+import bmesh
+from mathutils import Vector
+
+import make_aircraft as A
+
+TEX = 2048
+
+# ─────────────── 참고 사진 반영 (2026-12-05 v2): 5세대 전투기 느낌 ───────────────
+# 각진 차인(chine) 동체 · 낮고 긴 캐노피 · 기울어진 쌍수직꼬리 · 얇은 날개 · 회색 계열 저시인성 도장
+STYLE_COLORS = {
+    "AIRCRAFT_FALCON": ("9AA3AB", "8D969E", "2F96DA"), "AIRCRAFT_DART": ("A7ADB3", "989FA6", "E24A3B"),
+    "AIRCRAFT_BASTION": ("6E7563", "646B59", "D9A441"), "AIRCRAFT_WHISPER": ("5D5F70", "545667", "B57BFF"),
+    "AIRCRAFT_COMET": ("B4BCC2", "A5AEB5", "2EC4D6"), "AIRCRAFT_VEX": ("4A4E55", "41454C", "E5303D"),
+    "AIRCRAFT_ZENITH": ("C3C7CC", "B5BABF", "C99A3A"), "AIRCRAFT_PHANTOM": ("2E3238", "33373D", "F2A93B"),
+    "AIRCRAFT_ARSENAL": ("6B737B", "616970", "F2A93B"), "AIRCRAFT_RAPTOR": ("5E6B78", "56626E", "F2A93B"),
+}
+FIN_CANT = {"AIRCRAFT_WHISPER": 24, "AIRCRAFT_VEX": 22, "AIRCRAFT_ARSENAL": 20, "AIRCRAFT_RAPTOR": 28}
+
+
+def stealth_section(w, top, bot, seg=24, n=2.4, chine=False):
+    """옆구리에 날카로운 차인, 위는 좁은 등뼈, 아래는 넓고 평평한 단면 (원점에서 방사형으로 샘플)."""
+    poly = [(1.0, 0.0), (0.82, 0.38 * top / w), (0.42, 0.86 * top / w), (0.0, top / w),
+            (-0.42, 0.86 * top / w), (-0.82, 0.38 * top / w), (-1.0, 0.0),
+            (-0.86, -0.42 * bot / w), (-0.45, -0.92 * bot / w), (0.0, -bot / w),
+            (0.45, -0.92 * bot / w), (0.86, -0.42 * bot / w)]
+    pts = []
+    for j in range(seg):
+        a = 2 * math.pi * j / seg
+        d = (math.cos(a), math.sin(a))
+        best = None
+        for i in range(len(poly)):
+            (x0, y0), (x1, y1) = poly[i], poly[(i + 1) % len(poly)]
+            ex, ey = x1 - x0, y1 - y0
+            den = d[0] * ey - d[1] * ex
+            if abs(den) < 1e-9:
+                continue
+            t = (x0 * ey - y0 * ex) / den
+            u = (x0 * d[1] - y0 * d[0]) / den
+            if t > 0 and -1e-6 <= u <= 1 + 1e-6 and (best is None or t < best):
+                best = t
+        r = best or 1.0
+        # 각진 단면을 원래 둥근 단면과 80:20 으로 섞어 모서리만 살짝 부드럽게
+        se = A.superellipse(w, top, bot, seg)[j]
+        pts.append((0.8 * d[0] * r * w + 0.2 * se[0], 0.8 * d[1] * r * w + 0.2 * se[1]))
+    return pts
+
+
+GEN = {  # 세대별 느낌 (2026-12-05 사용자 확인): 실존 기체 복제가 아니라 특징만
+    "AIRCRAFT_FALCON": "g4", "AIRCRAFT_VEX": "g4", "AIRCRAFT_ARSENAL": "g4",
+    "AIRCRAFT_DART": "g45", "AIRCRAFT_WHISPER": "g45", "AIRCRAFT_COMET": "g45",
+    "AIRCRAFT_RAPTOR": "g5", "AIRCRAFT_PHANTOM": "g5", "AIRCRAFT_ZENITH": "g5",
+    "AIRCRAFT_BASTION": "atk",
+}
+GEN_STYLE = {   # 단면, 위·아래 높이 배율, 캐노피 (높이, 길이, 바닥), 날개 두께 배율
+    "g4": dict(section="round", hT=0.9, hB=0.85, can=(1.15, 1.1, 0.78), tc=0.8),
+    "g45": dict(section="mild", hT=0.85, hB=0.8, can=(1.0, 1.15, 0.8), tc=0.72),
+    "g5": dict(section="stealth", hT=0.82, hB=0.72, can=(0.92, 1.2, 0.82), tc=0.7),
+    "atk": dict(section="round", hT=0.92, hB=0.9, can=(1.2, 1.0, 0.75), tc=0.9),
+}
+# 형상 덧붙임 (캔버스 px 좌표)
+EXTRA_SURF = {   # 날개 뿌리 앞 스트레이크(LERX)·카나드
+    "AIRCRAFT_FALCON": [([(9, 64), (17, 94), (10, 98)], 0.03, -0.1, 1.0)],
+    "AIRCRAFT_VEX": [([(14, 70), (22, 106), (18, 110)], 0.03, 0.05, 1.0)],
+    "AIRCRAFT_RAPTOR": [([(12, 56), (24, 102), (22, 106)], 0.03, 0.05, 1.0)],
+    "AIRCRAFT_COMET": [([(8, 58), (28, 72), (28, 78), (8, 78)], 0.05, 0.2, 1.0)],
+}
+SURF0 = {   # 주익 평면도 교체
+    "AIRCRAFT_DART": [(10, 102), (58, 190), (58, 197), (10, 197)],     # 델타
+}
+FINS_OVERRIDE = {
+    "AIRCRAFT_VEX": lambda f: [(dx, 0, *r) for dx, c, *r in f],         # 수직 쌍꼬리
+    "AIRCRAFT_ARSENAL": lambda f: [(dx, 0, *r) for dx, c, *r in f],
+    "AIRCRAFT_WHISPER": lambda f: [(dx, math.copysign(10, dx), *r) for dx, c, *r in f],
+    "AIRCRAFT_RAPTOR": lambda f: [(dx, math.copysign(28, dx), *r) for dx, c, *r in f],
+}
+PODS_OVERRIDE = {
+    "AIRCRAFT_COMET": [(44, 168, 6, 46, 0.0)],
+    "AIRCRAFT_BASTION": [(22, 150, 7, 28, 0.95)],
+}
+STYLE_COLORS["AIRCRAFT_RAPTOR"] = ("4F5A66", "48525D", "F2A93B")
+
+
+def mild_section(w, top, bot, seg=24, n=2.4, chine=False):
+    a = stealth_section(w, top, bot, seg)
+    b = A.superellipse(w, top, bot, seg)
+    return [((x0 + x1) / 2, (y0 + y1) / 2) for (x0, y0), (x1, y1) in zip(a, b)]
+
+
+SECTIONS = {"round": A.superellipse, "mild": mild_section, "stealth": stealth_section}
+
+
+def apply_style():
+    A.INTAKE_RAKE = 0.75
+    A.COLORS.update(STYLE_COLORS)
+    for sid, sp in A.SPEC.items():
+        if sp.get("flying_wing"):
+            continue
+        g = GEN_STYLE[GEN[sid]]
+        sp["hT"] *= g["hT"]
+        sp["hB"] *= g["hB"]
+        surf = list(sp["surf"])
+        if sid in SURF0:
+            pts, tc, zr, acc = surf[0]
+            surf[0] = (SURF0[sid], tc, zr, acc)
+        surf += EXTRA_SURF.get(sid, [])
+        sp["surf"] = [(pts, tc * g["tc"], zr, acc) for pts, tc, zr, acc in surf]
+        if sid in FINS_OVERRIDE:
+            sp["fins"] = FINS_OVERRIDE[sid](sp["fins"])
+        if sid in PODS_OVERRIDE:
+            sp["pods"] = PODS_OVERRIDE[sid]
+
+
+def set_gen(sid):
+    g = GEN_STYLE[GEN[sid]]
+    A.SECTION = SECTIONS[g["section"]]
+    A.CANOPY_H, A.CANOPY_L, A.CANOPY_SEAT = g["can"]
+
+
+apply_style()
+OUT = "."
+
+
+# ─────────────────────────────── 형상 디테일 ───────────────────────────────
+def cyl(bm, p0, p1, r, mat, seg=10):
+    d = (p1 - p0)
+    t = d.orthogonal().normalized()
+    b = d.cross(t).normalized()
+    rings = []
+    for p in (p0, p1):
+        rings.append([p + (t * math.cos(2 * math.pi * j / seg) + b * math.sin(2 * math.pi * j / seg)) * r for j in range(seg)])
+    A.ring_loft(bm, rings, mat)
+
+
+def blade(bm, x, y, z, length, height, mat, down=False):
+    """얇은 안테나 날 (사다리꼴)."""
+    s = -1 if down else 1
+    w = 0.025
+    rings = []
+    for dy in (-w, w):
+        rings.append([Vector((x + length * 0.5, y + dy, z)), Vector((x - length * 0.5, y + dy, z)),
+                      Vector((x - length * 0.5 + length * 0.15, y + dy, z + s * height)),
+                      Vector((x + length * 0.5 - length * 0.55, y + dy, z + s * height))])
+    A.ring_loft(bm, rings, mat, smooth=False)
+
+
+def details(bm, sid, F, R):
+    s = A.SPEC[sid]
+    fus = s["fus"]
+    # 피토관: 기수 끝에서 앞으로
+    xn = F.x(F.y0)
+    cyl(bm, Vector((xn + 0.05, 0, 0)), Vector((xn + 0.9, 0, 0)), 0.018, A.METAL, seg=8)
+    cyl(bm, Vector((xn - 0.2, 0, 0)), Vector((xn + 0.1, 0, 0)), 0.045, A.METAL, seg=10)
+    # 캐노피 프레임: 앞 유리와 뒤 캐노피 사이 아치 + 뒤끝 아치
+    cy, cw, cl = s["can"]
+    cx = F.x(cy)
+    half = F.d(cl)
+    base_z = F.d(A.interp(fus, cy)) * s["hT"] * 0.7
+    for u in (0.24, 0.93):
+        sh = max(0.04, math.sin(math.pi * u ** 0.8) ** 0.75)
+        x = cx + half - 2 * half * u
+        w = F.d(cw) * sh * 1.04
+        h = F.d(cw) * 1.35 * sh * 1.04
+        seg = 18
+        outer = [Vector((x, w * math.cos(math.pi * j / (seg - 1)), base_z + h * math.sin(math.pi * j / (seg - 1)))) for j in range(seg)]
+        rings = []
+        for dx, k in ((0.06, 1.0), (-0.06, 1.0), (-0.06, 0.94), (0.06, 0.94)):
+            rings.append([Vector((p.x + dx, p.y * k, base_z + (p.z - base_z) * k)) for p in outer])
+        # 단면 사각형을 따라 휘어진 띠
+        for a, b2 in zip(rings, rings[1:] + rings[:1]):
+            for j in range(seg - 1):
+                f = bm.faces.new((bm.verts.new(a[j]), bm.verts.new(a[j + 1]), bm.verts.new(b2[j + 1]), bm.verts.new(b2[j])))
+                f.material_index = A.BODY
+                f.smooth = True
+    # 안테나: 등 위 1개, 배 아래 1개
+    yb = cy + cl * 2.2
+    top = F.d(A.interp(fus, yb)) * s["hT"]
+    bot = F.d(A.interp(fus, yb)) * s["hB"]
+    blade(bm, F.x(yb), 0, top * 0.92, 0.55, 0.32, A.BODY)
+    blade(bm, F.x(yb + 30), 0, -bot * 0.92, 0.45, 0.25, A.BODY, down=True)
+
+
+def nozzle_v2(bm, x, y, z, r, square=False, seg=32):
+    """꽃잎(톱니) 끝을 가진 노즐 + 안쪽 링과 터빈 면."""
+    def ring(xx, rr, saw=0.0, jag=0.0):
+        pts = []
+        for j in range(seg):
+            a = 2 * math.pi * j / seg
+            odd = j % 2
+            x2 = xx - saw * odd
+            r2 = rr * (1 - jag * odd)
+            if square:
+                c, s_ = math.cos(a), math.sin(a)
+                m = max(abs(c), abs(s_ * 1.6))
+                pts.append(Vector((x2, y + r2 * c / m, z + r2 * 0.62 * s_ / m)))
+            else:
+                pts.append(Vector((x2, y + r2 * math.cos(a), z + r2 * math.sin(a))))
+        return pts
+    A.ring_loft(bm, [ring(x + 1.3, r * 1.0), ring(x + 0.45, r * 1.0), ring(x + 0.05, r * 0.95, 0.16, 0.05),
+                     ring(x + 0.1, r * 0.9, 0.16, 0.05), ring(x + 0.5, r * 0.84), ring(x + 0.55, r * 0.7),
+                     ring(x + 0.62, r * 0.68), ring(x + 0.66, r * 0.5), ring(x + 0.72, r * 0.48), ring(x + 0.75, r * 0.15)],
+                A.METAL, cap0=False, cap1=True)
+
+
+A.nozzle = nozzle_v2
+
+
+def missile_fins(bm, F, R, s):
+    for dx, py, ln, zr in s.get("missiles", []):
+        for side in ((1, -1) if dx > 0 else (1,)):
+            y = side * F.d(dx)
+            z = zr * R
+            xt = F.x(py) - ln          # 꼬리
+            for k in range(4):
+                a = math.pi / 4 + k * math.pi / 2
+                d = Vector((0, math.cos(a), math.sin(a)))
+                t = Vector((0, -math.sin(a), math.cos(a))) * 0.008
+                c = Vector((0, y, z))
+                p = [c + Vector((xt + 0.05, 0, 0)) + d * 0.1, c + Vector((xt + 0.45, 0, 0)) + d * 0.1,
+                     c + Vector((xt + 0.12, 0, 0)) + d * 0.3, c + Vector((xt + 0.02, 0, 0)) + d * 0.3]
+                A.ring_loft(bm, [[q - t for q in p], [q + t for q in p]], A.WING, smooth=False)
+
+
+# ─────────────────────────────── 마킹 데칼 ───────────────────────────────
+def make_decal(sid, path):
+    """꼬리날개 데칼 (기체 번호·부대 띠·경고 문구). 기체 이름·게임 제목은 넣지 않음."""
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+    except ImportError:
+        # Blender 는 사용자 site-packages 를 끕니다. make_aircraft.ps1 이 pip --user 로 깐 Pillow 를 찾아 붙입니다.
+        import site, sys
+        sys.path.append(site.getusersitepackages())
+        try:
+            from PIL import Image, ImageDraw, ImageFont
+        except ImportError:
+            print("FPG real: Pillow 없음 — 꼬리 번호 데칼 생략")
+            return None
+    W, H = 1024, 512
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    num = {k: i for i, k in enumerate(A.SPEC)}[sid]
+    fonts = ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "C:/Windows/Fonts/arialbd.ttf", "C:/Windows/Fonts/arial.ttf"]
+    font = next((f for f in fonts if os.path.exists(f)), None)
+    if not font:
+        print("FPG real: 글꼴 없음 — 꼬리 번호 데칼 생략")
+        return None
+    f1 = ImageFont.truetype(font, 150)
+    f2 = ImageFont.truetype(font, 40)
+    ink = (30, 32, 36, 235)
+    d.text((70, 150), f"{num + 1:02d}-{311 + num * 7}", font=f1, fill=ink)
+    d.text((76, 330), "SQN 07", font=f2, fill=ink)
+    d.text((76, 390), "NO STEP", font=f2, fill=(150, 30, 30, 220))
+    im.save(path)
+    return path
+
+
+# ─── 절차 셰이더 ───
+def proc_material(name, col, rough, metal, panel=True, nose_x=None, decal=None):
+    m = bpy.data.materials.new(name)
+    m.use_nodes = True
+    nt = m.node_tree
+    N = nt.nodes
+    L = nt.links
+    bsdf = N["Principled BSDF"]
+    tc = N.new("ShaderNodeTexCoord")
+    geo = N.new("ShaderNodeNewGeometry")
+
+    def node(t, **kw):
+        n = N.new(t)
+        for k, v in kw.items():
+            if k.startswith("op"):
+                n.operation = v
+            elif isinstance(k, str) and k in n.inputs:
+                n.inputs[k].default_value = v
+        return n
+
+    def math_(op, a, b=None, clamp=False):
+        n = N.new("ShaderNodeMath")
+        n.operation = op
+        n.use_clamp = clamp
+        for i, v in enumerate((a, b)):
+            if v is None:
+                continue
+            if isinstance(v, (int, float)):
+                n.inputs[i].default_value = v
+            else:
+                L.new(v, n.inputs[i])
+        return n.outputs[0]
+
+    # 좌표 (m 단위 오브젝트 좌표) 분리
+    sep = N.new("ShaderNodeSeparateXYZ")
+    L.new(tc.outputs["Object"], sep.inputs[0])
+    nsep = N.new("ShaderNodeSeparateXYZ")
+    L.new(geo.outputs["Normal"], nsep.inputs[0])
+
+    def comb(a, b):
+        c = N.new("ShaderNodeCombineXYZ")
+        L.new(a, c.inputs[0])
+        L.new(b, c.inputs[1])
+        return c.outputs[0]
+
+    def brick(vec, w, h, mortar, seed_off):
+        br = N.new("ShaderNodeTexBrick")
+        br.offset = 0.5
+        br.offset_frequency = 2
+        br.squash = 1.0
+        br.inputs["Scale"].default_value = 1.0
+        br.inputs["Brick Width"].default_value = w
+        br.inputs["Row Height"].default_value = h
+        br.inputs["Mortar Size"].default_value = mortar
+        br.inputs["Mortar Smooth"].default_value = 0.4
+        br.inputs["Color1"].default_value = (0.5 - seed_off, 0.5 - seed_off, 0.5 - seed_off, 1)
+        br.inputs["Color2"].default_value = (0.5 + seed_off, 0.5 + seed_off, 0.5 + seed_off, 1)
+        br.inputs["Mortar"].default_value = (0, 0, 0, 1)
+        br.inputs["Bias"].default_value = 0.0
+        L.new(vec, br.inputs["Vector"])
+        return br
+
+    # 위·아래를 보는 면은 (x, y), 옆을 보는 면은 (x, z) 로 패널 무늬
+    xy = comb(sep.outputs[0], sep.outputs[1])
+    xz = comb(sep.outputs[0], sep.outputs[2])
+    b1 = brick(xy, 2.1, 1.05, 0.0055, 0.025)
+    b2 = brick(xz, 1.9, 0.62, 0.0055, 0.025)
+    nz = math_("ABSOLUTE", nsep.outputs[2])
+    wgt = math_("SMOOTH_MIN", math_("MULTIPLY", math_("SUBTRACT", nz, 0.45), 4.0), 1.0, )
+    wgt = math_("MAXIMUM", wgt, 0.0)
+    mix_f = N.new("ShaderNodeMix")
+    mix_f.data_type = "FLOAT"
+    L.new(wgt, mix_f.inputs["Factor"])
+    L.new(b2.outputs["Factor"], mix_f.inputs[2])
+    L.new(b1.outputs["Factor"], mix_f.inputs[3])
+    mortar = mix_f.outputs[0]                     # 1 = 패널 틈
+    mix_c = N.new("ShaderNodeMix")
+    mix_c.data_type = "RGBA"
+    L.new(wgt, mix_c.inputs["Factor"])
+    L.new(b2.outputs["Color"], mix_c.inputs[6])
+    L.new(b1.outputs["Color"], mix_c.inputs[7])
+    tone = mix_c.outputs[2]                       # 패널별 0.47~0.53
+
+    # 큰 정비 패널 (굵은 선) — 더 큰 벽돌
+    b3 = brick(xy, 4.3, 2.3, 0.009, 0.0)
+    b4 = brick(xz, 4.0, 1.25, 0.009, 0.0)
+    mix_f2 = N.new("ShaderNodeMix")
+    mix_f2.data_type = "FLOAT"
+    L.new(wgt, mix_f2.inputs["Factor"])
+    L.new(b4.outputs["Factor"], mix_f2.inputs[2])
+    L.new(b3.outputs["Factor"], mix_f2.inputs[3])
+    seams = math_("MAXIMUM", math_("MULTIPLY", mortar, 0.6), mix_f2.outputs[0])
+    if not panel:
+        seams = math_("MULTIPLY", seams, 0.0)
+
+    # AO 오염 + 공기 흐름 방향 얼룩
+    ao = N.new("ShaderNodeAmbientOcclusion")
+    ao.samples = 16
+    ao.inputs["Distance"].default_value = 1.2
+    mapping = N.new("ShaderNodeMapping")
+    mapping.inputs["Scale"].default_value = (0.25, 6.0, 6.0)
+    L.new(tc.outputs["Object"], mapping.inputs[0])
+    noise = N.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = 1.6
+    noise.inputs["Detail"].default_value = 6.0
+    L.new(mapping.outputs[0], noise.inputs[0])
+    streak = math_("MULTIPLY", math_("SUBTRACT", noise.outputs["Fac"], 0.45, clamp=True), 1.6, clamp=True)
+    grime = math_("ADD", math_("MULTIPLY", math_("SUBTRACT", 1.0, ao.outputs["AO"]), 0.75), math_("MULTIPLY", streak, 0.28), clamp=True)
+
+    # 기본색 = 색 × 패널 톤 × (1 - 틈) × (1 - 오염)
+    base = N.new("ShaderNodeRGB")
+    base.outputs[0].default_value = col
+    bw = N.new("ShaderNodeRGBToBW")
+    L.new(tone, bw.inputs[0])
+    tonek = math_("ADD", math_("MULTIPLY", math_("SUBTRACT", bw.outputs[0], 0.5), 1.6), 1.0)
+    dark = math_("MULTIPLY", math_("SUBTRACT", 1.0, math_("MULTIPLY", seams, 0.55)), math_("SUBTRACT", 1.0, grime))
+    mot = N.new("ShaderNodeTexNoise")
+    mot.inputs["Scale"].default_value = 0.35
+    mot.inputs["Detail"].default_value = 4.0
+    L.new(tc.outputs["Object"], mot.inputs[0])
+    motk = math_("ADD", math_("MULTIPLY", math_("SUBTRACT", mot.outputs["Fac"], 0.5), 0.16), 1.0)
+    k = math_("MULTIPLY", math_("MULTIPLY", dark, tonek), motk)
+    if nose_x is not None:
+        rad = math_("GREATER_THAN", sep.outputs[0], nose_x - 1.75)
+        k = math_("MULTIPLY", k, math_("SUBTRACT", 1.0, math_("MULTIPLY", rad, 0.09)))
+    mul = N.new("ShaderNodeMix")
+    mul.data_type = "RGBA"
+    mul.blend_type = "MULTIPLY"
+    mul.inputs["Factor"].default_value = 1.0
+    L.new(base.outputs[0], mul.inputs[6])
+    kc = N.new("ShaderNodeCombineColor")
+    for i in range(3):
+        L.new(k, kc.inputs[i])
+    L.new(kc.outputs[0], mul.inputs[7])
+    final = mul.outputs[2]
+    if decal:
+        # 꼬리날개 면에 투영: u = 기축 방향, v = 날개 높이 방향 (|y|·sin + z·cos)
+        sa, ca = math.sin(decal["cant"]), math.cos(decal["cant"])
+        ay = math_("ABSOLUTE", sep.outputs[1])
+        sv = math_("ADD", math_("MULTIPLY", ay, sa), math_("MULTIPLY", sep.outputs[2], ca))
+        u = math_("DIVIDE", math_("SUBTRACT", sep.outputs[0], decal["x0"]), decal["w"])
+        v = math_("DIVIDE", math_("SUBTRACT", sv, decal["s0"]), decal["h"])
+        uv = N.new("ShaderNodeCombineXYZ")
+        L.new(u, uv.inputs[0]); L.new(v, uv.inputs[1])
+        it = N.new("ShaderNodeTexImage")
+        it.image = bpy.data.images.load(decal["path"], check_existing=True)
+        it.extension = "CLIP"
+        it.interpolation = "Cubic"
+        L.new(uv.outputs[0], it.inputs[0])
+        side = math_("GREATER_THAN", math_("ABSOLUTE", math_("SUBTRACT", math_("MULTIPLY", math_("ABSOLUTE", nsep.outputs[1]), ca),
+                                                                     math_("MULTIPLY", math_("ABSOLUTE", nsep.outputs[2]), sa))), 0.6)
+        a = math_("MULTIPLY", it.outputs["Alpha"], side)
+        mixd = N.new("ShaderNodeMix")
+        mixd.data_type = "RGBA"
+        L.new(a, mixd.inputs["Factor"])
+        L.new(final, mixd.inputs[6])
+        L.new(it.outputs["Color"], mixd.inputs[7])
+        final = mixd.outputs[2]
+    L.new(final, bsdf.inputs["Base Color"])
+
+    r = math_("ADD", rough, math_("ADD", math_("MULTIPLY", grime, 0.25), math_("MULTIPLY", math_("SUBTRACT", bw.outputs[0], 0.5), 0.6)), clamp=True)
+    L.new(r, bsdf.inputs["Roughness"])
+    bsdf.inputs["Metallic"].default_value = metal
+
+    # 노멀: 틈은 파인 홈
+    bump = N.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.6
+    bump.inputs["Distance"].default_value = 0.004
+    L.new(math_("SUBTRACT", 1.0, seams), bump.inputs["Height"])
+    L.new(bump.outputs[0], bsdf.inputs["Normal"])
+    return m
+
+
+def paint(c):
+    """실제 도장처럼: 너무 밝은 색은 회색 쪽으로 낮춤 (선형 값)."""
+    lum = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    k = min(1.0, 0.30 / lum) if lum > 0 else 1.0
+    g = [x * k for x in c[:3]]
+    return [x * 0.85 + lum * k * 0.15 for x in g] + [1.0]
+
+
+def make_real_materials(sid, nose_x=None, decal=None):
+    for m in list(bpy.data.materials):
+        bpy.data.materials.remove(m)
+    base, wing, acc = A.COLORS[sid]
+    spec = {"Body": (paint(A.hexrgb(base)), 0.42, 0.05, True), "Wing": (paint(A.hexrgb(wing)), 0.46, 0.05, True),
+            "Accent": (paint(A.hexrgb(acc)), 0.4, 0.05, True), "Metal": ([0.32, 0.24, 0.16, 1], 0.32, 0.9, False)}
+    mats = []
+    for name in A.SLOTS:
+        if name == "Canopy":
+            m = bpy.data.materials.new(name)
+            m.use_nodes = True
+            b = m.node_tree.nodes["Principled BSDF"]
+            b.inputs["Base Color"].default_value = (0.05, 0.045, 0.02, 1)
+            b.inputs["Metallic"].default_value = 0.7
+            b.inputs["Roughness"].default_value = 0.06
+            b.inputs["Coat Weight"].default_value = 1.0
+        else:
+            c, r, mt, panel = spec[name]
+            m = proc_material(name, c, r, mt, panel, nose_x if name == "Body" else None, decal if panel else None)
+        mats.append(m)
+    return mats
+
+
+# ─────────────────────────────── 굽기 ───────────────────────────────
+def bake_all(o, out, sid):
+    sc = bpy.context.scene
+    sc.render.engine = "CYCLES"
+    sc.cycles.device = "CPU"
+    sc.cycles.samples = 16
+    bpy.ops.object.select_all(action="DESELECT")
+    o.select_set(True)
+    bpy.context.view_layer.objects.active = o
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.uv.smart_project(angle_limit=math.radians(60), island_margin=0.004, scale_to_bounds=False)
+    bpy.ops.uv.pack_islands(margin=0.004, rotate=True)
+    bpy.ops.object.mode_set(mode="OBJECT")
+
+    imgs = {}
+    for kind, non_color in (("BaseColor", False), ("Roughness", True), ("Normal", True)):
+        img = bpy.data.images.new(f"T_FPG_AC_{sid}_{kind}", TEX, TEX, alpha=False, float_buffer=False)
+        img.colorspace_settings.name = "Non-Color" if non_color else "sRGB"
+        imgs[kind] = img
+    painted = [m for m in o.data.materials if m.name != "Canopy"]
+    for kind in ("BaseColor", "Roughness", "Normal"):
+        for m in o.data.materials:
+            nt = m.node_tree
+            n = nt.nodes.get("BakeTarget") or nt.nodes.new("ShaderNodeTexImage")
+            n.name = "BakeTarget"
+            n.image = imgs[kind]
+            nt.nodes.active = n
+        bs = sc.render.bake
+        bs.margin = 8
+        if kind == "BaseColor":
+            bs.use_pass_direct = False
+            bs.use_pass_indirect = False
+            bs.use_pass_color = True
+            bpy.ops.object.bake(type="DIFFUSE", pass_filter={"COLOR"})
+        elif kind == "Roughness":
+            bpy.ops.object.bake(type="ROUGHNESS")
+        else:
+            bs.normal_space = "TANGENT"
+            bpy.ops.object.bake(type="NORMAL")
+        imgs[kind].filepath_raw = os.path.join(out, imgs[kind].name + ".png")
+        imgs[kind].file_format = "PNG"
+        imgs[kind].save()
+        print("baked", kind)
+    # 구운 텍스처로 재질 교체 (캐노피 제외) — 슬롯 이름은 유지
+    for m in painted:
+        metal = m.node_tree.nodes["Principled BSDF"].inputs["Metallic"].default_value
+        nt = m.node_tree
+        nt.nodes.clear()
+        outn = nt.nodes.new("ShaderNodeOutputMaterial")
+        b = nt.nodes.new("ShaderNodeBsdfPrincipled")
+        nt.links.new(b.outputs[0], outn.inputs[0])
+        tb = nt.nodes.new("ShaderNodeTexImage"); tb.image = imgs["BaseColor"]
+        tr = nt.nodes.new("ShaderNodeTexImage"); tr.image = imgs["Roughness"]
+        tn = nt.nodes.new("ShaderNodeTexImage"); tn.image = imgs["Normal"]
+        nm = nt.nodes.new("ShaderNodeNormalMap")
+        nt.links.new(tb.outputs[0], b.inputs["Base Color"])
+        nt.links.new(tr.outputs[0], b.inputs["Roughness"])
+        nt.links.new(tn.outputs[0], nm.inputs["Color"])
+        nt.links.new(nm.outputs[0], b.inputs["Normal"])
+        b.inputs["Metallic"].default_value = metal
+    return imgs
+
+
+def build_real(sid):
+    A.clear()
+    for im in list(bpy.data.images):
+        bpy.data.images.remove(im)
+    set_gen(sid)
+    F0 = A.Frame(A.SPEC[sid])
+    sp = A.SPEC[sid]
+    fus = sp["fus"]
+    R0 = F0.d(max(d for d, _ in fus))
+    decal = None
+    if sp.get("fins"):
+        dx, cant, rle, rte, tle, tte, h, zb = sp["fins"][0]
+        xf, xr = F0.x(rle), F0.x(rte)
+        chord = xf - xr
+        w = chord * 0.62
+        decal = dict(cant=math.radians(abs(cant)), x0=xr + chord * 0.12, w=w, h=w * 0.5,
+                     s0=abs(F0.d(dx)) * math.sin(math.radians(abs(cant))) + zb * R0 * math.cos(math.radians(cant)) + h * 0.12,
+                     path=make_decal(sid, os.path.join(OUT, f"T_FPG_AC_{sid}_Decal.png")))
+        if not decal["path"]:
+            decal = None  # Pillow 없음 → 데칼 없이 계속
+    mats = make_real_materials(sid, F0.x(F0.y0), decal)
+    bm = bmesh.new()
+    F, R = A.build(bm, sid)
+    details(bm, sid, F, R)
+    missile_fins(bm, F, R, A.SPEC[sid])
+    o = A.to_object("SM_FPG_AC_" + sid, bm, mats)
+    o.data.set_sharp_from_angle(angle=math.radians(50))
+    return o
+
+
+def main():
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
+    flags = [a for a in argv if a.startswith("--")]
+    argv = [a for a in argv if not a.startswith("--")]
+    out = os.path.abspath(argv[0] if argv else os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "SourceArt", "Aircraft"))
+    only = argv[1].split(",") if len(argv) > 1 and argv[1] else list(A.SPEC)
+    tex = os.path.join(out, "Textures")
+    web = os.path.join(out, "_web")
+    os.makedirs(tex, exist_ok=True)
+    global OUT
+    OUT = tex
+    for sid in only:
+        o = build_real(sid)
+        bake_all(o, tex, sid)
+        bpy.ops.object.select_all(action="DESELECT")
+        o.select_set(True)
+        bpy.context.view_layer.objects.active = o
+        if "--glb" in flags or "--render" in flags:
+            os.makedirs(web, exist_ok=True)
+            bpy.ops.export_scene.gltf(filepath=os.path.join(web, sid + ".glb"), use_selection=True, export_format="GLB",
+                                      export_image_format="JPEG", export_jpeg_quality=88)
+        # 게임 값 (FModelFit) — 노즐 출구 · 오른쪽 주익 끝(평면도 끝 + 항법등 여유 5 cm), 디자인 m
+        sp = A.SPEC[sid]
+        F = A.Frame(sp)
+        R = F.d(max(d for d, _ in sp["fus"]))
+        noz = sp["noz"]
+        dxn = max(abs(F.d(dx)) for dx, _, _ in noz)
+        pts, _, zr, _ = sp["surf"][0]
+        m = max(dx for dx, _ in pts)
+        tips = [F.x(y) for dx, y in pts if dx == m]
+        print("FPG fit: { TEXT(\"%s\"), { %.2ff, %.2ff, %.2ff, %.2ff, %d, %.2ff, %.2ff, %.2ff } }," % (
+            sid, F.x(sp["nozy"]), dxn, noz[0][1] * R, noz[0][2], len(noz), sum(tips) / len(tips), F.d(m) + 0.05, zr * R))
+        if "--render" in flags:
+            ob = o.copy()
+            ob.data = o.data.copy()
+            bpy.context.scene.collection.objects.link(ob)
+            A.export(o, out)
+            render(ob, web, sid)
+        else:
+            A.export(o, out)
+        print("FPG real:", sid)
+    print("FPG real: all done")
+
+
+def render(o, out, sid):
+    for ob in list(bpy.data.objects):
+        if ob is not o:
+            bpy.data.objects.remove(ob, do_unlink=True)
+    sc = bpy.context.scene
+    sc.render.engine = "CYCLES"
+    sc.cycles.samples = 48
+    sc.cycles.use_denoising = True
+    sc.render.resolution_x, sc.render.resolution_y = 1600, 1000
+    sc.view_settings.view_transform = "AgX"
+    sc.view_settings.exposure = -0.1
+    sc.view_settings.look = "AgX - Medium High Contrast"
+    w = bpy.data.worlds.new("Sky")
+    w.use_nodes = True
+    nt = w.node_tree
+    sky = nt.nodes.new("ShaderNodeTexSky")
+    sky.sky_type = "MULTIPLE_SCATTERING" if "MULTIPLE_SCATTERING" in sky.bl_rna.properties["sky_type"].enum_items.keys() else "HOSEK_WILKIE"
+    try:
+        sky.sun_disc = False
+        sky.sun_elevation = math.radians(35)
+        sky.sun_rotation = math.radians(140)
+    except Exception:
+        pass
+    nt.links.new(sky.outputs[0], nt.nodes["Background"].inputs[0])
+    nt.nodes["Background"].inputs[1].default_value = 0.2
+    sc.world = w
+    ld = bpy.data.lights.new("Sun", "SUN")
+    ld.energy = 4.0
+    ld.angle = math.radians(1.5)
+    lo = bpy.data.objects.new("Sun", ld)
+    lo.rotation_euler = (math.radians(50), 0, math.radians(35))
+    sc.collection.objects.link(lo)
+    Lm = max(o.dimensions.x, o.dimensions.y * 1.2)
+    A.camera((Lm * 0.9, -Lm * 1.0, Lm * 0.42), (0.3, 0, -0.2), lens=50)
+    sc.render.filepath = os.path.join(out, f"_real_{sid}.png")
+    bpy.ops.render.render(write_still=True)
+
+
+if __name__ == "__main__":
+    main()

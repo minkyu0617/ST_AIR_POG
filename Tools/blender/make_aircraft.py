@@ -25,6 +25,10 @@ from mathutils import Matrix, Vector
 SLOTS = ["Body", "Wing", "Accent", "Canopy", "Metal"]
 BODY, WING, ACCENT, CANOPY, METAL = range(5)
 EXPORT_SCALE = 0.7          # 디자인 m → 실제 m (언리얼 70 cm)
+CANOPY_H = 1.35             # 캐노피 높이 (반폭 대비) — 실사화 패스에서 낮춤
+CANOPY_L = 1.0              # 캐노피 길이 배율
+CANOPY_SEAT = 0.7           # 캐노피 바닥 높이 (동체 윗면 대비)
+INTAKE_RAKE = 0.5           # 측면 흡입구 앞면 기울기
 
 # ─────────────────────────────────────────────────────────────
 # 기체 사양 — 평면도는 캔버스 좌표 (dx = 중심선에서 오른쪽 px, y = 위에서 아래 px)
@@ -176,6 +180,7 @@ def superellipse(w, top, bot, seg=24, n=2.4, chine=False):
 
 
 AIRFOIL = None
+SECTION = superellipse        # 동체 단면 함수 (실사화 패스에서 각진 단면으로 교체)
 
 
 def airfoil():
@@ -315,7 +320,7 @@ def build(bm, sid):
         top = w * s["hT"] * (1.0 if t > 0.1 else (0.75 + 2.5 * t)) * tail_k
         bot = w * s["hB"] * tail_k
         x = F.x(y)
-        rings.append([Vector((x, py, pz)) for py, pz in superellipse(w, top, bot, seg, chine=chine)])
+        rings.append([Vector((x, py, pz)) for py, pz in SECTION(w, top, bot, seg, chine=chine)])
     nose_acc = s.get("nose_acc", 0.0)
     if nose_acc > 0:
         k = next(i for i, t in enumerate(ts) if t >= nose_acc)
@@ -330,8 +335,8 @@ def build(bm, sid):
     # ── 캐노피 ──
     cy, cw, cl = s["can"]
     cx = F.x(cy)
-    half = F.d(cl)
-    base_z = fus_top(cy) * 0.7
+    half = F.d(cl) * CANOPY_L
+    base_z = fus_top(cy) * CANOPY_SEAT
     cseg = 8 if s.get("facet") else 18
     crings = []
     for i in range(13):
@@ -339,7 +344,7 @@ def build(bm, sid):
         sh = max(0.04, math.sin(math.pi * u ** 0.8) ** 0.75)
         x = cx + half - 2 * half * u
         w = F.d(cw) * sh
-        h = F.d(cw) * 1.35 * sh
+        h = F.d(cw) * CANOPY_H * sh
         crings.append([Vector((x, w * math.cos(math.pi * j / (cseg - 1)), base_z + h * math.sin(math.pi * j / (cseg - 1))))
                        for j in range(cseg)])
     ring_loft(bm, crings, CANOPY, smooth=not s.get("facet"))
@@ -359,11 +364,11 @@ def build(bm, sid):
                 # 위가 넓은 사다리꼴 · 앞면은 위가 앞으로 기울어짐
                 return [Vector((x + rake * (dz + 0.5), yc + side * wid * scale * dy * (1.1 if dz > 0 else 0.8), zc + hgt * scale * dz))
                         for dy, dz in ((-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5))]
-            fs = ring_loft(bm, [rect(x0, 1.0, rake=0.5), rect(x0 - 1.2, 0.98), rect((x0 + x1) / 2, 0.85), rect(x1, 0.35)], BODY, cap0=False, cap1=True, smooth=False)
+            fs = ring_loft(bm, [rect(x0, 1.0, rake=INTAKE_RAKE), rect(x0 - 1.2, 0.98), rect((x0 + x1) / 2, 0.85), rect(x1, 0.35)], BODY, cap0=False, cap1=True, smooth=False)
             if side < 0:
                 for f in fs:
                     f.normal_flip()
-            fs = ring_loft(bm, [rect(x0, 1.0, rake=0.5), rect(x0 - 0.06, 0.8, rake=0.5)], METAL, cap0=False, cap1=True, smooth=False)
+            fs = ring_loft(bm, [rect(x0, 1.0, rake=INTAKE_RAKE), rect(x0 - 0.06, 0.8, rake=INTAKE_RAKE)], METAL, cap0=False, cap1=True, smooth=False)
             if side < 0:
                 for f in fs:
                     f.normal_flip()

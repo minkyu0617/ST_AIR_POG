@@ -1193,6 +1193,36 @@ UWidget* UFPGMenuWidget::BuildAircraftTab()
 		return Row ? FText::Format(LOCTEXT("PerkLine", "고유 성능: {0}"), PerkText(Row->Perks)) : FText::GetEmpty();
 	}, Font(20.f, "Medium"), Ink()));
 
+	// 기체 도장 (D-37) — 모든 기체 공통 한 가지. 외형 전용 (P8). 팀전에서는 꼬리·날개 끝만 팀 색이 됩니다.
+	if (Reg && Reg->GetPaintIds().Num() > 0)
+	{
+		D->AddChildToVerticalBox(MakeSectionLabel(LOCTEXT("PaintTitle", "도장 (모든 기체 공통)")))->SetPadding(FMargin(0.f, 14.f, 0.f, 0.f));
+		UUniformGridPanel* PG = T->ConstructWidget<UUniformGridPanel>();
+		PG->SetSlotPadding(FMargin(0.f, 0.f, 6.f, 6.f));
+		const TArray<FName> PaintIds = Reg->GetPaintIds();
+		for (int32 i = 0; i < PaintIds.Num(); ++i)
+		{
+			const FName Id = PaintIds[i];
+			const FFPGPaintRow* Row = Reg->FindPaint(Id);
+			FLinearColor Sw;
+			const bool bColor = Reg->GetPaintColor(Id, Sw);
+			UHorizontalBox* C = T->ConstructWidget<UHorizontalBox>();
+			// 기본 도장 견본은 회색 (기체마다 다른 고유 도장)
+			C->AddChildToHorizontalBox(Sized(T, MakePlate(T, T->ConstructWidget<USpacer>(), FMargin(0.f), bColor ? Sw : Hex(TEXT("9AA3AB")), 4.f,
+				Hex(TEXT("FFFFFF"), 0.35f), 1.f), 20.f, 20.f))->SetVerticalAlignment(VAlign_Center);
+			C->AddChildToHorizontalBox(MakeText(T, FText::FromString(Row ? Row->DisplayName : Id.ToString()), Font(18.f, "Medium"), Ink()))
+				->SetPadding(FMargin(8.f, 0.f, 0.f, 0.f));
+			UFPGMenuButton* B = MakeButton(C, [this, Id]()
+			{
+				if (UFPGProfileSubsystem* P = Profiles()) { P->SetPaint(Id); Commit(); }
+			}, [this, Id]() { const UFPGProfileSubsystem* P = Profiles(); return P && P->GetPaint() == Id; },
+				[this, Id]() { const UFPGProfileSubsystem* P = Profiles(); return P && P->IsPaintUnlocked(Id); },
+				EButtonKind::Normal, FMargin(10.f, 7.f));
+			PG->AddChildToUniformGrid(B, i / 3, i % 3)->SetHorizontalAlignment(HAlign_Fill);
+		}
+		D->AddChildToVerticalBox(PG)->SetPadding(FMargin(0.f, 6.f, 0.f, 0.f));
+	}
+
 	D->AddChildToVerticalBox(T->ConstructWidget<USpacer>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	D->AddChildToVerticalBox(MakeDynText([this]()
 	{

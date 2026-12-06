@@ -40,3 +40,6 @@ desktop.ini
 # ── Python (Tools/) ──────────────────────────────────────────
 __pycache__/
 *.pyc
+
+# 실사화 기체 웹 뷰어용 GLB·렌더 (Tools/blender/make_aircraft_real.py --glb/--render, D-38) — 커밋하지 않음
+SourceArt/Aircraft/_web/

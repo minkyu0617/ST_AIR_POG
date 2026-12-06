@@ -358,6 +358,8 @@ struct FFPGSaveData
 
 > **현재 구현 (2026-12-04, D-30)**: 위 구조체 대신 `UFPGProfileSave`(SaveGame 슬롯 `FPGProfile`) 하나에 프로필·설정·진행도를 둡니다. `SaveVersion` 2 — 총 XP(`TotalXP`, 레벨은 곡선에서 계산)·`SkyCoin`·`MatchesPlayed`·`Wins`·`TotalKills`·`LastWinDate`(UTC)·`bTutorialDone`·`bAskedPractice` 추가. 해금은 목록을 저장하지 않고 레벨과 `UnlockLevel` 로 계산합니다.
 > **v3 (2026-12-05, D-34)**: `PilotId`(기본 `PILOT_VEGA`) · `PilotOutfits`(조종사 ID → `HelmetId`·`SuitId`) 추가. 없거나 잠긴 장비는 `DT_Pilot` 의 기본 장비로.
+>
+> **v4 (2026-12-05, D-38)**: `PaintId`(기본 `PAINT_DEFAULT`) 추가 — 기체 도장, 모든 기체 공통 (§17.17). 없거나 잠긴 도장은 기본 도장으로.
 
 > **`SaveVersion`을 처음부터 넣으십시오.** 나중에 필드를 추가할 때 이게 없으면 기존 유저의 세이브가 전부 깨지고, 출시 후에 그 일이 벌어지면 되돌릴 방법이 없습니다.
 
@@ -648,3 +650,19 @@ CI와 에디터 시작 시 자동 실행되며, 하나라도 실패하면 **빌�
 `UFPGSquadronDb` — `SaveVersion`(첫 필드) · `Squadrons[]`(Id·Name·Tag·EmblemCode·Members[]·PresetId·Version) · `Serial`.
 `Members[0]` 이 부대장. 시안 부대는 시작할 때 DT_Squadron 으로 다시 채우되, 가입한 실제 플레이어는 남깁니다.
 규칙(설계 값): 부대원 최대 30 · 이름 2~16자 · 태그 2~5자 · 한 사람 한 부대 · 엠블럼 변경은 부대장만 · 시안 부대 엠블럼 잠금.
+
+## 17.17 DT_Paint — 기체 도장 (2026-12-05 신설, D-38)
+
+> 🔴 **P8** — 도장은 **외형만** 바꿉니다. 능력치·가격 열을 넣지 마십시오 (검증 **E9** 가 막음).
+> 한 사람의 도장이 **모든 기체에 공통**으로 적용됩니다. 몸통·날개(Body·Wing 슬롯)만 바뀌고 패널선·때 자국은 그대로,
+> 팀전의 팀 색(Accent 슬롯: 꼬리 끝·날개 끝·미사일 머리)과 부대 엠블럼은 도장 위에 그대로 보입니다.
+
+| 열 | 타입 | 설명 |
+|---|---|---|
+| `Id` | FName | `PAINT_DESERT` 등. **첫 행은 `PAINT_DEFAULT`(Color 비움)** = 기체 고유 도장 |
+| `DisplayName` | FString | 표시 이름 (TODO M2: 문자열 테이블 키) |
+| `Color` | RRGGBB | sRGB. 너무 밝은 색은 재질에서 선형 밝기 0.40 까지 회색 쪽으로 낮춤 (`FPGAircraftBody::PaintTarget`) |
+| `UnlockLevel` | int | 0 = 기본 제공 |
+
+검증 E9(`Tools/validate_data.py`): 능력치·가격 열 금지 · 첫 행은 색 없는 기본 도장 · 색 형식 · 색 중복 금지 · **DT_Team 팀 색과 같은 도장 금지**.
+세이브: 프로필 v4 `PaintId` (§17.9). 경기 URL `?FPGPlayPaint=<Id>` — DT_Paint 에 있을 때만 받음. 없거나 잠긴 도장은 `PAINT_DEFAULT`.

@@ -63,7 +63,7 @@ class FPG_API UFPGProfileSave : public USaveGame
 	GENERATED_BODY()
 
 public:
-	static constexpr int32 CurrentVersion = 3;
+	static constexpr int32 CurrentVersion = 4;
 
 	/** 반드시 첫 필드 (docs/17 §17.9). */
 	UPROPERTY() int32 SaveVersion = CurrentVersion;
@@ -80,6 +80,9 @@ public:
 	UPROPERTY() FName PilotId = TEXT("PILOT_VEGA");
 	/** 조종사별 헬멧·옷. 조종사를 바꿔도 각자 입힌 장비가 남습니다. */
 	UPROPERTY() TMap<FName, FFPGPilotOutfit> PilotOutfits;
+
+	// ── v4: 기체 도장 (D-38, docs/17 §17.17) — 모든 기체 공통 한 가지. 외형 전용 (P8) ──
+	UPROPERTY() FName PaintId = TEXT("PAINT_DEFAULT");
 
 	// ── 마지막으로 고른 출격 설정 ──
 	UPROPERTY() FName LastModeId = TEXT("BattleFFA");

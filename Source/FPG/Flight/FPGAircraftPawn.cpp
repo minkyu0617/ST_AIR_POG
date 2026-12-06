@@ -5,6 +5,7 @@
 #include "Combat/FPGHealthComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Engine/Texture2D.h"
 #include "Core/Services/FPGDataRegistry.h"
 #include "Core/Types/FPGDataRowTypes.h"
 #include "Engine/GameInstance.h"
@@ -136,6 +137,9 @@ void AFPGAircraftPawn::BeginPlay()
 			EmblemCode = Emblem.ToCode();
 			SquadronTag = UGameplayStatics::ParseOption(LaunchOptions, TEXT("FPGPlayTag")).Left(5);
 		}
+		// 기체 도장 (D-38) — `?FPGPlayPaint=PAINT_DESERT`. DT_Paint 에 있을 때만 받습니다.
+		const FName WantedPaint(*UGameplayStatics::ParseOption(LaunchOptions, TEXT("FPGPlayPaint")));
+		if (Reg && !WantedPaint.IsNone() && Reg->FindPaint(WantedPaint)) { PaintId = WantedPaint; }
 	}
 
 	// PlayerStart의 pitch/roll을 무시하고 항상 수평 비행 자세로 시작합니다.
@@ -288,6 +292,10 @@ void AFPGAircraftPawn::StartAfterLoading(bool bFromCommandLineMap)
 	if (bFromCommandLineMap && FParse::Param(FCommandLine::Get(), TEXT("FPGAutoShot")) && !FParse::Param(FCommandLine::Get(), TEXT("FPGItemTest")))
 	{
 		StartAutoShotSequence();
+	}
+	if (bFromCommandLineMap && FParse::Param(FCommandLine::Get(), TEXT("FPGPaintShot")))
+	{
+		StartPaintShotSequence();
 	}
 	// 전투 자동 테스트 — 아이템 실험실 → 봇과 실전 → 보고서 후 종료
 	if (FParse::Param(FCommandLine::Get(), TEXT("FPGMatchTest")))
@@ -668,6 +676,71 @@ void AFPGAircraftPawn::StartAutoShotSequence()
 	At(ExitAt, []()              { FPlatformMisc::RequestExit(false, TEXT("FPGAutoShot")); });
 }
 
+void AFPGAircraftPawn::StartPaintShotSequence()
+{
+	UWorld* World = GetWorld();
+	if (!World) { return; }
+	FTimerManager& Timers = World->GetTimerManager();
+	auto At = [this, &Timers](float Seconds, TFunction<void()> Fn)
+	{
+		FTimerHandle Handle;
+		Timers.SetTimer(Handle, FTimerDelegate::CreateWeakLambda(this, MoveTemp(Fn)), Seconds, false);
+	};
+	// 기체에 붙인 카메라 — 날아가도 같은 구도. Dir = 기체 기준 카메라 방향(앞 +X, 오른쪽 +Y, 위 +Z).
+	auto View = [this](const FVector& Dir, float Fov, double AimX = 0.0, double Dist = 2.2)
+	{
+		APlayerController* PC = Cast<APlayerController>(GetController());
+		if (!PC) { return; }
+		// 기체 메시만 (이름표·비행운·방패 등은 제외)
+		FBox Box(ForceInit);
+		for (const UStaticMeshComponent* Part : BodyParts)
+		{
+			if (Part && Part->IsVisible()) { Box += Part->Bounds.GetBox(); }
+		}
+		const double Radius = Box.IsValid ? Box.GetExtent().Size() : 1500.0;
+		const FVector Center = Box.IsValid ? Box.GetCenter() : GetActorLocation();
+		// 기체 모양(Hull)은 액터와 따로 기울므로 그 변환을 기준으로 — 날아가며 굴러도 같은 구도
+		USceneComponent* Frame = (BodyParts.Num() > 0 && BodyParts[0] && BodyParts[0]->GetAttachParent()) ? BodyParts[0]->GetAttachParent() : GetRootComponent();
+		const FVector Target = Center + Frame->GetComponentTransform().TransformVectorNoScale(FVector(AimX, 0.0, 0.0)) * Radius;
+		const FVector Loc = Target + Frame->GetComponentTransform().TransformVectorNoScale(Dir.GetSafeNormal()) * Radius * Dist;
+		if (ACameraActor* Cam = GetWorld()->SpawnActor<ACameraActor>(Loc, (Target - Loc).Rotation()))
+		{
+			Cam->GetCameraComponent()->SetFieldOfView(Fov);
+			Cam->GetCameraComponent()->bConstrainAspectRatio = false;
+			Cam->AttachToComponent(Frame, FAttachmentTransformRules::KeepWorldTransform);
+			PC->SetViewTarget(Cam);
+		}
+	};
+	const FVector Front34(0.9, 0.8, 0.45);
+	const FVector Top(-0.25, 0.15, 1.0);
+	// 단계마다: 상태 바꾸기 → 앞 3/4 → 위
+	struct FStep { const TCHAR* Name; TFunction<void()> Apply; };
+	TArray<FStep> Steps;
+	Steps.Add({ TEXT("paint_1_default"), [this]() { FPGSetPaint(TEXT("DEFAULT")); } });
+	Steps.Add({ TEXT("paint_2_desert"),  [this]() { FPGSetPaint(TEXT("DESERT")); } });
+	Steps.Add({ TEXT("paint_3_team0"),   [this]() { FPGSetTeam(0); } });
+	Steps.Add({ TEXT("paint_4_emblem"),  [this]() { FPGSetEmblem(TEXT("SQ_HAWK")); } });
+	float T = 4.f;
+	for (FStep& S : Steps)
+	{
+		const FString Name = S.Name;
+		At(T, MoveTemp(S.Apply));
+		At(T + 0.5f, [View, Front34]() { View(Front34, 40.f); });
+		At(T + 2.0f, [this, Name]() { TakeShot(Name + TEXT("_front"), false); });
+		At(T + 2.5f, [View, Top]() { View(Top, 40.f); });
+		At(T + 4.0f, [this, Name]() { TakeShot(Name + TEXT("_top"), false); });
+		T += 4.5f;
+	}
+	// 엠블럼 확인용 — 꼬리날개 양쪽 옆모습
+	const FVector SideR(-0.2, 1.0, 0.15), SideL(-0.2, -1.0, 0.15);
+	At(T, [View, SideR]() { View(SideR, 30.f, -0.45, 1.3); });
+	At(T + 1.5f, [this]() { TakeShot(TEXT("paint_5_side_right"), false); });
+	At(T + 2.0f, [View, SideL]() { View(SideL, 30.f, -0.45, 1.3); });
+	At(T + 3.5f, [this]() { TakeShot(TEXT("paint_6_side_left"), false); });
+	T += 4.f;
+	At(T + 1.f, []() { FPlatformMisc::RequestExit(false, TEXT("FPGPaintShot")); });
+}
+
 void AFPGAircraftPawn::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -869,6 +942,19 @@ void AFPGAircraftPawn::FPGSetEmblem(const FString& CodeOrPreset)
 	SetInsignia(CodeOrPreset, TeamIndex, SquadronTag);
 }
 
+void AFPGAircraftPawn::SetPaint(FName InPaintId)
+{
+	const UFPGDataRegistry* Reg = GetGameInstance() ? GetGameInstance()->GetSubsystem<UFPGDataRegistry>() : nullptr;
+	PaintId = (Reg && Reg->FindPaint(InPaintId)) ? InPaintId : FName(TEXT("PAINT_DEFAULT"));
+	if (BodyParts.Num() > 0) { BuildBody(AircraftId); }
+}
+
+void AFPGAircraftPawn::FPGSetPaint(const FString& Id)
+{
+	const FString Full = Id.StartsWith(TEXT("PAINT_"), ESearchCase::IgnoreCase) ? Id : TEXT("PAINT_") + Id;
+	SetPaint(FName(*Full.ToUpper()));
+}
+
 bool AFPGAircraftPawn::IsAutoPiloted() const
 {
 	return bIsBot || (BotPilot && BotPilot->IsEnabled());
@@ -1040,11 +1126,43 @@ void AFPGAircraftPawn::BuildBody(FName ForAircraft)
 		const int32 ByName = Body->GetMaterialIndex(FName(FPGAircraftBody::SlotName(Sec)));
 		Body->SetMaterial(ByName != INDEX_NONE ? ByName : Sec, M);
 	};
-	Paint(FPGAircraftBody::SecBody, MakeSurface(this, Base, FPaint::Jet(), EKind::Aircraft));
-	Paint(FPGAircraftBody::SecWing, MakeSurface(this, WingC, FPaint::Jet(), EKind::Aircraft));
-	Paint(FPGAircraftBody::SecAccent, MakeSurface(this, Acc, FPaint::Jet(), EKind::Aircraft));
+	// 기체 도장 (D-38) — DT_Paint 색. 없으면 기체 고유 도장
+	FLinearColor PaintLin = FLinearColor::Black;
+	const bool bPaint = InsigniaReg && InsigniaReg->GetPaintColor(PaintId, PaintLin);
+	UMaterialInterface* TexBase = FPGAircraftBody::HasTextures(ForAircraft) ? FPGMaterials::Get(EKind::AircraftTex) : nullptr;
+	if (TexBase)
+	{
+		// 실사화 모델 — 구운 텍스처 하나를 모든 슬롯이 나눠 씁니다. 3D 뷰어 시안과 같은 식으로 색만 바꿈.
+		UTexture2D* TexC = FPGAircraftBody::GetTexture(ForAircraft, TEXT("BaseColor"));
+		UTexture2D* TexR = FPGAircraftBody::GetTexture(ForAircraft, TEXT("Roughness"));
+		UTexture2D* TexN = FPGAircraftBody::GetTexture(ForAircraft, TEXT("Normal"));
+		auto Tex = [&](int32 Sec, float Metallic, bool bOn, const FLinearColor& Target)
+		{
+			UMaterialInstanceDynamic* M = UMaterialInstanceDynamic::Create(TexBase, this);
+			M->SetTextureParameterValue(TEXT("BaseColorTex"), TexC);
+			M->SetTextureParameterValue(TEXT("RoughnessTex"), TexR);
+			M->SetTextureParameterValue(TEXT("NormalTex"), TexN);
+			M->SetScalarParameterValue(TEXT("Metallic"), Metallic);
+			M->SetScalarParameterValue(TEXT("PaintOn"), bOn ? 1.f : 0.f);
+			M->SetScalarParameterValue(TEXT("RefLum"), FPGAircraftBody::RefLum(FPGAircraftBody::BakedColor(ForAircraft, Sec)));
+			M->SetVectorParameterValue(TEXT("PaintColor"), Target);
+			M->SetVectorParameterValue(TEXT("RimColor"), FPaint::Jet().Rim);
+			return M;
+		};
+		const FLinearColor PaintT = FPGAircraftBody::PaintTarget(PaintLin, 0.40f);
+		Paint(FPGAircraftBody::SecBody, Tex(FPGAircraftBody::SecBody, 0.05f, bPaint, PaintT));
+		Paint(FPGAircraftBody::SecWing, Tex(FPGAircraftBody::SecWing, 0.05f, bPaint, PaintT * 0.9f));
+		Paint(FPGAircraftBody::SecAccent, Tex(FPGAircraftBody::SecAccent, 0.05f, TeamIndex >= 0, FPGAircraftBody::PaintTarget(Acc, 0.30f)));
+		Paint(FPGAircraftBody::SecMetal, Tex(FPGAircraftBody::SecMetal, 0.9f, false, FLinearColor::Black));
+	}
+	else
+	{
+		Paint(FPGAircraftBody::SecBody, MakeSurface(this, bPaint ? PaintLin : Base, FPaint::Jet(), EKind::Aircraft));
+		Paint(FPGAircraftBody::SecWing, MakeSurface(this, bPaint ? PaintLin * 0.9f : WingC, FPaint::Jet(), EKind::Aircraft));
+		Paint(FPGAircraftBody::SecAccent, MakeSurface(this, Acc, FPaint::Jet(), EKind::Aircraft));
+		Paint(FPGAircraftBody::SecMetal, MakeSurface(this, FLinearColor(0.06f, 0.06f, 0.065f), FPaint::Metal()));
+	}
 	Paint(FPGAircraftBody::SecCanopy, MakeSurface(this, FLinearColor(0.02f, 0.05f, 0.09f), FPaint::Canopy()));
-	Paint(FPGAircraftBody::SecMetal, MakeSurface(this, FLinearColor(0.06f, 0.06f, 0.065f), FPaint::Metal()));
 	if (!EmblemCode.IsEmpty())
 	{
 		// 엠블럼 자리를 찾는 선 추적용 — 질의만, 모든 채널 무시 (게임플레이 충돌은 Hull 이 맡음)
@@ -1101,7 +1219,11 @@ void AFPGAircraftPawn::AttachEmblems(UStaticMeshComponent* Body, FName ForAircra
 	FFPGEmblem Emblem;
 	if (!Body || !FFPGEmblem::FromCode(EmblemCode, Emblem) || FPGEmblem::Validate(Emblem, Reg) != EFPGEmblemProblem::None) { return; }
 	UStaticMesh* Mesh = FPGEmblem::GetMesh(Emblem, Reg);
-	if (!Mesh) { return; }
+	if (!Mesh)
+	{
+		UE_LOG(LogTemp, Log, TEXT("FPG emblem: %s 메시 없음 (%s)"), *ForAircraft.ToString(), *EmblemCode);
+		return;
+	}
 
 	FLinearColor Colors[FPGEmblem::LayerCount];
 	FPGEmblem::LayerColors(Emblem, Reg, Colors);
@@ -1135,9 +1257,13 @@ void AFPGAircraftPawn::AttachEmblems(UStaticMeshComponent* Body, FName ForAircra
 		FCollisionQueryParams Q(SCENE_QUERY_STAT(FPGEmblemSpot), /*bTraceComplex=*/true);
 		if (!Body->LineTraceComponent(Hit, BodyXf.TransformPosition(StartL), BodyXf.TransformPosition(EndL), Q))
 		{
+			UE_LOG(LogTemp, Log, TEXT("FPG emblem: %s 표면 못 찾음 (side %.0f, spot %s)"), *ForAircraft.ToString(), Side, *Spot.ToString());
 			continue;   // 표면을 못 찾으면 붙이지 않습니다 (공중에 뜬 엠블럼보다 없는 편이 낫습니다)
 		}
-		const FVector N = Hit.ImpactNormal.GetSafeNormal();
+		// 법선은 쏜 쪽(기체 밖)을 향하게 — 안쪽 면에 맞아도 엠블럼이 기체 안으로 들어가지 않도록 (안전장치)
+		FVector N = Hit.ImpactNormal.GetSafeNormal();
+		const FVector Out = BodyXf.TransformVectorNoScale(StartL - EndL).GetSafeNormal();
+		if ((N | Out) < 0.0) { N = -N; }
 		const FVector Up = BodyXf.TransformVectorNoScale(UpL);
 		const FRotator Rot = FRotationMatrix::MakeFromXZ(N, Up).Rotator();
 

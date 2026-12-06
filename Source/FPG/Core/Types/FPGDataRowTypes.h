@@ -383,6 +383,22 @@ struct FFPGTeamRow : public FTableRowBase
 };
 
 /**
+ * DT_Paint.csv — 기체 도장 (D-38). 외형 전용 (P8) — 능력치·가격 열을 두지 않습니다.
+ * 한 사람의 도장이 모든 기체에 적용됩니다. Color 가 비면 기체 고유 도장(구운 텍스처 그대로).
+ * 팀전에서도 도장은 그대로이고, 꼬리 끝·날개 끝·미사일 머리(Accent)만 팀 색이 됩니다.
+ */
+USTRUCT(BlueprintType)
+struct FFPGPaintRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere) FString DisplayName;
+	/** RRGGBB (sRGB). 비면 기본 도장. 너무 밝은 색은 재질에서 회색 쪽으로 낮춥니다 (FPGAircraftBody::PaintTarget). */
+	UPROPERTY(EditAnywhere) FString Color;
+	UPROPERTY(EditAnywhere) int32 UnlockLevel = 0;
+};
+
+/**
  * DT_Squadron.csv — 미리 만들어 둔 시안 부대 (매·독수리·번개·별, D-35).
  * 오프라인 스텁(M3 전)에서는 가입해 볼 수 있는 부대이자 봇의 소속 부대입니다. 부대장·부대원은 가상 조종사.
  */

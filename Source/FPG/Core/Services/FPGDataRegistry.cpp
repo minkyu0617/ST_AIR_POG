@@ -124,6 +124,7 @@ bool UFPGDataRegistry::LoadFromDirectory(const FString& Directory, TArray<FStrin
 	EmblemTable      = LoadTable(Directory, TEXT("DT_Emblem"),      FFPGEmblemPartRow::StaticStruct(), OutProblems);
 	TeamTable        = LoadTable(Directory, TEXT("DT_Team"),        FFPGTeamRow::StaticStruct(),       OutProblems);
 	SquadronTable    = LoadTable(Directory, TEXT("DT_Squadron"),    FFPGSquadronPresetRow::StaticStruct(), OutProblems);
+	PaintTable       = LoadTable(Directory, TEXT("DT_Paint"),       FFPGPaintRow::StaticStruct(),      OutProblems);
 
 	// DT_Map·DT_Enemy·DT_LevelCurve 는 아직 읽지 않습니다. 그 값을 쓰는 시스템
 	// (맵 선택·적기·진행도)을 만들 때 여기에 한 줄씩 추가하십시오.
@@ -302,6 +303,24 @@ FString UFPGDataRegistry::GetTeamLabel(int32 TeamIndex) const
 	const TArray<FName> Ids = GetTeamIds();
 	const FFPGTeamRow* Row = Ids.IsValidIndex(TeamIndex) ? FindTeam(Ids[TeamIndex]) : nullptr;
 	return Row ? Row->Label : FString::Printf(TEXT("T%d"), TeamIndex + 1);
+}
+
+const FFPGPaintRow* UFPGDataRegistry::FindPaint(FName Id) const
+{
+	return PaintTable ? PaintTable->FindRow<FFPGPaintRow>(Id, TEXT("FindPaint"), false) : nullptr;
+}
+
+TArray<FName> UFPGDataRegistry::GetPaintIds() const
+{
+	return PaintTable ? PaintTable->GetRowNames() : TArray<FName>();
+}
+
+bool UFPGDataRegistry::GetPaintColor(FName PaintId, FLinearColor& OutLinear) const
+{
+	const FFPGPaintRow* Row = FindPaint(PaintId);
+	if (!Row || Row->Color.Len() != 6) { return false; }
+	OutLinear = FLinearColor(FColor::FromHex(Row->Color));
+	return true;
 }
 
 TArray<FName> UFPGDataRegistry::GetSquadronPresetIds() const

@@ -54,6 +54,12 @@ public:
 	bool IsPilotUnlocked(FName PilotId) const;
 	bool IsPilotGearUnlocked(FName GearId) const;
 
+	/** 기체 도장 (D-38) — 모든 기체 공통. 없거나 잠긴 도장이면 PAINT_DEFAULT. 외형 전용 (P8). */
+	FName GetPaint() const;
+	/** 해금된 도장만 받습니다. 저장은 부르는 쪽이 Save(). */
+	void SetPaint(FName PaintId);
+	bool IsPaintUnlocked(FName PaintId) const;
+
 	// ── 진행도 (docs/07 §7.4~7.5) ──
 	/** 현재 레벨 (DT_LevelCurve). */
 	int32 GetLevel() const;

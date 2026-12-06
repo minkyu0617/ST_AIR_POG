@@ -36,6 +36,8 @@ public:
 	const FFPGEmblemPartRow* FindEmblemPart(FName Id) const;
 	const FFPGTeamRow* FindTeam(FName Id) const;
 	const FFPGSquadronPresetRow* FindSquadronPreset(FName Id) const;
+	/** 기체 도장 (D-38). */
+	const FFPGPaintRow* FindPaint(FName Id) const;
 
 	/** DT_Flight 등 `Id,Value` 표의 값. 없으면 Fallback을 돌려줍니다. */
 	float GetFlightValue(FName Key, float Fallback) const;
@@ -82,6 +84,10 @@ public:
 	FLinearColor GetTeamColor(int32 TeamIndex) const;
 	/** 팀 번호의 짧은 표기(RED·BLUE…). 없으면 "T<n>". */
 	FString GetTeamLabel(int32 TeamIndex) const;
+	/** DT_Paint 행 ID (CSV 순서 — 첫 행이 기본 도장). */
+	TArray<FName> GetPaintIds() const;
+	/** 도장 색 (선형). Color 가 비었거나 모르는 ID 면 false (기본 도장). */
+	bool GetPaintColor(FName PaintId, FLinearColor& OutLinear) const;
 	/** DT_Squadron 행 ID (CSV 순서). */
 	TArray<FName> GetSquadronPresetIds() const;
 
@@ -143,4 +149,5 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UDataTable> EmblemTable;
 	UPROPERTY(Transient) TObjectPtr<UDataTable> TeamTable;
 	UPROPERTY(Transient) TObjectPtr<UDataTable> SquadronTable;
+	UPROPERTY(Transient) TObjectPtr<UDataTable> PaintTable;
 };

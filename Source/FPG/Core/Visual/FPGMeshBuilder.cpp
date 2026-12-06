@@ -162,7 +162,7 @@ void FFPGMeshBuilder::AddExtrudedPolygon(int32 Section, const TArray<FVector3f>&
 	}
 }
 
-void FFPGMeshBuilder::AddMesh(int32 Section, const TArray<FVector3f>& P, const TArray<FVector3f>& N, const TArray<FVector2f>& UV, const TArray<int32>& Tris)
+void FFPGMeshBuilder::AddMesh(int32 Section, const TArray<FVector3f>& P, const TArray<FVector3f>& N, const TArray<FVector2f>& UV, const TArray<int32>& Tris, bool bReverseWinding)
 {
 	if (!Sections.IsValidIndex(Section) || P.Num() != N.Num() || P.Num() != UV.Num()) { return; }
 	const int32 Base = Sections[Section].P.Num();
@@ -172,6 +172,7 @@ void FFPGMeshBuilder::AddMesh(int32 Section, const TArray<FVector3f>& P, const T
 		int32 A = Tris[t], B = Tris[t + 1], C = Tris[t + 2];
 		const FVector3f Avg = N[A] + N[B] + N[C];
 		if (FVector3f::DotProduct(FaceNormal(P[A], P[B], P[C]), Avg) < 0.f) { Swap(B, C); }
+		if (bReverseWinding) { Swap(B, C); }
 		Sections[Section].I.Append({ Base + A, Base + B, Base + C });
 	}
 }

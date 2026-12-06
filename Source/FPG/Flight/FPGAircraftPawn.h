@@ -90,6 +90,16 @@ public:
 	/** 콘솔 `FPGSetEmblem SQ_HAWK` (시안 부대) 또는 엠블럼 코드, `none` = 지움 — 개발용. */
 	UFUNCTION(Exec)
 	void FPGSetEmblem(const FString& CodeOrPreset);
+
+	/**
+	 * 기체 도장 (D-38) — DT_Paint 행. 몸통·날개 색만 바뀌고 패널선·때는 그대로. 외형 전용 (P8).
+	 * 모르는 ID 는 PAINT_DEFAULT. 기체를 바꿔도 유지됩니다. 실사화 텍스처가 없는 기체는 단색 재질 색을 바꿉니다.
+	 */
+	void SetPaint(FName InPaintId);
+	FName GetPaint() const { return PaintId; }
+	/** 콘솔 `FPGSetPaint PAINT_DESERT` (`DESERT` 도 됨) — 개발용. */
+	UFUNCTION(Exec)
+	void FPGSetPaint(const FString& Id);
 	bool IsBot() const { return bIsBot; }
 	/** 봇이거나 자동 조종(테스트) 중 — 무기점에서 자동 구매. */
 	bool IsAutoPiloted() const;
@@ -184,6 +194,7 @@ protected:
 
 	FString EmblemCode;
 	int32 TeamIndex = -1;
+	FName PaintId = TEXT("PAINT_DEFAULT");
 	FString SquadronTag;
 	/** 이름표 기본 글자 (ConfigureAsBot). */
 	FString NameTagBase;
@@ -223,6 +234,8 @@ private:
 	 * 사람이 화면을 보지 않고도 맵 블록아웃을 검증하기 위한 것입니다. Shipping 에서는 무시.
 	 */
 	void StartAutoShotSequence();
+	/** 개발용 기체 도장 촬영 — 명령줄 `-FPGPaintShot`. 기본 → DESERT 도장 → 팀 0 → 엠블럼 SQ_HAWK 를 근접 카메라로 찍고 종료 (D-38). */
+	void StartPaintShotSequence();
 	void TakeShot(const FString& Suffix, bool bShowUI);
 
 	/**
