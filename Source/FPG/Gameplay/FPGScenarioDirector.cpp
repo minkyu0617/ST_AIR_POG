@@ -195,8 +195,9 @@ AFPGAircraftPawn* AFPGScenarioDirector::SpawnAircraft(const FString& Name, FName
 	Pawn->ConfigureAsBot(Name, Reg ? Reg->GetTeamColor(Team) : FLinearColor::White);
 	UGameplayStatics::FinishSpawningActor(Pawn, Xf);
 
-	// 이름 있는 조종사는 짝 기체 (DT_Pilot.PairAircraft) — 지정이 있으면 지정 우선
+	// 기체 — 미션 지정 → 인물 지정(DT_ScenarioCast.Aircraft) → 조종사 짝 기체(DT_Pilot.PairAircraft)
 	FName Air = AircraftId;
+	if (Air.IsNone() && Cast) { Air = Cast->Aircraft; }
 	if (Air.IsNone() && Cast && Reg)
 	{
 		if (const FFPGPilotRow* Pilot = Reg->FindPilot(Cast->PilotId)) { Air = Pilot->PairAircraft; }
@@ -224,17 +225,14 @@ void AFPGScenarioDirector::SpawnWingmen()
 {
 	const FFPGScenarioRow* Row = GetMission();
 	const UFPGDataRegistry* Reg = FPGItems::Registry(this);
-	const UFPGProfileSubsystem* Prof = UFPGProfileSubsystem::Get(this);
 	AFPGAircraftPawn* P = Player.Get();
 	if (!Row || !Reg || !P) { return; }
 
-	// 플레이어가 고른 조종사가 윙맨 명단에 있으면 그 자리는 플레이어 (같은 사람이 둘이 되지 않게)
-	const FName MyPilot = Prof && Prof->GetProfile() ? Prof->GetProfile()->PilotId : NAME_None;
+	// 시나리오의 플레이어는 늘 주인공 잭(CAST_PLAYER) — 고른 조종사 모델과 상관없이 윙맨 명단을 그대로 씁니다
 	TArray<FName> Wing;
 	for (const FName& C : FPGScenario::ParseIdList(Row->Wingmen))
 	{
-		const FFPGScenarioCastRow* Cast = Reg->FindScenarioCast(C);
-		if (Cast && (MyPilot.IsNone() || Cast->PilotId != MyPilot)) { Wing.Add(C); }
+		if (Reg->FindScenarioCast(C)) { Wing.Add(C); }
 	}
 
 	const FVector Fwd = P->GetActorForwardVector().GetSafeNormal2D();
@@ -871,7 +869,7 @@ void AFPGScenarioDirector::Say(FName Trigger, bool bLetterbox, TFunction<void()>
 		Line.Color = CastColor(Cast);
 		if (Cast)
 		{
-			Line.Speaker = L->Speaker == TEXT("CAST_PLAYER") && !Me.IsEmpty() ? Me : Cast->Callsign;
+			Line.Speaker = Cast->Callsign;  // 시나리오의 플레이어는 늘 잭(LANCER) — 프로필 콜사인을 쓰지 않음 (D-43)
 			Line.SpeakerName = Cast->Name.IsEmpty() ? Cast->Title : FString::Printf(TEXT("%s · %s"), *Cast->Name, *Cast->Title);
 		}
 		// 읽는 시간 — 글자 수에 비례 (자동 테스트는 짧게)

@@ -54,7 +54,7 @@ bool FFPGScenarioDataTest::RunTest(const FString&)
 {
 	UFPGDataRegistry* Reg = LoadScenarioRegistry(*this);
 	const TArray<FName> Ids = Reg->GetScenarioIds();
-	TestEqual(TEXT("미션 12개 (3막 × 4)"), Ids.Num(), 12);
+	TestEqual(TEXT("미션 13개 (5·4·4)"), Ids.Num(), 13);
 
 	const TSet<FName> Maps = LoadMapIds();
 	TestTrue(TEXT("DT_MapLayout 맵 ID 를 읽음"), Maps.Num() >= 6);
@@ -75,14 +75,19 @@ bool FFPGScenarioDataTest::RunTest(const FString&)
 		LastKey = Key;
 		PerAct.FindOrAdd(R->Act)++;
 		TestTrue(*FString::Printf(TEXT("%s 첫 클리어 보상 > 0"), *Id.ToString()), R->FirstClearXp > 0 && R->FirstClearCoin > 0);
+		TestTrue(*FString::Printf(TEXT("%s 진급 또는 훈장"), *Id.ToString()), !R->Rank.IsEmpty() || !R->Medal.IsEmpty());
 	}
-	for (int32 Act = 1; Act <= 3; ++Act) { TestEqual(*FString::Printf(TEXT("%d막 미션 4개"), Act), PerAct.FindRef(Act), 4); }
+	const int32 Expect[3] = { 5, 4, 4 };
+	for (int32 Act = 1; Act <= 3; ++Act) { TestEqual(*FString::Printf(TEXT("%d막 미션 수"), Act), PerAct.FindRef(Act), Expect[Act - 1]); }
 
 	// 라이벌 부대 (사용자 결정 — HAWKS · EAGLES)
 	const FFPGScenarioCastRow* Hawk = Reg->FindScenarioCast(TEXT("CAST_PLAYER"));
 	const FFPGScenarioCastRow* Raven = Reg->FindScenarioCast(TEXT("CAST_RAVEN"));
 	TestTrue(TEXT("플레이어는 HAWKS"), Hawk && Hawk->Faction == TEXT("HAWKS"));
 	TestTrue(TEXT("라이벌 에이스는 EAGLES"), Raven && Raven->Faction == TEXT("EAGLES"));
+	TestTrue(TEXT("주인공은 잭"), Hawk && Hawk->Name == TEXT("잭"));
+	const FFPGScenarioCastRow* Jane = Reg->FindScenarioCast(TEXT("CAST_JANE"));
+	TestTrue(TEXT("제인은 1군 센티널"), Jane && Jane->Role == FName(TEXT("ROLE_SENTINEL")));
 
 	// 2막 마지막 — 외계 총사령관의 유언
 	bool bLastWords = false;

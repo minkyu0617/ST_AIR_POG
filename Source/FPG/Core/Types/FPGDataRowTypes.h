@@ -510,9 +510,13 @@ struct FFPGScenarioRow : public FTableRowBase
 	UPROPERTY(EditAnywhere) int32 FirstClearCoin = 0;
 	/** 목표 한 줄 (브리핑·목표 패널) */
 	UPROPERTY(EditAnywhere) FString Summary;
+	/** 이 미션을 깨면 주인공(잭)이 받는 계급 — 비우면 진급 없음 (D-42 개편, 이야기용 글자 · 스탯 없음 P8) */
+	UPROPERTY(EditAnywhere) FString Rank;
+	/** 이 미션을 깨면 받는 훈장 — 비우면 없음 */
+	UPROPERTY(EditAnywhere) FString Medal;
 };
 
-/** DT_ScenarioCast.csv — 시나리오 등장인물 (D-42). 조종사 8명은 DT_Pilot 과 연결됩니다. */
+/** DT_ScenarioCast.csv — 시나리오 등장인물 (D-42). PilotId 는 메타휴먼 조종사 모델이 있는 인물만 (임시 대역 포함). */
 USTRUCT(BlueprintType)
 struct FFPGScenarioCastRow : public FTableRowBase
 {
@@ -531,6 +535,10 @@ struct FFPGScenarioCastRow : public FTableRowBase
 	UPROPERTY(EditAnywhere) FName PilotId;
 	/** DT_Squadron — 꼬리 엠블럼 */
 	UPROPERTY(EditAnywhere) FName Squadron;
+	/** DT_TeamRole — 부대 안 역할 (1군·2군이 역할 5종씩, D-42 개편). 지금은 표시·기획용 */
+	UPROPERTY(EditAnywhere) FName Role;
+	/** DT_Aircraft — 윙맨·적으로 날 때의 기체. 비우면 PilotId 의 짝 기체, 그것도 없으면 FALCON */
+	UPROPERTY(EditAnywhere) FName Aircraft;
 };
 
 /**

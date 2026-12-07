@@ -710,7 +710,7 @@ CI와 에디터 시작 시 자동 실행되며, 하나라도 실패하면 **빌�
 | `SurviveSec` | float | 생존·방어의 목표 시간 (필수) |
 | `Lives` | int | 목숨 (≥1) |
 | `AllyTeam` / `EnemyTeam` | int | `DT_Team` 행 번호 (0 RED · 1 BLUE · 3 GOLD · 4 VIOLET). 같으면 실패 |
-| `Wingmen` | `A;B` | 아군 `DT_ScenarioCast`. 플레이어가 고른 조종사와 같은 사람은 빠짐 |
+| `Wingmen` | `A;B` | 아군 `DT_ScenarioCast` (D-43 부터 플레이어는 늘 잭이라 빠지는 사람 없음) |
 | `EnemyCast` | `A;B` | 이름 있는 적 — 앞에서부터 파상 순서대로 이 이름·짝 기체로 나옴 |
 | `EnemyAircraft` | `A;B` | 이름 없는 적이 돌아가며 타는 기체 |
 | `EnemyPaint` | FName | 적 도장 (`DT_Paint`, 비우면 기체 고유) |
@@ -722,17 +722,21 @@ CI와 에디터 시작 시 자동 실행되며, 하나라도 실패하면 **빌�
 | `DefendHP` | float | 방어 거점 체력 |
 | `FirstClearXp` / `FirstClearCoin` | int | 첫 클리어 보너스 (XP 항목 `MISSION`) |
 | `Summary` | FString | 한 줄 줄거리 (메뉴·카운트다운) |
+| `Rank` | FString | 이 미션을 깨면 잭이 받는 계급 (D-43). 비우면 진급 없음. 홈 부제의 "현재 계급" = 마지막으로 깬 미션의 Rank |
+| `Medal` | FString | 이 미션을 깨면 받는 훈장 (D-43). **Rank·Medal 중 하나는 있어야 함** (E10 · 테스트). 표시만 — 보상·성능과 무관(P8) |
 
 ### DT_ScenarioCast.csv — 등장인물
 
 | 열 | 설명 |
 |---|---|
-| `Id` | `CAST_VEGA` 등. `CAST_PLAYER`(플레이어 — 대사의 화자 이름은 프로필 콜사인) · `CAST_NARRATOR`(지문) |
+| `Id` | `CAST_VEGA` 등. `CAST_PLAYER`(주인공 잭 — 화자 이름은 이 행의 콜사인 `LANCER`, D-43) · `CAST_NARRATOR`(지문) |
 | `Name` / `Callsign` / `Title` | 한글 이름 · 무전 콜사인(ASCII, 이름표에도 씀) · 직함 |
 | `Faction` | `HAWKS` · `EAGLES` · `COMMAND` · `SERAK` · `NARRATOR` |
 | `Color` | RRGGBB — 자막의 화자 색 |
 | `PilotId` | `DT_Pilot` (비행하는 인물만). 짝 기체 `PairAircraft` 를 탐 |
 | `Squadron` | `DT_Squadron` — 꼬리 엠블럼 · 이름표 태그 |
+| `Role` | `DT_TeamRole` — 1군·2군 안의 역할 (D-43, 설정·표시용) |
+| `Aircraft` | `DT_Aircraft` — 이 인물이 윙맨일 때 타는 기체. 순서: 미션 지정 → `Aircraft` → 조종사 `PairAircraft` → FALCON |
 
 ### DT_ScenarioLine.csv — 대사
 

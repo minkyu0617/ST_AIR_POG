@@ -81,6 +81,29 @@ namespace
 		default: return FText::GetEmpty();
 		}
 	}
+
+	/** "진급 — 소위 · 훈장 — 조종사 날개 기장" (둘 다 없으면 빈 글자). */
+	FText AwardLine(const FFPGScenarioRow& R)
+	{
+		TArray<FText> Parts;
+		if (!R.Rank.IsEmpty())  { Parts.Add(FText::Format(LOCTEXT("AwardRank", "진급 — {0}"), FText::FromString(R.Rank))); }
+		if (!R.Medal.IsEmpty()) { Parts.Add(FText::Format(LOCTEXT("AwardMedal", "훈장 — {0}"), FText::FromString(R.Medal))); }
+		return FText::Join(LOCTEXT("AwardSep", "   ·   "), Parts);
+	}
+
+	/** 주인공 잭의 지금 계급 — 깬 미션 가운데 마지막으로 계급을 준 미션 (없으면 훈련병). */
+	FText CurrentRank(const UObject* Ctx, const TArray<FName>& Missions)
+	{
+		const UFPGProfileSubsystem* Prof = UFPGProfileSubsystem::Get(Ctx);
+		const UFPGDataRegistry* R = Reg(Ctx);
+		FString Rank = TEXT("훈련병");
+		for (const FName& Id : Missions)
+		{
+			const FFPGScenarioRow* Row = R ? R->FindScenario(Id) : nullptr;
+			if (Row && !Row->Rank.IsEmpty() && Prof && Prof->IsScenarioCleared(Id)) { Rank = Row->Rank; }
+		}
+		return FText::FromString(Rank);
+	}
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -120,7 +143,8 @@ void UFPGScenarioMenuWidget::BuildTree()
 	{
 		const UFPGProfileSubsystem* Prof = UFPGProfileSubsystem::Get(this);
 		const int32 Cleared = Prof ? Prof->GetClearedScenarios().Num() : 0;
-		return FText::Format(LOCTEXT("Sub", "3막 {0}미션 · 클리어 {1} / {0} — 앞 미션을 깨면 다음 미션이 열립니다"), FText::AsNumber(Missions.Num()), FText::AsNumber(Cleared));
+		return FText::Format(LOCTEXT("Sub", "주인공 잭 · {2}   |   3막 {0}미션 · 클리어 {1} / {0} — 앞 미션을 깨면 다음 미션이 열립니다"),
+			FText::AsNumber(Missions.Num()), FText::AsNumber(Cleared), CurrentRank(this, Missions));
 	}, Font(20.f), InkSub()))->SetPadding(FMargin(0.f, 0.f, 0.f, 18.f));
 
 	UHorizontalBox* Split = T->ConstructWidget<UHorizontalBox>();
@@ -196,17 +220,15 @@ void UFPGScenarioMenuWidget::BuildTree()
 			const FFPGScenarioRow* M = Row();
 			const UFPGDataRegistry* RR = Reg(this);
 			if (!M || !RR) { return FText::GetEmpty(); }
-			// 미션 진행자와 같은 규칙 — 내가 고른 조종사는 윙맨이 아니라 나 자신
-			const UFPGProfileSubsystem* Prof = UFPGProfileSubsystem::Get(this);
-			const FName MyPilot = Prof && Prof->GetProfile() ? Prof->GetProfile()->PilotId : NAME_None;
 			TArray<FText> Wing;
 			for (const FName& C : FPGScenario::ParseIdList(M->Wingmen))
 			{
-				const FFPGScenarioCastRow* Cast = RR->FindScenarioCast(C);
-				if (Cast && (MyPilot.IsNone() || Cast->PilotId != MyPilot)) { Wing.Add(FText::FromString(Cast->Callsign)); }
+				if (const FFPGScenarioCastRow* Cast = RR->FindScenarioCast(C)) { Wing.Add(FText::FromString(Cast->Callsign)); }
 			}
-			return FText::Format(LOCTEXT("Facts", "목표 — {0}\n목숨 {1} · 윙맨 {2}"), ObjectiveLine(*M), FText::AsNumber(M->Lives),
+			const FText FactText = FText::Format(LOCTEXT("Facts", "목표 — {0}\n목숨 {1} · 윙맨 {2}"), ObjectiveLine(*M), FText::AsNumber(M->Lives),
 				Wing.Num() ? FText::Join(LOCTEXT("WingSep", " · "), Wing) : LOCTEXT("NoWing", "없음 (단독)"));
+			const FText Award = AwardLine(*M);
+			return Award.IsEmpty() ? FactText : FText::Format(LOCTEXT("FactsAward", "{0}\n{1}"), FactText, Award);
 		}, Font(19.f, "Medium"), Ink());
 		Facts->SetAutoWrapText(true);
 		V->AddChildToVerticalBox(MakePlate(T, Facts, FMargin(16.f, 10.f), PlateDeep(), 10.f))->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f));
@@ -271,7 +293,7 @@ void UFPGScenarioMenuWidget::RebuildBriefing()
 	{
 		const FFPGScenarioCastRow* Cast = R->FindScenarioCast(L->Speaker);
 		UHorizontalBox* H = WidgetTree->ConstructWidget<UHorizontalBox>();
-		const FString Who = Cast ? (L->Speaker == TEXT("CAST_PLAYER") && !Me.IsEmpty() ? Me : Cast->Callsign) : L->Speaker.ToString();
+		const FString Who = Cast ? Cast->Callsign : L->Speaker.ToString();  // 잭은 LANCER (D-43)
 		H->AddChildToHorizontalBox(Sized(WidgetTree, MakeText(WidgetTree, FText::FromString(Who), Font(19.f, "Bold"), CastColor(Cast)), 150.f, 0.f));
 		UTextBlock* Line = MakeText(WidgetTree, FText::FromString(FPGScenario::FormatLine(L->Text, Me)), Font(19.f), Ink());
 		Line->SetAutoWrapText(true);
@@ -628,6 +650,11 @@ void UFPGScenarioResultsWidget::BuildTree()
 				? FText::Format(LOCTEXT("ActEnd", "{0}막 완료 — 다음: {1}막 「{2}」 · {3}"), FText::AsNumber(M->Act), FText::AsNumber(Next->Act), FText::FromString(Next->ActTitle), FText::FromString(Next->Title))
 				: FText::Format(LOCTEXT("NextOpen", "{0}다음 미션: {1}"), O.NewlyUnlocked.IsNone() ? FText::GetEmpty() : LOCTEXT("Opened", "열림 — "), FText::FromString(Next->Title));
 			V->AddChildToVerticalBox(MakeText(T, Unlock, Font(22.f, "Bold"), Climb()))->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
+		}
+		// 진급 · 훈장 (이야기 보상 — 스탯 없음)
+		if (O.bSuccess && !AwardLine(*M).IsEmpty())
+		{
+			V->AddChildToVerticalBox(MakeText(T, AwardLine(*M), Font(24.f, "Bold"), Record()))->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
 		}
 		else if (O.bSuccess && !Next)
 		{
