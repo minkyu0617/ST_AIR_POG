@@ -669,7 +669,7 @@ UWidget* UFPGMenuWidget::BuildNav()
 	struct FNav { FText Label; FText Hint; EPage Page; };
 	const FNav Items[] = {
 		{ LOCTEXT("Nav_Play", "출격"),       LOCTEXT("NavHint_Play", "모드 · 맵 선택"),         EPage::Play },
-		{ LOCTEXT("Nav_Scenario", "시나리오"), LOCTEXT("NavHint_Scenario", "주인공 잭 · 3막 13미션"), EPage::Scenario },
+		{ LOCTEXT("Nav_Scenario", "시나리오"), LOCTEXT("NavHint_Scenario", "주인공 잭 · 13 Episodes"), EPage::Scenario },
 		{ LOCTEXT("Nav_Lobby", "멀티플레이"), LOCTEXT("NavHint_Lobby", "방 목록 · 방 로비"),     EPage::Lobby },
 		{ LOCTEXT("Nav_Pilot", "개인 설정"), LOCTEXT("NavHint_Pilot", "프로필 · 조종사 · 기체 · 로드아웃"), EPage::Pilot },
 		{ LOCTEXT("Nav_Env", "환경 설정"),   LOCTEXT("NavHint_Env", "그래픽 · 사운드 · 조작"),   EPage::Env },

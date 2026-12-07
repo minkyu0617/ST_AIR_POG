@@ -490,7 +490,7 @@ void AFPGScenarioDirector::BeginCountdown()
 	const float Sec = Tune(this, TEXT("SCN_COUNTDOWN_SEC"), 3.f);
 	if (Flow && Row && Sec > 0.f && !bTestMode)
 	{
-		const FText Sub = FText::Format(LOCTEXT("CountdownSub", "{0}막 · {1} — {2}"), FText::AsNumber(Row->Act), FText::FromString(Row->Title),
+		const FText Sub = FText::Format(LOCTEXT("CountdownSub", "Season {0}, Episode {1} · {2} — {3}"), FText::AsNumber(Row->Act), FText::AsNumber(Row->Order), FText::FromString(Row->Title),
 			FText::FromString(FPGScenario::ApplyFactions(Row->Summary, Factions)));
 		Flow->BeginCountdown(Sec, Sub, [WeakThis = TWeakObjectPtr<AFPGScenarioDirector>(this)]() { if (WeakThis.IsValid()) { WeakThis->Go(); } });
 		return;
