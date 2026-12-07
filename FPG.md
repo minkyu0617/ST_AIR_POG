@@ -366,6 +366,7 @@ HUD + 미니맵
 | **CSV 스키마, 세이브, RPC** | [`17_data_schema.md`](docs/17_data_schema.md) |
 | 효과음 목록·연결 표 | [`18_sfx_assets.md`](docs/18_sfx_assets.md) |
 | **시나리오 모드 (3막 12미션, 대사·미션 표)** | [`19_scenario_mode.md`](docs/19_scenario_mode.md) |
+| **시나리오 대본 (영화 시나리오 형식, 씬·지문·대사)** | [`20_scenario_screenplay.md`](docs/20_scenario_screenplay.md) |
 
 ---
 

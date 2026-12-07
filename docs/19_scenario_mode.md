@@ -1,6 +1,7 @@
 # 19. 시나리오 모드 (캠페인) — 3막 12미션
 
 > 결정 기록: [14 D-42](14_open_questions.md) · 데이터: `Config/DataTables/DT_Scenario.csv` · `DT_ScenarioCast.csv` · `DT_ScenarioLine.csv` ([17 §17.18](17_data_schema.md))
+> 영화 대본 형식(씬·지문·상황별 대사): [20 시나리오 대본](20_scenario_screenplay.md)
 > 작성 2026-12-07. 이름(부대 제외)·대사는 전부 **가제**입니다. 화면 문구는 CSV 에서만 읽으므로 코드를 고치지 않고 바꿀 수 있습니다.
 
 ## 19.1 요약
