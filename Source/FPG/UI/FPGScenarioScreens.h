@@ -69,6 +69,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UWidget> CommsPanel;
 	UPROPERTY(Transient) TObjectPtr<UWidget> LetterTop;
 	UPROPERTY(Transient) TObjectPtr<UWidget> LetterBottom;
+	UPROPERTY(Transient) TObjectPtr<UWidget> LetterText;   // 아래 막 안 자막 (D-46)
+	UPROPERTY(Transient) TObjectPtr<UWidget> TitleCard;    // 도입 제목 카드 (D-46)
 	UPROPERTY(Transient) TObjectPtr<UWidget> RespawnPanel;
 	bool bPrevEnter = false;
 	bool bPrevBack = false;

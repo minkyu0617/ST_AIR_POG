@@ -3,6 +3,9 @@
 // 하는 일 (서버)
 //   - DT_Scenario 한 행으로 미션을 세웁니다: 윙맨(DT_ScenarioCast) · 적 파상 · 에이스 · 돌파 링 · 방어 거점
 //   - 단계: 도입 컷신(레터박스) → 카운트다운 → 미션 → 성공 컷신/실패 무전 → 결과
+//   - 영화식 연출 (D-46): 컷신 동안은 시네마 카메라(대사마다 컷, 화자 기체를 비춤)·제목 카드·레터박스,
+//     아군 편대는 미션 시작 위치로 날아 들어옴 → 끝나면 카메라가 조종석 뒤 시점으로 부드럽게 넘어가고
+//     막이 걷히며 비행 HUD 가 살아남 → 카운트다운. 성공 컷신은 반대로 게임 화면 → 시네마.
 //   - 대사(DT_ScenarioLine)를 Trigger 마다 줄 세워 내보냅니다. 화면(UFPGScenarioHudWidget)은 읽기만 합니다
 //   - 성공·실패 판정 → 진행 기록(RecordScenarioClear) · 보상(GrantMatchRewards) → 결과 화면
 //
@@ -22,6 +25,7 @@
 #include "FPGScenarioDirector.generated.h"
 
 class AFPGAircraftPawn;
+class ACameraActor;
 class UStaticMeshComponent;
 class UMaterialInstanceDynamic;
 struct FFPGScenarioRow;
@@ -45,6 +49,7 @@ public:
 	/** 화면에 띄울 대사 한 줄. */
 	struct FLine
 	{
+		FName CastId;         // DT_ScenarioCast Id — 시네마 카메라가 비출 기체 (D-46)
 		FString Speaker;      // 콜사인 (비면 지문)
 		FString SpeakerName;  // 한글 이름·직함
 		FLinearColor Color = FLinearColor::White;
@@ -88,6 +93,10 @@ public:
 	float GetLineProgress() const;
 	bool IsLetterbox() const { return bSceneLetterbox && Lines.Num() > 0; }
 	const FOutcome& GetOutcome() const { return Outcome; }
+	/** 영화식 연출 정도 0~1 (D-46) — 레터박스 막 높이 · 비행 HUD 를 얼마나 걷을지. 컷신 ↔ 게임 화면 사이에서 부드럽게 바뀜. */
+	float GetCinema() const { return CinemaAlpha; }
+	/** 도입 첫머리 제목 카드(막·미션·제목)를 보일 정도 0~1. */
+	float GetTitleCard() const;
 	/** 다음 링 (돌파). 없으면 false. */
 	bool GetNextRing(FVector& OutLocation) const;
 
@@ -158,6 +167,19 @@ private:
 	void TickLines(float DeltaSeconds);
 	void SayOnce(FName Trigger);
 
+	// 영화식 연출 (D-46)
+	/** 시네마 카메라로. bFromGameplay = 게임 화면에서 부드럽게 넘어감(성공 컷신), 아니면 검은 화면에서 밝아짐(도입). */
+	void BeginCinema(bool bFromGameplay);
+	/** 조종석 뒤 시점으로 부드럽게 돌아가고, 다 넘어가면 OnDone. */
+	void EndCinema(TFunction<void()> OnDone);
+	void TickCinema(float DeltaSeconds);
+	void CutShot();
+	void PlaceShotCamera();
+	AFPGAircraftPawn* CastPawn(FName CastId) const;
+	/** 남은 컷신 길이 (초) — 편대가 시작 위치에 맞춰 도착하도록. */
+	float SceneTimeLeft() const;
+	APlayerController* PlayerPC() const;
+
 	// 자동 테스트
 	void Shot(const FString& Name);
 	void WriteReport();
@@ -168,6 +190,7 @@ private:
 	EStage Stage = EStage::None;
 	bool bTestMode = false;
 	bool bTestGod = false;
+	bool bRealTime = false;
 	FString MapId;
 	/** 플레이어가 고른 소속 부대와 라이벌 (D-44) — 문구 토큰 · 엠블럼 */
 	FPGScenario::FFactions Factions;
@@ -210,6 +233,26 @@ private:
 	float LineTime = 0.f;
 	bool bSceneLetterbox = false;
 	TFunction<void()> SceneDone;
+	/** 줄이 바뀔 때마다 +1 — 시네마 카메라가 컷을 나눔 */
+	int32 LineSerial = 0;
+
+	// 영화식 연출 (D-46)
+	UPROPERTY(Transient) TObjectPtr<ACameraActor> CineCam;
+	bool bCinema = false;
+	float CinemaAlpha = 0.f;
+	float TitleTime = -1.f;
+	int32 ShotSerial = -1;
+	int32 ShotCount = 0;
+	int32 ShotKind = 0;
+	float ShotTime = 0.f;
+	float ShotLen = 4.f;
+	float ShotSeed = 0.f;
+	TWeakObjectPtr<AActor> ShotTarget;
+	enum class EGlide : uint8 { None, In, Out };
+	EGlide Glide = EGlide::None;
+	struct FGlide { TWeakObjectPtr<AFPGAircraftPawn> Pawn; FVector Loc; FRotator Rot; };
+	TArray<FGlide> GlideFrom;
+	float GlideTime = 0.f;
 
 	FOutcome Outcome;
 	int32 ShotIndex = 0;

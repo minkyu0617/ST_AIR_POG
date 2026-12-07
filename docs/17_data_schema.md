@@ -768,4 +768,4 @@ CI와 에디터 시작 시 자동 실행되며, 하나라도 실패하면 **빌�
 | `Text` | 대사. `{PLAYER}` = 플레이어 콜사인. 쉼표가 있으니 **항상 큰따옴표** |
 
 한 미션에서 같은 Trigger 의 대사는 **행 순서대로** 이어서 나옵니다. 표시 시간은 글자 수에 비례(1.6초 + 글자당 0.075초, 2.6~7.5초 — 연출 값이라 코드).
-관련 `DT_CombatTuning`: `SCN_COUNTDOWN_SEC` · `SCN_SPAWN_DIST_M` · `SCN_SPAWN_SPREAD_M` · `SCN_WAVE_GAP_SEC` · `SCN_RESPAWN_SEC` · `SCN_ESCORT_RADIUS_M` · `SCN_RING_RADIUS_M` · `SCN_RING_ALT_M` · `SCN_RING_SWAY_M` · `SCN_DEFEND_HIT` · `SCN_SURVIVE_MIN_ALIVE`.
+관련 `DT_CombatTuning`: `SCN_COUNTDOWN_SEC` · `SCN_SPAWN_DIST_M` · `SCN_SPAWN_SPREAD_M` · `SCN_WAVE_GAP_SEC` · `SCN_RESPAWN_SEC` · `SCN_ESCORT_RADIUS_M` · `SCN_RING_RADIUS_M` · `SCN_RING_ALT_M` · `SCN_RING_SWAY_M` · `SCN_DEFEND_HIT` · `SCN_SURVIVE_MIN_ALIVE` · 영화식 연출(D-46) `SCN_CINE_BLEND_SEC`(컷신↔게임 화면 카메라 전환 초) · `SCN_CINE_GLIDE_MPS`(컷신 중 편대 비행 속도 m/s) · `SCN_CINE_GLIDE_MAX_SEC`(도입 편대가 날아 들어오는 최대 초).

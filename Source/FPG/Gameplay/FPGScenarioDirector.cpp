@@ -19,6 +19,9 @@
 #include "UI/FPGUiKit.h"
 #include "World/FPGMapBlockout.h"
 
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -85,6 +88,8 @@ bool AFPGScenarioDirector::StartMission(AFPGAircraftPawn* InPlayer, FName InMiss
 	Player = InPlayer;
 	MissionId = InMissionId;
 	bTestMode = bTest;
+	// `-FPGScenarioRealTime` — 자동 테스트지만 대사·카메라 전환을 실제 속도로 (영화식 연출 확인용, D-46)
+	bRealTime = bTestMode && FParse::Param(FCommandLine::Get(), TEXT("FPGScenarioRealTime"));
 	Objective = FPGScenario::ParseObjective(Row->Objective);
 	Waves = FPGScenario::ParseWaves(Row->Waves);
 	Lives = FMath::Max(1, Row->Lives);
@@ -451,9 +456,28 @@ void AFPGScenarioDirector::BeginIntro()
 		FTimerHandle H;
 		GetWorldTimerManager().SetTimer(H, FTimerDelegate::CreateWeakLambda(this, [this]() { Shot(TEXT("intro")); }), 0.6f, false);
 	}
+	// 영화식 도입 (D-46) — 아군 편대가 미션 시작 위치로 날아 들어오는 것을 시네마 카메라로
+	GlideFrom.Reset();
+	for (const FActor& A : Actors)
+	{
+		if (A.bAlly && A.Pawn.IsValid()) { GlideFrom.Add({ A.Pawn, A.Pawn->GetActorLocation(), FRotator(0.f, A.Pawn->GetActorRotation().Yaw, 0.f) }); }
+	}
+	Glide = EGlide::In;
+	TitleTime = 0.f;
+	BeginCinema(/*bFromGameplay=*/false);
+	if (bRealTime)
+	{
+		for (const float At : { 2.5f, 7.f, 12.f })
+		{
+			FTimerHandle HS;
+			GetWorldTimerManager().SetTimer(HS, FTimerDelegate::CreateWeakLambda(this, [this]() { if (Stage == EStage::Intro) { Shot(TEXT("cine")); } }), At, false);
+		}
+	}
 	Say(TEXT("Intro"), /*bLetterbox=*/true, [WeakThis = TWeakObjectPtr<AFPGScenarioDirector>(this)]()
 	{
-		if (WeakThis.IsValid()) { WeakThis->BeginCountdown(); }
+		if (!WeakThis.IsValid()) { return; }
+		// 컷신 → 게임 화면: 카메라가 조종석 뒤로 넘어가고 막이 걷힌 뒤 카운트다운
+		WeakThis->EndCinema([WeakThis]() { if (WeakThis.IsValid()) { WeakThis->BeginCountdown(); } });
 	});
 }
 
@@ -503,6 +527,7 @@ void AFPGScenarioDirector::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	TickLines(DeltaSeconds);
+	TickCinema(DeltaSeconds);
 	if (Stage == EStage::Playing) { TickPlaying(DeltaSeconds); }
 }
 
@@ -788,6 +813,20 @@ void AFPGScenarioDirector::Finish(bool bSuccess, const FText& Reason)
 		{
 			WeakThis->Lines.Reset();
 			WeakThis->SetAllHold(true);
+			// 게임 화면 → 시네마 (D-46): 살아 있는 아군 편대가 앞으로 날아가는 것을 비춤
+			WeakThis->GlideFrom.Reset();
+			for (const FActor& A : WeakThis->Actors)
+			{
+				if (A.bAlly && A.bAlive && A.Pawn.IsValid()) { WeakThis->GlideFrom.Add({ A.Pawn, A.Pawn->GetActorLocation(), FRotator(0.f, A.Pawn->GetActorRotation().Yaw, 0.f) }); }
+			}
+			WeakThis->Glide = EGlide::Out;
+			WeakThis->GlideTime = 0.f;
+			WeakThis->BeginCinema(/*bFromGameplay=*/true);
+			if (WeakThis->bRealTime)
+			{
+				FTimerHandle H3;
+				WeakThis->GetWorldTimerManager().SetTimer(H3, FTimerDelegate::CreateWeakLambda(WeakThis.Get(), [WeakThis]() { if (WeakThis.IsValid()) { WeakThis->Shot(TEXT("outro_cine")); } }), 4.f, false);
+			}
 			if (WeakThis->bTestMode)
 			{
 				FTimerHandle H2;
@@ -878,6 +917,7 @@ void AFPGScenarioDirector::Say(FName Trigger, bool bLetterbox, TFunction<void()>
 	{
 		const FFPGScenarioCastRow* Cast = Reg->FindScenarioCast(L->Speaker);
 		FLine& Line = New.AddDefaulted_GetRef();
+		Line.CastId = L->Speaker;
 		Line.Text = FPGScenario::ApplyFactions(FPGScenario::FormatLine(L->Text, Me), Factions);
 		Line.Color = CastColor(Cast);
 		if (Cast)
@@ -887,7 +927,7 @@ void AFPGScenarioDirector::Say(FName Trigger, bool bLetterbox, TFunction<void()>
 			Line.SpeakerName = Cast->Name.IsEmpty() ? Title : FString::Printf(TEXT("%s · %s"), *Cast->Name, *Title);
 		}
 		// 읽는 시간 — 글자 수에 비례 (자동 테스트는 짧게)
-		Line.Duration = bTestMode ? 0.35f : FMath::Clamp(1.6f + 0.075f * Line.Text.Len(), 2.6f, 7.5f);
+		Line.Duration = (bTestMode && !bRealTime) ? 0.35f : FMath::Clamp(1.6f + 0.075f * Line.Text.Len(), 2.6f, 7.5f);
 		ReportLines.Add(FString::Printf(TEXT("        [%s] %s: %s"), *Trigger.ToString(), *Line.Speaker, *Line.Text));
 	}
 
@@ -896,6 +936,7 @@ void AFPGScenarioDirector::Say(FName Trigger, bool bLetterbox, TFunction<void()>
 		// 컷신은 무전을 밀어내고 처음부터
 		Lines = MoveTemp(New);
 		LineTime = 0.f;
+		++LineSerial;
 		bSceneLetterbox = true;
 		SceneDone = MoveTemp(OnDone);
 		if (Lines.Num() == 0) { bSceneLetterbox = false; TFunction<void()> Done = MoveTemp(SceneDone); if (Done) { Done(); } }
@@ -918,6 +959,7 @@ void AFPGScenarioDirector::SkipLine()
 	if (Lines.Num() == 0) { return; }
 	Lines.RemoveAt(0);
 	LineTime = 0.f;
+	++LineSerial;
 	if (Lines.Num() == 0 && bSceneLetterbox)
 	{
 		bSceneLetterbox = false;
@@ -930,6 +972,8 @@ void AFPGScenarioDirector::SkipLine()
 void AFPGScenarioDirector::SkipScene()
 {
 	if (!bSceneLetterbox) { SkipLine(); return; }
+	// 건너뛰면 편대가 시작 위치로 한 번에 옮겨지므로 짧게 검은 화면으로 가림 (D-46)
+	if (APlayerController* PC = PlayerPC()) { if (PC->PlayerCameraManager) { PC->PlayerCameraManager->StartCameraFade(1.f, 0.f, 0.45f, FLinearColor::Black, false, false); } }
 	Lines.Reset();
 	LineTime = 0.f;
 	bSceneLetterbox = false;
@@ -1065,6 +1109,174 @@ void AFPGScenarioDirector::WriteReport()
 	Text += FString::Printf(TEXT("  결과: %s (%s) · %.1f초 · 격추 %d · 격추당함 %d · 남은 목숨 %d · 남은 적 %d\n"),
 		Outcome.bSuccess ? TEXT("PASS 성공") : TEXT("실패"), *Outcome.Reason.ToString(), Outcome.TimeSec, Kills, Deaths, Lives, GetEnemiesAlive());
 	UE_LOG(LogFPGScenario, Display, TEXT("%s"), *Text);
+}
+
+// ─────────────────────────────────────────────────────────────
+// 영화식 연출 (D-46) — 컷신은 시네마 카메라, 미션은 조종석 뒤 시점
+// 샷 거리·각도는 연출(아트) 값이라 코드에, 시간·속도는 DT_CombatTuning SCN_CINE_* (P5)
+// ─────────────────────────────────────────────────────────────
+
+APlayerController* AFPGScenarioDirector::PlayerPC() const
+{
+	const AFPGAircraftPawn* P = Player.Get();
+	return P ? Cast<APlayerController>(P->GetController()) : nullptr;
+}
+
+AFPGAircraftPawn* AFPGScenarioDirector::CastPawn(FName CastId) const
+{
+	if (CastId.IsNone()) { return nullptr; }
+	if (CastId == TEXT("CAST_PLAYER")) { return Player.Get(); }
+	for (const FActor& A : Actors)
+	{
+		if (A.CastId == CastId && A.bAlive && A.Pawn.IsValid()) { return A.Pawn.Get(); }
+	}
+	return nullptr;
+}
+
+float AFPGScenarioDirector::SceneTimeLeft() const
+{
+	if (!bSceneLetterbox) { return 0.f; }
+	float T = -LineTime;
+	for (const FLine& L : Lines) { T += L.Duration; }
+	return FMath::Max(0.f, T);
+}
+
+float AFPGScenarioDirector::GetTitleCard() const
+{
+	if (TitleTime < 0.f) { return 0.f; }
+	// 0.8초 밝아짐 · 3초 유지 · 0.8초 사라짐
+	if (TitleTime < 0.8f) { return TitleTime / 0.8f; }
+	if (TitleTime < 3.8f) { return 1.f; }
+	return FMath::Clamp(1.f - (TitleTime - 3.8f) / 0.8f, 0.f, 1.f);
+}
+
+void AFPGScenarioDirector::BeginCinema(bool bFromGameplay)
+{
+	APlayerController* PC = PlayerPC();
+	if (!PC) { return; }
+	bCinema = true;
+	ShotSerial = -1;
+	ShotCount = 0;
+	if (!CineCam)
+	{
+		CineCam = GetWorld()->SpawnActor<ACameraActor>(GetActorLocation(), FRotator::ZeroRotator);
+		if (CineCam) { CineCam->GetCameraComponent()->bConstrainAspectRatio = false; }
+	}
+	if (!CineCam) { return; }
+	CutShot();
+	ShotCount = 0;   // 첫 대사 컷이 원경(설정 샷)이 되도록
+	const float Blend = (bTestMode && !bRealTime) ? 0.2f : Tune(this, TEXT("SCN_CINE_BLEND_SEC"), 1.6f);
+	if (bFromGameplay)
+	{
+		PC->SetViewTargetWithBlend(CineCam, Blend, EViewTargetBlendFunction::VTBlend_EaseInOut, 2.f);
+	}
+	else
+	{
+		PC->SetViewTarget(CineCam);
+		if (PC->PlayerCameraManager && !bTestMode) { PC->PlayerCameraManager->StartCameraFade(1.f, 0.f, 1.2f, FLinearColor::Black, false, false); }
+	}
+}
+
+void AFPGScenarioDirector::EndCinema(TFunction<void()> OnDone)
+{
+	bCinema = false;
+	Glide = EGlide::None;
+	TitleTime = -1.f;
+	APlayerController* PC = PlayerPC();
+	AFPGAircraftPawn* P = Player.Get();
+	const float Blend = (bTestMode && !bRealTime) ? 0.2f : Tune(this, TEXT("SCN_CINE_BLEND_SEC"), 1.6f);
+	if (PC && P) { PC->SetViewTargetWithBlend(P, Blend, EViewTargetBlendFunction::VTBlend_EaseInOut, 2.f); }
+	if (bRealTime)
+	{
+		FTimerHandle HS;
+		GetWorldTimerManager().SetTimer(HS, FTimerDelegate::CreateWeakLambda(this, [this]() { Shot(TEXT("to_game")); }), Blend * 0.5f, false);
+	}
+	FTimerHandle H;
+	GetWorldTimerManager().SetTimer(H, FTimerDelegate::CreateWeakLambda(this, [Done = MoveTemp(OnDone)]() { if (Done) { Done(); } }), Blend + 0.05f, false);
+}
+
+void AFPGScenarioDirector::TickCinema(float DeltaSeconds)
+{
+	// 막·HUD 는 0.7초에 걸쳐 바뀜
+	CinemaAlpha = FMath::FInterpConstantTo(CinemaAlpha, bCinema ? 1.f : 0.f, DeltaSeconds, 1.f / 0.7f);
+	if (TitleTime >= 0.f) { TitleTime += DeltaSeconds; }
+
+	// 편대 비행 — 도입: 남은 컷신 시간만큼 뒤에서 출발해 끝날 때 정확히 시작 위치. 성공: 그 자리에서 앞으로
+	if (Glide != EGlide::None)
+	{
+		const float Speed = Tune(this, TEXT("SCN_CINE_GLIDE_MPS"), 70.f) * M;
+		float Dist = 0.f;
+		if (Glide == EGlide::In) { Dist = -Speed * FMath::Min(SceneTimeLeft(), Tune(this, TEXT("SCN_CINE_GLIDE_MAX_SEC"), 20.f)); }
+		else { GlideTime += DeltaSeconds; Dist = Speed * GlideTime; }
+		for (const FGlide& G : GlideFrom)
+		{
+			if (AFPGAircraftPawn* P = G.Pawn.Get()) { P->TeleportAircraft(G.Loc + G.Rot.Vector() * Dist, G.Rot); }
+		}
+	}
+
+	if (!CineCam || !bCinema) { return; }
+	if (Lines.Num() > 0 && bSceneLetterbox && ShotSerial != LineSerial) { CutShot(); }
+	ShotTime += DeltaSeconds;
+	PlaceShotCamera();
+}
+
+void AFPGScenarioDirector::CutShot()
+{
+	ShotSerial = LineSerial;
+	ShotTime = 0.f;
+	ShotLen = Lines.Num() > 0 ? FMath::Max(2.f, Lines[0].Duration) : 6.f;
+	ShotSeed = FMath::FRand();
+	// 화자 기체가 하늘에 있으면 그 기체를, 아니면(사령부·해설) 편대 전체를 비춤
+	AFPGAircraftPawn* Speaker = Lines.Num() > 0 ? CastPawn(Lines[0].CastId) : nullptr;
+	AFPGAircraftPawn* Target = Speaker ? Speaker : Player.Get();
+	ShotTarget = Target;
+	// 0 원경 · 1 옆 따라가기 · 2 앞 아래에서 올려다봄 · 3 뒤 위 · 4 위에서 돌기 · 5 조종석 옆 가까이
+	static const int32 Establish[] = { 1, 4, 2, 0 };   // 사령부·해설 — 편대장(플레이어) 기체를 여러 각도로
+	static const int32 PlayerTalk[] = { 3, 2, 5, 1 };
+	static const int32 OtherTalk[] = { 5, 1, 2 };
+	if (ShotCount == 0) { ShotKind = 0; }
+	else if (!Speaker) { ShotKind = Establish[ShotCount % 4]; }
+	else if (Speaker == Player.Get()) { ShotKind = PlayerTalk[ShotCount % 4]; }
+	else { ShotKind = OtherTalk[ShotCount % 3]; }
+	++ShotCount;
+	PlaceShotCamera();
+}
+
+void AFPGScenarioDirector::PlaceShotCamera()
+{
+	AActor* T = ShotTarget.Get();
+	if (!T) { T = Player.Get(); }
+	if (!T || !CineCam) { return; }
+	const FRotator Yaw(0.f, T->GetActorRotation().Yaw, 0.f);
+	const FVector F = Yaw.Vector();
+	const FVector R = FRotationMatrix(Yaw).GetUnitAxis(EAxis::Y);
+	const FVector U = FVector::UpVector;
+	const FVector C = T->GetActorLocation();
+	const float A = FMath::Clamp(ShotTime / ShotLen, 0.f, 1.f);
+	const float Side = ShotSeed < 0.5f ? 1.f : -1.f;   // 샷마다 왼쪽/오른쪽
+	auto Off = [&](float f, float r, float u) { return (F * f + R * r * Side + U * u) * M; };
+	FVector From, To, Look = C;
+	float Fov = 45.f;
+	switch (ShotKind)
+	{
+	case 0: From = Off(45, -60, 12); To = Off(15, -66, 17); Look = C + F * 8.0 * M; Fov = 50.f; break;   // 원경
+	case 1: From = Off(-5, 38, 4); To = Off(8, 36, 6); Fov = 38.f; break;                                     // 옆 따라가기
+	case 2: From = Off(32, -8, -5); To = Off(26, -6, -3); Fov = 42.f; break;                                   // 앞 아래
+	case 3: From = Off(-40, 10, 12); To = Off(-34, 6, 9); Look = C + F * 30.0 * M; Fov = 55.f; break;         // 뒤 위
+	case 4:                                                                                                     // 위에서 돌기
+	{
+		const float Ang = FMath::DegreesToRadians(200.f + 30.f * A) * Side;
+		const FVector P = (F * FMath::Cos(Ang) + R * FMath::Sin(Ang)) * 45.0 * M + U * 24.0 * M;
+		From = To = P;
+		Fov = 50.f;
+		break;
+	}
+	default: From = Off(10, -24, 4); To = Off(5, -23, 4.5f); Fov = 34.f; break;                                 // 조종석 옆
+	}
+	const float E = A * A * (3.f - 2.f * A);   // 부드럽게
+	const FVector Loc = C + FMath::Lerp(From, To, E);
+	CineCam->SetActorLocationAndRotation(Loc, (Look - Loc).Rotation());
+	CineCam->GetCameraComponent()->SetFieldOfView(Fov);
 }
 
 #undef LOCTEXT_NAMESPACE
