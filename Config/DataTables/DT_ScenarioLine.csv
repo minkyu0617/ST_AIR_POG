@@ -5,7 +5,7 @@ L_A1M1_03,SC_A1_M1,Briefing,CAST_JANE,"훈련병 잭. 나는 {ALLY} 1군 센티�
 L_A1M1_04,SC_A1_M1,Briefing,CAST_JANE,"오늘은 두 가지. 이륙 전 정비 점검, 그리고 내 뒤를 따라 링 여덟 개. 하나라도 놓치면 처음부터다."
 L_A1M1_05,SC_A1_M1,Briefing,CAST_PLAYER,"링 여덟 개요? 열 개도 됩니다, 교관님."
 L_A1M1_06,SC_A1_M1,Briefing,CAST_JANE,자신감은 좋아. 착륙하고 나서도 그 말이 나오는지 보자.
-L_A1M1_07,SC_A1_M1,Intro,CAST_NARRATOR,1막 — 두 날개
+L_A1M1_07,SC_A1_M1,Intro,CAST_NARRATOR,Season 1 — 두 날개
 L_A1M1_08,SC_A1_M1,Intro,CAST_PATCH,"정비 점검표 읽습니다. 연료 만재, 유압 정상, 무장 안전핀 제거… 훈련병, 엔진 시동 걸어요."
 L_A1M1_09,SC_A1_M1,Intro,CAST_PLAYER,"엔진 시동. 계기 전부 초록. LANCER, 이륙 준비 완료."
 L_A1M1_10,SC_A1_M1,Intro,CAST_JANE,LANCER? 직접 지은 콜사인이야? …나쁘지 않네. 따라와.
@@ -91,7 +91,7 @@ L_A1M5_18,SC_A1_M5,Outro,CAST_BELL,"전 비행대, 무장 유지. 이제부터 �
 L_A2M1_01,SC_A2_M1,Briefing,CAST_BELL,놈들 — 우리는 '세라크'라고 부른다 — 이 상하이에 상륙했다. 시민 대피에 3분이 필요하다.
 L_A2M1_02,SC_A2_M1,Briefing,CAST_BELL,다 잡으려 하지 마라. 3분을 벌어라. 그게 임무다.
 L_A2M1_03,SC_A2_M1,Briefing,CAST_VEGA,"1군 레이스 VEGA. 에이스, 적은 끝없이 쏟아져. 숫자 말고 시간을 세."
-L_A2M1_04,SC_A2_M1,Intro,CAST_NARRATOR,2막 — 침공
+L_A2M1_04,SC_A2_M1,Intro,CAST_NARRATOR,Season 2 — 침공
 L_A2M1_05,SC_A2_M1,Intro,CAST_LANTERN,"세라크 편대, 셀 수 없다. {ALLY}, 대피로 상공을 지켜라."
 L_A2M1_06,SC_A2_M1,Intro,CAST_RAVEN,"{RIVAL_CS} 1, 합류한다. {RIVAL_NATION}은 정전에 서명했다. 이제 너희 하늘이 우리 하늘이다."
 L_A2M1_07,SC_A2_M1,Intro,CAST_JANE,"…환영해, RAVEN. 잭 오른쪽 자리 비어 있어."
@@ -159,7 +159,7 @@ L_A3M1_01,SC_A3_M1,Briefing,CAST_BELL,기함 잔해에서 도약문을 노획했
 L_A3M1_02,SC_A3_M1,Briefing,CAST_BELL,회랑의 링 10개를 순서대로 지나야 도약이 유지된다. 하나라도 놓치면 끝이다.
 L_A3M1_03,SC_A3_M1,Briefing,CAST_JANE,부대장님 첫 지휘네. 떨려?
 L_A3M1_04,SC_A3_M1,Briefing,CAST_PLAYER,"IRONSIDE 라면 뭐라고 했을까. …앞만 보고 간다. 제인, RAVEN, 뒤를 맡아."
-L_A3M1_05,SC_A3_M1,Intro,CAST_NARRATOR,3막 — 그분이 오기 전에
+L_A3M1_05,SC_A3_M1,Intro,CAST_NARRATOR,Season 3 — 그분이 오기 전에
 L_A3M1_06,SC_A3_M1,Intro,CAST_RAVEN,{ALLY_BIRD}와 {RIVAL_BIRD}가 같은 문으로 들어가는군. 상하이 결투 재경기는 저쪽에서 하자.
 L_A3M1_07,SC_A3_M1,Start,CAST_LANTERN,도약문 개방. 첫 링 표시.
 L_A3M1_08,SC_A3_M1,Half,CAST_JANE,"절반! 회랑이 흔들려, 서둘러!"

@@ -75,10 +75,10 @@ namespace
 	/** 시나리오 문구의 {ALLY}·{RIVAL} 토큰을 고른 부대로 바꿈. */
 	FString Fx(const UObject* Ctx, const FString& Text) { return FPGScenario::ApplyFactions(Text, MyFactions(Ctx)); }
 
-	/** "1막 · 2" */
+	/** "Season 1, Episode 2" — 사용자 요청으로 막·미션 대신 영어 표기 (D-47) */
 	FText MissionCode(const FFPGScenarioRow& R)
 	{
-		return FText::Format(LOCTEXT("MissionCode", "{0}막 · {1}"), FText::AsNumber(R.Act), FText::AsNumber(R.Order));
+		return FText::Format(LOCTEXT("MissionCode", "Season {0}, Episode {1}"), FText::AsNumber(R.Act), FText::AsNumber(R.Order));
 	}
 
 	/** 목표 한 줄 설명 (브리핑·결과 화면). */
@@ -173,7 +173,7 @@ void UFPGScenarioMenuWidget::BuildTree()
 	{
 		const UFPGProfileSubsystem* Prof = UFPGProfileSubsystem::Get(this);
 		const int32 Cleared = Prof ? Prof->GetClearedScenarios().Num() : 0;
-		return FText::Format(LOCTEXT("Sub", "주인공 잭 · {2}   |   3막 {0}미션 · 클리어 {1} / {0} — 앞 미션을 깨면 다음 미션이 열립니다"),
+		return FText::Format(LOCTEXT("Sub", "주인공 잭 · {2}   |   Season 1~3 · {0} Episodes · 클리어 {1} / {0} — 앞 에피소드를 깨면 다음 에피소드가 열립니다"),
 			FText::AsNumber(Missions.Num()), FText::AsNumber(Cleared), CurrentRank(this, Missions));
 	}, Font(20.f), InkSub()))->SetPadding(FMargin(0.f, 0.f, 0.f, 18.f));
 
@@ -191,7 +191,7 @@ void UFPGScenarioMenuWidget::BuildTree()
 			if (Row->Act != LastAct)
 			{
 				LastAct = Row->Act;
-				UTextBlock* ActHead = MakeText(T, FText::Format(LOCTEXT("ActHead", "{0}막 · {1}"), FText::AsNumber(Row->Act), FText::FromString(Row->ActTitle)), Font(22.f, "Bold"), Select());
+				UTextBlock* ActHead = MakeText(T, FText::Format(LOCTEXT("ActHead", "Season {0} · {1}"), FText::AsNumber(Row->Act), FText::FromString(Row->ActTitle)), Font(22.f, "Bold"), Select());
 				Scroll->AddChild(ActHead);
 				if (UScrollBoxSlot* S = Cast<UScrollBoxSlot>(ActHead->Slot)) { S->SetPadding(FMargin(4.f, Scroll->GetChildrenCount() > 1 ? 14.f : 0.f, 0.f, 6.f)); }
 			}
@@ -357,7 +357,7 @@ UWidget* UFPGScenarioMenuWidget::BuildFactionPicker()
 	const UFPGDataRegistry* R = Reg(this);
 	UVerticalBox* V = T->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("FactionPicker"));
 	V->AddChildToVerticalBox(MakeText(T, LOCTEXT("PickTitle", "지원 부대 선택"), Font(44.f, "Bold"), Ink()));
-	UTextBlock* Sub = MakeText(T, LOCTEXT("PickSub", "잭이 자원할 공군 특수부대를 고르십시오. 고른 부대가 잭의 소속이 되고, 다른 부대가 1막의 적(라이벌)이 됩니다.\n나중에 [부대 변경]으로 바꿀 수 있고, 진행 기록은 그대로 남습니다."), Font(21.f), InkSub());
+	UTextBlock* Sub = MakeText(T, LOCTEXT("PickSub", "잭이 자원할 공군 특수부대를 고르십시오. 고른 부대가 잭의 소속이 되고, 다른 부대가 Season 1 의 적(라이벌)이 됩니다.\n나중에 [부대 변경]으로 바꿀 수 있고, 진행 기록은 그대로 남습니다."), Font(21.f), InkSub());
 	Sub->SetAutoWrapText(true);
 	V->AddChildToVerticalBox(Sub)->SetPadding(FMargin(0.f, 4.f, 0.f, 28.f));
 
@@ -376,7 +376,7 @@ UWidget* UFPGScenarioMenuWidget::BuildFactionPicker()
 		UTextBlock* Sum = MakeText(T, FText::FromString(F->Summary), Font(20.f), InkSub());
 		Sum->SetAutoWrapText(true);
 		Card->AddChildToVerticalBox(Sum)->SetPadding(FMargin(0.f, 0.f, 0.f, 16.f));
-		Card->AddChildToVerticalBox(MakeText(T, FText::Format(LOCTEXT("PickRival", "1막의 적 — {0}"), FText::FromString(Pair.Rival ? Pair.Rival->Unit : FString())), Font(20.f, "Bold"), HpCritical()));
+		Card->AddChildToVerticalBox(MakeText(T, FText::Format(LOCTEXT("PickRival", "Season 1 의 적 — {0}"), FText::FromString(Pair.Rival ? Pair.Rival->Unit : FString())), Font(20.f, "Bold"), HpCritical()));
 		Card->AddChildToVerticalBox(MakeDynText([this, Id]()
 		{
 			const UFPGProfileSubsystem* Prof = UFPGProfileSubsystem::Get(this);
@@ -780,8 +780,8 @@ void UFPGScenarioResultsWidget::BuildTree()
 		{
 			const bool bActEnd = Next->Act != M->Act;
 			const FText Unlock = bActEnd
-				? FText::Format(LOCTEXT("ActEnd", "{0}막 완료 — 다음: {1}막 「{2}」 · {3}"), FText::AsNumber(M->Act), FText::AsNumber(Next->Act), FText::FromString(Next->ActTitle), FText::FromString(Next->Title))
-				: FText::Format(LOCTEXT("NextOpen", "{0}다음 미션: {1}"), O.NewlyUnlocked.IsNone() ? FText::GetEmpty() : LOCTEXT("Opened", "열림 — "), FText::FromString(Next->Title));
+				? FText::Format(LOCTEXT("ActEnd", "Season {0} 완료 — 다음: Season {1} 「{2}」 · {3}"), FText::AsNumber(M->Act), FText::AsNumber(Next->Act), FText::FromString(Next->ActTitle), FText::FromString(Next->Title))
+				: FText::Format(LOCTEXT("NextOpen", "{0}다음 에피소드: {1}"), O.NewlyUnlocked.IsNone() ? FText::GetEmpty() : LOCTEXT("Opened", "열림 — "), FText::FromString(Next->Title));
 			V->AddChildToVerticalBox(MakeText(T, Unlock, Font(22.f, "Bold"), Climb()))->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
 		}
 		// 진급 · 훈장 (이야기 보상 — 스탯 없음)

@@ -160,19 +160,19 @@ out = []
 w = out.append
 w("# 20. 시나리오 대본 — 영화 시나리오 형식 (D-42 · D-43 개편)")
 w("")
-w("> 주인공 **잭**의 이야기로 다시 쓴 시나리오 모드 3막 13미션의 대본입니다 (2026-12-07 사용자 구상 → D-43).")
+w("> 주인공 **잭**의 이야기로 다시 쓴 시나리오 모드 Season 3 · 13 Episodes 의 대본입니다 (2026-12-07 사용자 구상 → D-43, Season·Episode 표기 D-47).")
 w("> 미션 구성·규칙은 [19 시나리오 모드](19_scenario_mode.md), 결정은 [14 D-42 · D-43](14_open_questions.md).")
 w("")
 w("## 0. 이 문서를 읽는 법")
 w("")
 w("| 표기 | 뜻 |\n|---|---|")
-w("| `S#1-1-1.` | 씬 번호 — 막·미션·장면 순 (1막 1미션 1장면) |")
+w("| `S#1-1-1.` | 씬 번호 — Season·Episode·장면 순 (Season 1, Episode 1 의 1장면) |")
 w("| **지문** (인용 블록) | 화면에 보이는 것 · 분위기. 지금 게임 컷신은 **글자만**(레터박스 + 화자 + 대사)이라, 지문은 앞으로 카메라·아트 연출의 기준입니다 |")
 w("| `인물 (무전)` | 조종석·관제 무전. 게임에서는 화면 아래 무전 자막 |")
 w("| `해설 (V.O.)` | 화면 밖 목소리 |")
 w("| `[조건: …]` | 미션 중 대사가 나오는 때 (데이터 Trigger `Start · Wave2 · Wave3 · Boss · Half · Danger · Ally`) |")
 w("| `── 성공 시 ──` / `── 실패 시 ──` | 결과 분기. 실패하면 결과 화면으로 가고 엔딩 장면(Outro)은 나오지 않습니다 |")
-w("| `자막:` | 화면 가운데 큰 글씨 (막 제목) |")
+w("| `자막:` | 화면 가운데 큰 글씨 (Season 제목) |")
 w("| 부대 이름 | 이 대본은 **HAWKS 를 고른 경우**로 씁니다. 시나리오 첫 화면에서 EAGLES 를 고르면 HAWKS↔EAGLES, 매↔독수리, 자유 연합↔북방 동맹이 서로 바뀝니다 (D-44, 인물·이야기는 그대로) |")
 w("| 🎖 | 이 미션을 깨면 잭이 받는 진급·훈장 (`DT_Scenario` `Rank` · `Medal`) |")
 w("")
@@ -215,22 +215,22 @@ w("| **\"그분\"** | SERAK | 끝까지 모습을 드러내지 않는다 (후속
 w("")
 w("## 3. 잭의 궤적 — 진급과 훈장")
 w("")
-w("| # | 미션 | 🎖 진급 | 🎖 훈장 | 잭의 자리 |\n|---|---|---|---|---|")
+w("| # | Episode | 🎖 진급 | 🎖 훈장 | 잭의 자리 |\n|---|---|---|---|---|")
 seat = {"SC_A1_M1": "훈련병 → 2군 뱅가드", "SC_A1_M4": "1군 뱅가드로 콜업", "SC_A1_M5": "1군 에이스", "SC_A2_M3": "2군 지휘",
         "SC_A2_M4": "HAWKS 부대장 (IRONSIDE 유언)", "SC_A3_M4": "전사 · 세계의 영웅"}
 for n, m in enumerate(missions, 1):
-    w(f"| {n} | {m['Title']} | {m['Rank'] or '—'} | {m['Medal'] or '—'} | {seat.get(m['Id'], '')} |")
+    w(f"| S{m['Act']}·E{m['Order']} | {m['Title']} | {m['Rank'] or '—'} | {m['Medal'] or '—'} | {seat.get(m['Id'], '')} |")
 w("")
-w("## 4. 3막 구조 한눈에")
+w("## 4. Season 3개 구조 한눈에")
 w("")
-w("| 막 | 극 구조 | 미션 | 잭에게 일어나는 일 |\n|---|---|---|---|")
+w("| Season | 극 구조 | Episode | 잭에게 일어나는 일 |\n|---|---|---|---|")
 acts = {}
 for m in missions: acts.setdefault(m["Act"], []).append(m)
 desc = {"1": ("설정 — 성장", "훈련병에서 1군 에이스로. 제인을 구하고, RAVEN 을 꺾는다. 결투가 끝나는 순간 하늘이 갈라진다"),
         "2": ("대립 — 연합", "EAGLES 와 한 편대. 제인의 고백. 궤도 결전 끝에 IRONSIDE 가 잭 대신 맞고, 유언으로 잭을 부대장에 앉힌다"),
         "3": ("해결 — 희생", "부대장 잭의 첫 지휘. 제인은 무전을 끊고 스스로를 내준다. 우주 장례 뒤 마지막 비행 — 잭은 심장부에 폭탄을 꽂고 돌아오지 않는다")}
 for a, ms in acts.items():
-    w(f"| {a}막 「{ms[0]['ActTitle']}」 | {desc[a][0]} | {' · '.join(x['Title'] for x in ms)} | {desc[a][1]} |")
+    w(f"| Season {a} 「{ms[0]['ActTitle']}」 | {desc[a][0]} | {' · '.join(x['Title'] for x in ms)} | {desc[a][1]} |")
 w("")
 w("---")
 
@@ -238,7 +238,7 @@ def speak(L, mode):
     sp = L["Speaker"]
     if sp == "CAST_NARRATOR":
         t = L["Text"]
-        if "막 —" in t and len(t) < 30:
+        if t.startswith("Season ") and " — " in t and len(t) < 30:
             w(f"`자막: {t}`"); w(""); return
         if t == "— 끝":
             w("`자막: — 끝 —`"); w(""); return
@@ -249,13 +249,13 @@ def speak(L, mode):
 
 n = 0
 for a, ms in acts.items():
-    w(""); w(f"# {a}막 — {ms[0]['ActTitle']}"); w("")
+    w(""); w(f"# Season {a} — {ms[0]['ActTitle']}"); w("")
     for m in ms:
         n += 1
         mid = m["Id"]; s = S[mid]
         ML = [L for L in lines if L["MissionId"] == mid]
         def T(tr): return [L for L in ML if L["Trigger"] == tr]
-        w(f"## 미션 {n}. {m['Title']}"); w("")
+        w(f"## Season {a}, Episode {m['Order']}. {m['Title']}"); w("")
         aw = " · ".join(x for x in (m["Rank"], m["Medal"]) if x)
         w(f"> 🎖 {aw}  ·  {MAPK.get(m['MapId'], m['MapId'])}  ·  {m['Summary']}"); w("")
         # 브리핑
@@ -266,7 +266,7 @@ for a, ms in acts.items():
         # 도입
         w(f"**S#{a}-{m['Order']}-2. {s[2]}**"); w("")
         intro = T("Intro")
-        if intro and intro[0]["Speaker"] == "CAST_NARRATOR" and "막 —" in intro[0]["Text"]:
+        if intro and intro[0]["Speaker"] == "CAST_NARRATOR" and intro[0]["Text"].startswith("Season "):
             speak(intro[0], "radio"); intro = intro[1:]
         w(f"> {s[3]}"); w("")
         for L in intro:
@@ -302,7 +302,7 @@ w(f"| **합계** | **{4 * len(missions)}** | **{len(lines)}** |"); w("")
 w("## 미결정 · 확인 필요"); w("")
 w("- 이름(HAWKS·EAGLES 제외)·대사는 전부 **가제**입니다. 잭·제인·IRONSIDE 등 새 인물의 외형(메타휴먼)은 아직 없습니다 — 지금 게임은 기존 조종사 외형·기체로 대신합니다 (D-43 미결정).")
 w("- 주인공이 죽는 엔딩, 포로·장례 장면의 표현 수위는 **게임물 등급 분류 확인 사항**입니다 (CLAUDE.md 규칙 4 — 문서로 단정하지 않음).")
-w("- 3막 \"외계 행성 본진\" 전용 맵 · 세라크 전용 기체 모델 · 초대형 폭탄 연출은 아트 단계 (D-42 미결정 ③④⑤).")
+w("- Season 3 \"외계 행성 본진\" 전용 맵 · 세라크 전용 기체 모델 · 초대형 폭탄 연출은 아트 단계 (D-42 미결정 ③④⑤).")
 w("- 진급·훈장은 **표시만** 합니다 — 보상은 기존 XP·Sky Coin 그대로이며 기체 성능에 영향이 없습니다 (P8).")
 open(sys.argv[2], "w", encoding="utf-8", newline="").write("\n".join(out) + "\n")
 print("ok", len(lines))
