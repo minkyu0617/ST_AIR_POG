@@ -46,6 +46,14 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UBorder> SpectateBorder;
 	UPROPERTY(Transient) TObjectPtr<UWidget> SpectateKeys;
 	FLinearColor SpectateEdge = FLinearColor::Transparent;
+	// 아군 시점 (D-43) — 오른쪽 작은 창 + 번호표
+	void SyncAllyView(AFPGTeamMatchDirector* D);
+	UPROPERTY(Transient) TObjectPtr<UWidget> AllyColumn;
+	UPROPERTY(Transient) TObjectPtr<UBorder> AllyFeedPanel;
+	UPROPERTY(Transient) TObjectPtr<class UImage> AllyFeedImage;
+	UPROPERTY(Transient) TObjectPtr<UWidget> AllyDownText;
+	UPROPERTY(Transient) TObjectPtr<UObject> AllyFeedTexture;
+	FLinearColor AllyEdge = FLinearColor::Transparent;
 	TArray<FName> Picks;
 	bool bPicking = false;
 	int32 PickRound = -1;

@@ -6,6 +6,7 @@
 #include "Core/Services/FPGDataRegistry.h"
 #include "Core/Types/FPGDataRowTypes.h"
 #include "Flight/FPGAircraftPawn.h"
+#include "Gameplay/FPGAllyView.h"
 #include "Gameplay/FPGItemRules.h"
 #include "Gameplay/FPGMatchFlow.h"
 #include "Gameplay/FPGTeamMatchDirector.h"
@@ -20,6 +21,8 @@
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
 #include "Components/ProgressBar.h"
 #include "Components/SizeBox.h"
 #include "Components/Spacer.h"
@@ -29,6 +32,7 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Components/WidgetSwitcher.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Misc/CommandLine.h"
@@ -105,6 +109,21 @@ namespace
 // ─────────────────────────────────────────────────────────────
 // 경기 중 판 정보
 // ─────────────────────────────────────────────────────────────
+
+namespace
+{
+	/** 아군 시점 창 크기 (px, 16:9) — UX 상수. */
+	constexpr float AllyFeedW = 480.f;
+	constexpr float AllyFeedH = 270.f;
+
+	/** "KAI · 정찰" — 참가자 이름 + 역할 짧은 이름. */
+	FString AllyLabel(const UObject* Ctx, const AFPGTeamMatchDirector::FMember& Mb)
+	{
+		const UFPGDataRegistry* Reg = FPGItems::Registry(Ctx);
+		const FFPGTeamRoleRow* Role = Reg && !Mb.RoleId.IsNone() ? Reg->FindTeamRole(Mb.RoleId) : nullptr;
+		return Role ? FString::Printf(TEXT("%s · %s"), *Mb.Name, *Role->Short) : Mb.Name;
+	}
+}
 
 AFPGTeamMatchDirector* UFPGTeamHudWidget::Director() const
 {
@@ -295,6 +314,100 @@ void UFPGTeamHudWidget::BuildTree()
 		SpectateKeys = Keys;
 		Pin(Root, SpectatePanel, FVector2D(0.5f, 0.70f));
 	}
+
+	// ── 아군 시점 (D-43) — 오른쪽 가운데: 작은 창(숫자 키로 연 아군 시점) + 번호표 1~4 ──
+	{
+		UVerticalBox* Col = T->ConstructWidget<UVerticalBox>();
+
+		// 창: 제목 줄 + 렌더 타깃 그림 (+ 격추됨)
+		UVerticalBox* FeedV = T->ConstructWidget<UVerticalBox>();
+		UTextBlock* FeedTitle = MakeDynText([this]()
+		{
+			const AFPGTeamMatchDirector* D = Director();
+			const AFPGAllyView* AV = AFPGAllyView::Get(GetWorld());
+			if (!D || !AV || !AV->IsShowing()) { return FText::GetEmpty(); }
+			const TArray<int32> Slots = D->GetAllySlots();
+			const int32 Slot = AV->GetSlot();
+			const AFPGTeamMatchDirector::FMember* Mb = Slots.IsValidIndex(Slot - 1) ? &D->GetMembers()[Slots[Slot - 1]] : nullptr;
+			return FText::Format(LOCTEXT("AllyFeedTitle", "{0}  {1} 시점   ·   {0} 다시 누르면 닫기"),
+				FText::AsNumber(Slot), FText::FromString(Mb ? AllyLabel(this, *Mb) : FString(TEXT("-"))));
+		}, Font(17.f, "Bold"), Ink());
+		FeedV->AddChildToVerticalBox(FeedTitle)->SetPadding(FMargin(2.f, 0.f, 2.f, 6.f));
+		UOverlay* Ov = T->ConstructWidget<UOverlay>();
+		AllyFeedImage = T->ConstructWidget<UImage>();
+		AllyFeedImage->SetColorAndOpacity(FLinearColor::White);
+		Ov->AddChildToOverlay(Sized(T, AllyFeedImage, AllyFeedW, AllyFeedH));
+		UTextBlock* Down = MakeText(T, LOCTEXT("AllyDown", "격추됨"), Font(34.f, "Bold"), Hex(TEXT("FF6A5C")));
+		Down->SetJustification(ETextJustify::Center);
+		AllyDownText = MakePlate(T, Down, FMargin(22.f, 8.f), PlateDeep(), 10.f);
+		if (UOverlaySlot* OS = Ov->AddChildToOverlay(AllyDownText)) { OS->SetHorizontalAlignment(HAlign_Center); OS->SetVerticalAlignment(VAlign_Center); }
+		FeedV->AddChildToVerticalBox(Ov);
+		AllyFeedPanel = MakePlate(T, FeedV, FMargin(10.f, 8.f, 10.f, 10.f), PlateDeep(), 12.f);
+		Col->AddChildToVerticalBox(AllyFeedPanel)->SetHorizontalAlignment(HAlign_Right);
+
+		// 번호표: "아군 시점" + 1~4 한 줄씩 (보고 있는 번호는 강조, 격추된 아군은 흐리게)
+		UVerticalBox* List = T->ConstructWidget<UVerticalBox>();
+		List->AddChildToVerticalBox(MakeDynText([this]()
+		{
+			const AFPGTeamMatchDirector* D = Director();
+			const bool bDead = D && D->GetMembers().IsValidIndex(D->GetPlayerIndex()) && !D->GetMembers()[D->GetPlayerIndex()].bAlive;
+			return bDead ? LOCTEXT("AllyListDead", "아군 시점 (화면 전체)") : LOCTEXT("AllyList", "아군 시점  ·  0 닫기");
+		}, Font(15.f, "Bold"), InkSub()))->SetPadding(FMargin(0.f, 0.f, 0.f, 4.f));
+		for (int32 n = 1; n <= 4; ++n)
+		{
+			UTextBlock* Line = MakeDynText([this, n]()
+			{
+				const AFPGTeamMatchDirector* D = Director();
+				const TArray<int32> Slots = D ? D->GetAllySlots() : TArray<int32>();
+				if (!Slots.IsValidIndex(n - 1)) { return FText::GetEmpty(); }
+				const AFPGTeamMatchDirector::FMember& Mb = D->GetMembers()[Slots[n - 1]];
+				return FText::Format(LOCTEXT("AllyLine", "{0}   {1}{2}"), FText::AsNumber(n), FText::FromString(AllyLabel(this, Mb)),
+					Mb.bAlive ? FText::GetEmpty() : LOCTEXT("AllyLineDown", "  · 격추"));
+			}, Font(16.f, "Medium"), Ink());
+			TickHooks.Add([this, Line, n]()
+			{
+				const AFPGTeamMatchDirector* D = Director();
+				if (!D) { return; }
+				const TArray<int32> Slots = D->GetAllySlots();
+				const bool bAlive = Slots.IsValidIndex(n - 1) && D->GetMembers()[Slots[n - 1]].bAlive;
+				const bool bOn = D->GetViewedAllySlot() == n;
+				Line->SetColorAndOpacity(bOn ? Select() : (bAlive ? Ink() : InkSub() * FLinearColor(1.f, 1.f, 1.f, 0.6f)));
+				Line->SetVisibility(Slots.IsValidIndex(n - 1) ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+			});
+			List->AddChildToVerticalBox(Line);
+		}
+		Col->AddChildToVerticalBox(MakePlate(T, List, FMargin(14.f, 8.f), PlateDeep(), 10.f))
+			->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
+		AllyColumn = Col;
+		// 오른쪽 가운데 — 위는 처치 알림, 아래 오른쪽은 속도계
+		Pin(Root, AllyColumn, FVector2D(1.f, 0.5f), FVector2D(-32.f, -30.f));
+	}
+}
+
+void UFPGTeamHudWidget::SyncAllyView(AFPGTeamMatchDirector* D)
+{
+	using EPhase = AFPGTeamMatchDirector::EPhase;
+	const bool bShowColumn = D->GetPhase() == EPhase::Round && !D->IsSpectator() && D->GetAllySlots().Num() > 0;
+	if (AllyColumn) { AllyColumn->SetVisibility(bShowColumn ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed); }
+	if (!bShowColumn || !AllyFeedPanel) { return; }
+
+	const AFPGAllyView* AV = AFPGAllyView::Get(GetWorld());
+	const bool bFeed = AV && AV->IsShowing() && AV->GetRenderTarget();
+	AllyFeedPanel->SetVisibility(bFeed ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	if (!bFeed) { return; }
+	if (AllyFeedTexture != AV->GetRenderTarget())
+	{
+		AllyFeedTexture = AV->GetRenderTarget();
+		FSlateBrush B;
+		B.SetResourceObject(AllyFeedTexture);
+		B.ImageSize = FVector2D(AllyFeedW, AllyFeedH);
+		B.TintColor = FSlateColor(FLinearColor::White);
+		AllyFeedImage->SetBrush(B);
+	}
+	if (AllyDownText) { AllyDownText->SetVisibility(AV->IsTargetDown() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed); }
+	// 창 테두리 = 우리 팀 색
+	const FLinearColor C = D->GetTeamColor(D->GetPlayerTeam());
+	if (!C.Equals(AllyEdge)) { AllyEdge = C; AllyFeedPanel->SetBrush(RoundedBrush(PlateDeep(), 12.f, C, 2.f)); }
 }
 
 void UFPGTeamHudWidget::TogglePick(FName ItemId)
@@ -462,6 +575,7 @@ void UFPGTeamHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 		if (!C.Equals(SpectateEdge)) { SpectateEdge = C; SpectateBorder->SetBrush(RoundedBrush(PlateDeep(), 12.f, C, 2.f)); }
 	}
 	FeedMinimap(D);
+	SyncAllyView(D);
 	for (TFunction<void()>& F : TickHooks) { F(); }
 }
 

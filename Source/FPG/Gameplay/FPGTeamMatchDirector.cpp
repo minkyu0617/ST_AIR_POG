@@ -8,6 +8,7 @@
 #include "Core/Visual/FPGMaterials.h"
 #include "Flight/FPGAircraftPawn.h"
 #include "Flight/FlightMovementComponent.h"
+#include "Gameplay/FPGAllyView.h"
 #include "Gameplay/FPGBotPilotComponent.h"
 #include "Gameplay/FPGCombatActors.h"
 #include "Gameplay/FPGItemRules.h"
@@ -118,6 +119,13 @@ void AFPGTeamMatchDirector::StartMatch(AFPGAircraftPawn* InPlayer, bool bTest)
 	ResolveBases();
 	BuildMembers(InPlayer);
 	BuildBaseVisuals();
+	// 아군 시점 창 (D-43) — 관전자는 이미 두 팀을 돌려 보므로 필요 없음
+	if (!bSpectator && !AllyView.IsValid())
+	{
+		FActorSpawnParameters SP;
+		SP.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		AllyView = World->SpawnActor<AFPGAllyView>(FVector::ZeroVector, FRotator::ZeroRotator, SP);
+	}
 	if (APlayerController* PC = Cast<APlayerController>(InPlayer->GetController()))
 	{
 		if (AFPGHUD* Hud = Cast<AFPGHUD>(PC->GetHUD())) { Hud->ShowTeamHud(); }
@@ -451,6 +459,7 @@ void AFPGTeamMatchDirector::BeginRound()
 		}
 	}
 	if (!bSpectator) { SpectateTarget.Reset(); }
+	CloseAllyView();
 	ViewPlayer();
 
 	Phase = EPhase::Countdown;
@@ -556,7 +565,16 @@ void AFPGTeamMatchDirector::HandleDeath(int32 VictimIndex, AActor* Killer)
 		VP->SetActorHiddenInGame(true);
 		VP->SetActorEnableCollision(false);
 	}
-	if (V.bPlayer) { UpdateSpectate(); }
+	if (V.bPlayer)
+	{
+		// 작은 창으로 보던 아군이 있으면 그 아군을 화면 전체로 이어서 봅니다 (D-43)
+		AFPGAllyView* AV = AllyView.Get();
+		AFPGAircraftPawn* Watched = AV && AV->IsShowing() && !AV->IsTargetDown() ? AV->GetTarget() : nullptr;
+		const int32 Wi = IndexOf(Watched);
+		CloseAllyView();
+		if (Members.IsValidIndex(Wi) && Members[Wi].bAlive) { SetSpectateTarget(Watched, 0.6f); }
+		UpdateSpectate();
+	}
 }
 
 void AFPGTeamMatchDirector::UpdateSpectate()
@@ -633,6 +651,80 @@ void AFPGTeamMatchDirector::HandleSpectatorInput()
 	else if (Any({ EKeys::Up, EKeys::Down, EKeys::W, EKeys::S, EKeys::Tab, EKeys::Gamepad_DPad_Up, EKeys::Gamepad_DPad_Down, EKeys::Gamepad_FaceButton_Top })) { CycleSpectate(+1, /*bSwitchTeam=*/true); }
 }
 
+// ─────────────────────────────────────────────────────────────
+// 아군 시점 (D-43)
+// ─────────────────────────────────────────────────────────────
+
+TArray<int32> AFPGTeamMatchDirector::GetAllySlots() const
+{
+	TArray<int32> Out;
+	if (bSpectator || !Members.IsValidIndex(PlayerIndex)) { return Out; }
+	const int32 MyTeam = Members[PlayerIndex].Team;
+	for (int32 i = 0; i < Members.Num(); ++i)
+	{
+		if (i != PlayerIndex && Members[i].Team == MyTeam) { Out.Add(i); }
+	}
+	return Out;
+}
+
+bool AFPGTeamMatchDirector::ViewAlly(int32 Slot)
+{
+	if (bSpectator || Phase != EPhase::Round) { return false; }
+	const TArray<int32> Slots = GetAllySlots();
+	if (!Slots.IsValidIndex(Slot - 1)) { return false; }
+	const FMember& Mb = Members[Slots[Slot - 1]];
+	if (!Mb.bAlive || !Mb.Pawn.IsValid()) { return false; }
+	const bool bMeAlive = Members.IsValidIndex(PlayerIndex) && Members[PlayerIndex].bAlive;
+	if (bMeAlive)
+	{
+		// 살아 있음 — 오른쪽 작은 창 (내 기체는 계속 조종)
+		AFPGAllyView* AV = AllyView.Get();
+		if (!AV) { return false; }
+		if (AV->IsShowing() && AV->GetSlot() == Slot && !AV->IsTargetDown()) { AV->Hide(); }
+		else { AV->Show(Mb.Pawn.Get(), Slot); }
+		return true;
+	}
+	// 격추됨 — 화면 전체를 그 아군으로
+	SetSpectateTarget(Mb.Pawn.Get(), 0.35f);
+	return true;
+}
+
+int32 AFPGTeamMatchDirector::GetViewedAllySlot() const
+{
+	const bool bMeAlive = Members.IsValidIndex(PlayerIndex) && Members[PlayerIndex].bAlive;
+	if (bMeAlive)
+	{
+		const AFPGAllyView* AV = AllyView.Get();
+		return AV && AV->IsShowing() ? AV->GetSlot() : 0;
+	}
+	const int32 Idx = IndexOf(SpectateTarget.Get());
+	const int32 Pos = GetAllySlots().Find(Idx);
+	return Pos == INDEX_NONE ? 0 : Pos + 1;
+}
+
+void AFPGTeamMatchDirector::CloseAllyView()
+{
+	if (AFPGAllyView* AV = AllyView.Get(); AV && AV->IsShowing()) { AV->Hide(); }
+}
+
+void AFPGTeamMatchDirector::HandleAllyViewInput()
+{
+	// 숫자 키 1~4 (숫자 패드 포함) = 아군 1~4번 · 0 = 창 닫기 (` 는 개발 콘솔 키라 안 씀). 팀전에는 무기점이 없어 1~4 가 비어 있습니다.
+	APlayerController* PC = Player.IsValid() ? Cast<APlayerController>(Player->GetController()) : nullptr;
+	if (!PC || !PC->IsLocalController()) { return; }
+	static const FKey SlotKeys[4][2] = {
+		{ EKeys::One, EKeys::NumPadOne }, { EKeys::Two, EKeys::NumPadTwo },
+		{ EKeys::Three, EKeys::NumPadThree }, { EKeys::Four, EKeys::NumPadFour } };
+	for (int32 i = 0; i < 4; ++i)
+	{
+		if (PC->WasInputKeyJustPressed(SlotKeys[i][0]) || PC->WasInputKeyJustPressed(SlotKeys[i][1])) { ViewAlly(i + 1); return; }
+	}
+	if (PC->WasInputKeyJustPressed(EKeys::Zero) || PC->WasInputKeyJustPressed(EKeys::NumPadZero))
+	{
+		CloseAllyView();
+	}
+}
+
 void AFPGTeamMatchDirector::ParkSpectatorPawn(AFPGAircraftPawn* Pawn)
 {
 	if (!Pawn) { return; }
@@ -705,6 +797,8 @@ void AFPGTeamMatchDirector::Tick(float DeltaSeconds)
 	const float Now = World->GetTimeSeconds();
 	if (bTestMode) { TestTick(Now); }
 	if (bSpectator && (Phase == EPhase::Countdown || Phase == EPhase::Round || Phase == EPhase::Intermission)) { HandleSpectatorInput(); }
+	if (!bSpectator && Phase == EPhase::Round) { HandleAllyViewInput(); }
+	else { CloseAllyView(); }   // 판 사이·연출 중에는 창 없음
 
 	if (Phase == EPhase::Ceremony) { TickCeremony(Now, DeltaSeconds); return; }
 	if (Phase == EPhase::Intermission)
@@ -951,6 +1045,16 @@ void AFPGTeamMatchDirector::TestTick(float Now)
 	};
 	Once(0, Phase == EPhase::Round && Now - PhaseStart > 6.f, TEXT("ROUND"), true);
 	Once(1, Phase == EPhase::Round && Members.IsValidIndex(PlayerIndex) && !Members[PlayerIndex].bAlive, TEXT("SPECTATE"), true);
+	// 아군 시점 창 (D-43) — 판 시작 10초 뒤 살아 있는 첫 아군 창을 열고 1.5초 뒤 한 장, 3초 뒤 닫음
+	if (!bSpectator && Phase == EPhase::Round && AllyView.IsValid() && Members.IsValidIndex(PlayerIndex) && Members[PlayerIndex].bAlive)
+	{
+		if (AllyTestAt <= 0.f && Now - PhaseStart > 10.f)
+		{
+			for (int32 Slot = 1; Slot <= 4; ++Slot) { if (ViewAlly(Slot)) { AllyTestAt = Now; break; } }
+		}
+		Once(9, AllyTestAt > 0.f && Now - AllyTestAt > 1.5f && AllyView->IsShowing(), TEXT("ALLY_VIEW"), true);
+		if (AllyTestAt > 0.f && Now - AllyTestAt > 3.f && (TestShots & (1u << 9))) { CloseAllyView(); }
+	}
 	// 관전자 테스트 (-FPGSpectate, D-41) — 4초마다 다음 기체, 상대 팀으로 넘어간 장면도 한 장
 	if (bSpectator && Phase == EPhase::Round)
 	{
