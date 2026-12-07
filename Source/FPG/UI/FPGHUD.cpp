@@ -109,6 +109,8 @@ void AFPGHUD::ShowTutorialIfNeeded()
 	const UFPGProfileSubsystem* Profiles = UFPGProfileSubsystem::Get(this);
 	if (TutorialWidget || !PC || !Profiles) { return; }
 	const bool bForce = FParse::Param(FCommandLine::Get(), TEXT("FPGFlowShot"));
+	// 관전자는 조종하지 않으니 비행 튜토리얼이 필요 없습니다 (D-41)
+	if (const AFPGTeamMatchDirector* TD = AFPGTeamMatchDirector::Get(GetWorld()); TD && TD->IsSpectator()) { return; }
 	if (!bForce && (Profiles->GetProfile()->bTutorialDone || FParse::Param(FCommandLine::Get(), TEXT("FPGMatchTest")) || FParse::Param(FCommandLine::Get(), TEXT("FPGTeamTest")))) { return; }
 
 	TutorialWidget = CreateWidget<UFPGTutorialWidget>(PC, UFPGTutorialWidget::StaticClass(), TEXT("FPGTutorial"));

@@ -102,6 +102,12 @@ public:
 		MinimapSelfColor = SelfColor;
 	}
 
+	/**
+	 * 관전자 (D-41) — 계기(고도·속도·HP·아이템)와 지도 방향을 이 기체 기준으로 그립니다. nullptr = 내 기체.
+	 * 팀전 관전 화면(UFPGTeamHudWidget)이 매 틱 넘깁니다.
+	 */
+	void SetViewPawnOverride(class AFPGAircraftPawn* InPawn) { ViewPawnOverride = InPawn; }
+
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
@@ -110,6 +116,10 @@ protected:
 		int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 
 private:
+	TWeakObjectPtr<class AFPGAircraftPawn> ViewPawnOverride;
+	/** 계기가 보여 줄 기체 — 관전 대상이 있으면 그 기체, 아니면 내 기체. */
+	APawn* GetHudPawn() const;
+
 	/** 매 프레임 액터 검색을 피하는 캐시 (UpdateItemHud) */
 	TWeakObjectPtr<class AFPGMatchDirector> CachedDirector;
 	TWeakObjectPtr<class AFPGPickupField> CachedField;

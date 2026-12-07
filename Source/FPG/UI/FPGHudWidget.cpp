@@ -701,15 +701,21 @@ void UFPGHudWidget::RefreshSlots()
 // 매 프레임 갱신
 // ─────────────────────────────────────────────────────────────
 
+APawn* UFPGHudWidget::GetHudPawn() const
+{
+	if (AFPGAircraftPawn* P = ViewPawnOverride.Get()) { return P; }
+	return GetOwningPlayerPawn();
+}
+
 UFlightMovementComponent* UFPGHudWidget::GetMovement() const
 {
-	const AFPGAircraftPawn* Aircraft = Cast<AFPGAircraftPawn>(GetOwningPlayerPawn());
+	const AFPGAircraftPawn* Aircraft = Cast<AFPGAircraftPawn>(GetHudPawn());
 	return Aircraft ? Aircraft->GetFlightMovement() : nullptr;
 }
 
 UFPGHealthComponent* UFPGHudWidget::GetHealthComp() const
 {
-	const AFPGAircraftPawn* Aircraft = Cast<AFPGAircraftPawn>(GetOwningPlayerPawn());
+	const AFPGAircraftPawn* Aircraft = Cast<AFPGAircraftPawn>(GetHudPawn());
 	return Aircraft ? Aircraft->GetHealth() : nullptr;
 }
 
@@ -725,7 +731,7 @@ void UFPGHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	const FFPGFlightParams Params = Movement->GetEffectiveParams();
 
 	// ── 비행 거리 (표시 전용) ──
-	APawn* Pawn = GetOwningPlayerPawn();
+	APawn* Pawn = GetHudPawn();
 	if (TrackedPawn.Get() != Pawn)
 	{
 		TrackedPawn = Pawn;
@@ -1138,7 +1144,7 @@ void UFPGHudWidget::PaintSafeZone(const FGeometry& Geo, FSlateWindowElementList&
 
 void UFPGHudWidget::UpdateItemHud()
 {
-	AFPGAircraftPawn* Pawn = Cast<AFPGAircraftPawn>(GetOwningPlayerPawn());
+	AFPGAircraftPawn* Pawn = Cast<AFPGAircraftPawn>(GetHudPawn());
 	UFPGLoadoutComponent* L = Pawn ? Pawn->GetLoadout() : nullptr;
 	UWorld* World = GetWorld();
 	if (!Pawn || !L || !World || !CreditsText) { return; }

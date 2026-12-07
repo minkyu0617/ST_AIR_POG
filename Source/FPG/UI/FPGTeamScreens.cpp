@@ -11,6 +11,7 @@
 #include "Gameplay/FPGTeamMatchDirector.h"
 #include "Items/FPGItemVisuals.h"
 #include "Modes/FPGFrontEndGameMode.h"
+#include "Net/FPGRoomSubsystem.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -260,14 +261,38 @@ void UFPGTeamHudWidget::BuildTree()
 
 	// ── 관전 ──
 	{
+		UVerticalBox* V = T->ConstructWidget<UVerticalBox>();
 		UTextBlock* Spec = MakeDynText([this]()
 		{
 			const AFPGTeamMatchDirector* D = Director();
 			const AFPGAircraftPawn* P = D ? D->GetSpectateTarget() : nullptr;
 			const FString Name = P && P->Tags.Num() ? P->Tags[0].ToString() : FString(TEXT("-"));
+			if (D && D->IsSpectator())
+			{
+				// 관전자 (D-41) — 누구를 보고 있는지 팀 이름과 함께
+				const int32 i = D->GetSpectateIndex();
+				const AFPGTeamMatchDirector::FMember* Mb = D->GetMembers().IsValidIndex(i) ? &D->GetMembers()[i] : nullptr;
+				const FFPGTeamRoleRow* Role = nullptr;
+				if (const UFPGDataRegistry* Reg = FPGItems::Registry(this); Reg && Mb && !Mb->RoleId.IsNone()) { Role = Reg->FindTeamRole(Mb->RoleId); }
+				return FText::Format(LOCTEXT("Spectator", "관전 중 · {0} {1}{2}"), Mb ? D->GetTeamName(Mb->Team) : FText::GetEmpty(),
+					FText::FromString(Mb ? Mb->Name : Name), Role ? FText::Format(LOCTEXT("SpecRole", " · {0}"), FText::FromString(Role->Short)) : FText::GetEmpty());
+			}
 			return FText::Format(LOCTEXT("Spectate", "격추됨 — 아군 {0} 관전 중 · 다음 판에 다시 출격합니다"), FText::FromString(Name));
 		}, Font(22.f, "Bold"), Ink());
-		SpectatePanel = MakePlate(T, Spec, FMargin(24.f, 10.f), PlateDeep(), 12.f);
+		Spec->SetJustification(ETextJustify::Center);
+		V->AddChildToVerticalBox(Spec)->SetHorizontalAlignment(HAlign_Center);
+		UTextBlock* Keys = MakeDynText([this]()
+		{
+			const AFPGTeamMatchDirector* D = Director();
+			if (!D || !D->IsSpectator()) { return FText::GetEmpty(); }
+			return FText::Format(LOCTEXT("SpecKeys", "← → 기체 바꾸기  ·  ↑ ↓ 상대 팀으로  ·  관전석 {0}/{1}"),
+				FText::AsNumber(D->GetSpectatorCount()), FText::AsNumber(UFPGRoomSubsystem::MaxSpectators));
+		}, Font(18.f), InkSub());
+		Keys->SetJustification(ETextJustify::Center);
+		V->AddChildToVerticalBox(Keys)->SetHorizontalAlignment(HAlign_Center);
+		SpectatePanel = MakePlate(T, V, FMargin(24.f, 10.f), PlateDeep(), 12.f);
+		SpectateBorder = Cast<UBorder>(SpectatePanel);
+		SpectateKeys = Keys;
 		Pin(Root, SpectatePanel, FVector2D(0.5f, 0.70f));
 	}
 }
@@ -320,6 +345,7 @@ void UFPGTeamHudWidget::FeedMinimap(AFPGTeamMatchDirector* D)
 	AFPGHUD* Hud = PC ? Cast<AFPGHUD>(PC->GetHUD()) : nullptr;
 	UFPGHudWidget* HudW = Hud ? Hud->GetHudWidget() : nullptr;
 	if (!HudW) { return; }
+	if (D->IsSpectator()) { FeedSpectatorMinimap(D, HudW); return; }
 	const int32 MyTeam = D->GetPlayerTeam();
 	const AActor* Viewed = D->GetSpectateTarget();
 	if (!Viewed && D->GetMembers().IsValidIndex(D->GetPlayerIndex())) { Viewed = D->GetMembers()[D->GetPlayerIndex()].Pawn.Get(); }
@@ -367,6 +393,44 @@ void UFPGTeamHudWidget::FeedMinimap(AFPGTeamMatchDirector* D)
 	HudW->SetMinimapMarks(MoveTemp(Marks), Viewed->GetActorLocation(), 4000.f, D->GetTeamColor(MyTeam));
 }
 
+void UFPGTeamHudWidget::FeedSpectatorMinimap(AFPGTeamMatchDirector* D, UFPGHudWidget* HudW)
+{
+	// 관전 지도 (D-41, 사용자 요구 2026-12-07) — 아군/적 대신 레드/블루 팀 색.
+	//   두 팀 모두 같은 표식(채운 삼각형 + 콜사인 앞글자), 스텔스 기체도 그대로 보임(숨김은 선수 지도에만),
+	//   거점 둘 다 같은 고리, 관전 대상이 지도 가운데(화살표 = 그 팀 색).
+	AFPGAircraftPawn* Viewed = D->GetSpectateTarget();
+	HudW->SetViewPawnOverride(Viewed);
+	if (!Viewed) { return; }
+	const int32 ViewedIdx = D->GetSpectateIndex();
+	const int32 ViewedTeam = D->GetMembers().IsValidIndex(ViewedIdx) ? D->GetMembers()[ViewedIdx].Team : 0;
+
+	TArray<FFPGMinimapMark> Marks;
+	for (const AFPGTeamMatchDirector::FMember& Mb : D->GetMembers())
+	{
+		const AFPGAircraftPawn* P = Mb.Pawn.Get();
+		if (!P || !Mb.bAlive || P == Viewed) { continue; }
+		FFPGMinimapMark& K = Marks.AddDefaulted_GetRef();
+		K.Kind = FFPGMinimapMark::EKind::Ally;   // 채운 표식 — 관전자에게는 적이 없음
+		K.World = P->GetActorLocation();
+		K.YawDeg = P->GetActorRotation().Yaw;
+		K.Color = D->GetTeamColor(Mb.Team);
+		K.Label = Mb.Name.Left(1);
+		K.bClampToEdge = true;                    // 멀리 있는 기체도 테두리에 방향 표시
+	}
+	for (int32 Team = 0; Team < FPGTeamBattle::NumTeams; ++Team)
+	{
+		FVector C; double R; FString Label;
+		if (!D->GetBase(Team, C, R, Label)) { continue; }
+		FFPGMinimapMark& K = Marks.AddDefaulted_GetRef();
+		K.Kind = FFPGMinimapMark::EKind::Base;
+		K.World = C;
+		K.Color = D->GetTeamColor(Team);
+		K.Label = D->GetTeamName(Team).ToString();
+		K.bClampToEdge = true;
+	}
+	HudW->SetMinimapMarks(MoveTemp(Marks), Viewed->GetActorLocation(), 4000.f, D->GetTeamColor(ViewedTeam));
+}
+
 void UFPGTeamHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
@@ -385,7 +449,18 @@ void UFPGTeamHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 	if (BannerPanel) { BannerPanel->SetVisibility(Ph == EPhase::Intermission ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed); }
 	if (ItemPanel) { ItemPanel->SetVisibility(bPicking ? ESlateVisibility::Visible : ESlateVisibility::Collapsed); }
 	const bool bDead = D->GetMembers().IsValidIndex(D->GetPlayerIndex()) && !D->GetMembers()[D->GetPlayerIndex()].bAlive && D->GetSpectateTarget();
-	if (SpectatePanel) { SpectatePanel->SetVisibility(bDead && Ph == EPhase::Round ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed); }
+	// 관전자는 판 사이에도 표시 (판 결과 배너와 겹치지 않는 아래쪽)
+	const bool bSpectator = D->IsSpectator() && D->GetSpectateTarget();
+	if (SpectatePanel) { SpectatePanel->SetVisibility((bDead && Ph == EPhase::Round) || bSpectator ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed); }
+	if (SpectateKeys) { SpectateKeys->SetVisibility(bSpectator ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed); }
+	if (SpectateBorder && bSpectator)
+	{
+		// 테두리 = 보고 있는 기체의 팀 색
+		const int32 i = D->GetSpectateIndex();
+		const int32 Team = D->GetMembers().IsValidIndex(i) ? D->GetMembers()[i].Team : 0;
+		const FLinearColor C = D->GetTeamColor(Team);
+		if (!C.Equals(SpectateEdge)) { SpectateEdge = C; SpectateBorder->SetBrush(RoundedBrush(PlateDeep(), 12.f, C, 2.f)); }
+	}
 	FeedMinimap(D);
 	for (TFunction<void()>& F : TickHooks) { F(); }
 }
@@ -428,13 +503,17 @@ UWidget* UFPGTeamResultsWidget::BuildSummary(AFPGTeamMatchDirector* D)
 	const int32 W = D->GetMatchWinner();
 	const int32 Mine = D->GetPlayerTeam();
 	const bool bWin = W == Mine;
+	const bool bSpec = D->IsSpectator();
 	const FPGTeamBattle::FSeries& S = D->GetSeries();
 
-	// 머리
+	// 머리 — 관전자는 승패 대신 이긴 팀 (D-41)
 	{
 		UHorizontalBox* H = T->ConstructWidget<UHorizontalBox>();
-		H->AddChildToHorizontalBox(MakeText(T, W < 0 ? LOCTEXT("Draw", "무승부") : (bWin ? LOCTEXT("Win", "승리!") : LOCTEXT("Lose", "패배")),
-			Font(64.f, "Bold"), W < 0 ? Ink() : (bWin ? Select() : InkSub())))->SetVerticalAlignment(VAlign_Bottom);
+		const FText Head = W < 0 ? LOCTEXT("Draw", "무승부")
+			: bSpec ? FText::Format(LOCTEXT("SpecWin", "{0} 승리"), D->GetTeamName(W))
+			: (bWin ? LOCTEXT("Win", "승리!") : LOCTEXT("Lose", "패배"));
+		const FLinearColor HeadCol = W < 0 ? Ink() : bSpec ? D->GetTeamColor(W) : (bWin ? Select() : InkSub());
+		H->AddChildToHorizontalBox(MakeText(T, Head, Font(64.f, "Bold"), HeadCol))->SetVerticalAlignment(VAlign_Bottom);
 		UVerticalBox* Side = T->ConstructWidget<UVerticalBox>();
 		Side->AddChildToVerticalBox(MakeText(T, FText::Format(LOCTEXT("Score", "{0} {1} : {2} {3}"), D->GetTeamName(0), FText::AsNumber(S.Wins[0]),
 			FText::AsNumber(S.Wins[1]), D->GetTeamName(1)), Numeric(40.f), Ink()));

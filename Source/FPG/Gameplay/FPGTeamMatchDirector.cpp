@@ -25,6 +25,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "InputCoreTypes.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/CommandLine.h"
@@ -103,6 +104,15 @@ void AFPGTeamMatchDirector::StartMatch(AFPGAircraftPawn* InPlayer, bool bTest)
 		IntermissionSec = FMath::Min(IntermissionSec, 5.f);
 	}
 
+	// 관전자 (D-41) — 방 관전석에 앉았거나 자동 테스트 -FPGSpectate
+	if (const UFPGRoomSubsystem* Room = UFPGRoomSubsystem::Get(this); Room && Room->IsInRoom() && Room->GetState().ModeId == FPGTeamBattle::ModeId())
+	{
+		bSpectator = Room->IsLocalSpectator();
+		SpectatorCount = Room->GetState().Spectators.Num();
+	}
+	if (bTest && FParse::Param(FCommandLine::Get(), TEXT("FPGSpectate"))) { bSpectator = true; SpectatorCount = FMath::Max(SpectatorCount, 1); }
+	if (bSpectator) { ParkSpectatorPawn(InPlayer); }
+
 	for (TFPGActorIterator<AFPGMapBlockout> It(World); It; ++It) { MapId = It->GetMapId().ToString(); break; }
 	MatchStart = World->GetTimeSeconds();
 	ResolveBases();
@@ -112,8 +122,8 @@ void AFPGTeamMatchDirector::StartMatch(AFPGAircraftPawn* InPlayer, bool bTest)
 	{
 		if (AFPGHUD* Hud = Cast<AFPGHUD>(PC->GetHUD())) { Hud->ShowTeamHud(); }
 	}
-	UE_LOG(LogFPGTeam, Display, TEXT("팀전 시작 — %s · %d:%d · %d판 %d선승 · 판당 %.0f초 · 거점 %s / %s"), *MapId, TeamSize, TeamSize,
-		Series.MaxRounds, Series.RoundsToWin, RoundTime, *Bases[0].Label, *Bases[1].Label);
+	UE_LOG(LogFPGTeam, Display, TEXT("팀전 시작 — %s · %d:%d · %d판 %d선승 · 판당 %.0f초 · 거점 %s / %s%s"), *MapId, TeamSize, TeamSize,
+		Series.MaxRounds, Series.RoundsToWin, RoundTime, *Bases[0].Label, *Bases[1].Label, bSpectator ? TEXT(" · 관전") : TEXT(""));
 	BeginRound();
 }
 
@@ -161,7 +171,7 @@ void AFPGTeamMatchDirector::BuildMembers(AFPGAircraftPawn* InPlayer)
 			Seats.Add({ P.Nickname, P.PilotId, P.AircraftId, P.Items, FMath::Clamp(P.Team, 0, 1), P.Id == Room->GetLocalId(), P.EmblemCode, P.SquadronTag, P.RoleId });
 		}
 	}
-	if (!Seats.ContainsByPredicate([](const FSeat& S) { return S.bPlayer; }))
+	if (!bSpectator && !Seats.ContainsByPredicate([](const FSeat& S) { return S.bPlayer; }))
 	{
 		Seats.Insert({ Prof ? Prof->GetProfile()->PilotName : FString(TEXT("PILOT")), Prof ? Prof->GetProfile()->PilotId : FName(TEXT("PILOT_VEGA")),
 			InPlayer->GetAircraftId(), {}, 0, true, FString(), FString(), NAME_None }, 0);
@@ -328,10 +338,11 @@ void AFPGTeamMatchDirector::UpdateVisibility()
 void AFPGTeamMatchDirector::UpdateNameTags()
 {
 	// 내 팀 레이더에 안 잡힌 적은 이름표를 숨깁니다 (기체 자체는 눈으로 보임 — 스텔스는 레이더 스텔스).
+	// 관전자는 두 팀 모두 봅니다 (스텔스 숨김은 선수 화면에만, D-41).
 	const int32 MyTeam = GetPlayerTeam();
 	for (int32 i = 0; i < Members.Num(); ++i)
 	{
-		if (AFPGAircraftPawn* P = Members[i].Pawn.Get()) { P->SetNameTagVisible(IsMemberVisibleTo(MyTeam, i)); }
+		if (AFPGAircraftPawn* P = Members[i].Pawn.Get()) { P->SetNameTagVisible(bSpectator || IsMemberVisibleTo(MyTeam, i)); }
 	}
 }
 
@@ -439,7 +450,7 @@ void AFPGTeamMatchDirector::BeginRound()
 			Bot->SetObjective(Bases[Target].Center, Bases[Target].Radius, Mb.bAttacker);
 		}
 	}
-	SpectateTarget.Reset();
+	if (!bSpectator) { SpectateTarget.Reset(); }
 	ViewPlayer();
 
 	Phase = EPhase::Countdown;
@@ -550,6 +561,25 @@ void AFPGTeamMatchDirector::HandleDeath(int32 VictimIndex, AActor* Killer)
 
 void AFPGTeamMatchDirector::UpdateSpectate()
 {
+	// 관전자 (D-41) — 보던 기체가 격추되면 같은 팀 다음 기체로, 그 팀이 전멸했으면 상대 팀으로
+	if (bSpectator)
+	{
+		const int32 Cur = IndexOf(SpectateTarget.Get());
+		if (Members.IsValidIndex(Cur) && Members[Cur].bAlive) { return; }
+		const int32 PrefTeam = Members.IsValidIndex(Cur) ? Members[Cur].Team : 0;
+		AFPGAircraftPawn* Next = nullptr;
+		for (int32 Pass = 0; Pass < 2 && !Next; ++Pass)
+		{
+			for (int32 k = 0; k < Members.Num(); ++k)
+			{
+				const FMember& Mb = Members[(FMath::Max(Cur, 0) + 1 + k) % Members.Num()];
+				if (Mb.bAlive && Mb.Pawn.IsValid() && (Pass == 1 || Mb.Team == PrefTeam)) { Next = Mb.Pawn.Get(); break; }
+			}
+		}
+		// 판 사이(모두 격추된 팀이 있을 때)에는 마지막 장면을 그대로 둡니다
+		if (Next) { SetSpectateTarget(Next, 0.6f); }
+		return;
+	}
 	// 리스폰이 없으니 격추되면 살아 있는 아군 시점으로 (다음 판에 내 기체로 돌아옴)
 	if (!Members.IsValidIndex(PlayerIndex) || Members[PlayerIndex].bAlive) { return; }
 	AFPGAircraftPawn* Cur = SpectateTarget.Get();
@@ -562,6 +592,57 @@ void AFPGTeamMatchDirector::UpdateSpectate()
 	}
 	APlayerController* PC = Player.IsValid() ? Cast<APlayerController>(Player->GetController()) : nullptr;
 	if (PC && SpectateTarget.IsValid()) { PC->SetViewTargetWithBlend(SpectateTarget.Get(), 0.6f); }
+}
+
+void AFPGTeamMatchDirector::SetSpectateTarget(AFPGAircraftPawn* Target, float Blend)
+{
+	if (!Target) { return; }
+	SpectateTarget = Target;
+	APlayerController* PC = Player.IsValid() ? Cast<APlayerController>(Player->GetController()) : nullptr;
+	if (!PC) { return; }
+	if (Blend > 0.f) { PC->SetViewTargetWithBlend(Target, Blend); }
+	else { PC->SetViewTarget(Target); }
+}
+
+void AFPGTeamMatchDirector::CycleSpectate(int32 Step, bool bSwitchTeam)
+{
+	if (!bSpectator || Members.Num() == 0) { return; }
+	const int32 Cur = IndexOf(SpectateTarget.Get());
+	const int32 CurTeam = Members.IsValidIndex(Cur) ? Members[Cur].Team : 0;
+	const int32 N = Members.Num();
+	const int32 Dir = Step < 0 ? -1 : 1;
+	for (int32 k = 1; k <= N; ++k)
+	{
+		const int32 i = ((FMath::Max(Cur, 0) + Dir * k) % N + N) % N;
+		const FMember& Mb = Members[i];
+		if (!Mb.bAlive || !Mb.Pawn.IsValid()) { continue; }
+		if (bSwitchTeam && Mb.Team == CurTeam) { continue; }
+		SetSpectateTarget(Mb.Pawn.Get(), 0.35f);
+		return;
+	}
+}
+
+void AFPGTeamMatchDirector::HandleSpectatorInput()
+{
+	// 관전 조작 (D-41) — 기체는 정지 상태라 비행 키가 비어 있습니다. UX 키 배치(밸런스 아님).
+	APlayerController* PC = Player.IsValid() ? Cast<APlayerController>(Player->GetController()) : nullptr;
+	if (!PC || !PC->IsLocalController()) { return; }
+	auto Any = [PC](std::initializer_list<FKey> Keys) { for (const FKey& K : Keys) { if (PC->WasInputKeyJustPressed(K)) { return true; } } return false; };
+	if (Any({ EKeys::Right, EKeys::D, EKeys::Gamepad_RightShoulder, EKeys::Gamepad_DPad_Right, EKeys::LeftMouseButton })) { CycleSpectate(+1); }
+	else if (Any({ EKeys::Left, EKeys::A, EKeys::Gamepad_LeftShoulder, EKeys::Gamepad_DPad_Left, EKeys::RightMouseButton })) { CycleSpectate(-1); }
+	else if (Any({ EKeys::Up, EKeys::Down, EKeys::W, EKeys::S, EKeys::Tab, EKeys::Gamepad_DPad_Up, EKeys::Gamepad_DPad_Down, EKeys::Gamepad_FaceButton_Top })) { CycleSpectate(+1, /*bSwitchTeam=*/true); }
+}
+
+void AFPGTeamMatchDirector::ParkSpectatorPawn(AFPGAircraftPawn* Pawn)
+{
+	if (!Pawn) { return; }
+	// 이 PC 의 기체는 카메라 주인으로만 남깁니다 — 보이지 않고, 부딪히지 않고, 적 목록(숨김 제외)·봇 표적에도 안 잡힘.
+	Pawn->Tags.AddUnique(TEXT("SPECTATOR"));
+	Pawn->SetPreMatchHold(true);
+	Pawn->SetActorHiddenInGame(true);
+	Pawn->SetActorEnableCollision(false);
+	Pawn->SetNameTagVisible(false);
+	Pawn->SetAutopilot(false);
 }
 
 void AFPGTeamMatchDirector::ProcessStatEvents()
@@ -623,6 +704,7 @@ void AFPGTeamMatchDirector::Tick(float DeltaSeconds)
 	if (!World) { return; }
 	const float Now = World->GetTimeSeconds();
 	if (bTestMode) { TestTick(Now); }
+	if (bSpectator && (Phase == EPhase::Countdown || Phase == EPhase::Round || Phase == EPhase::Intermission)) { HandleSpectatorInput(); }
 
 	if (Phase == EPhase::Ceremony) { TickCeremony(Now, DeltaSeconds); return; }
 	if (Phase == EPhase::Intermission)
@@ -712,7 +794,7 @@ void AFPGTeamMatchDirector::BeginIntermission()
 	PhaseStart = GetWorld()->GetTimeSeconds();
 	// 경기가 끝났으면 대기 없이 3초 뒤 승리 연출
 	PhaseEnd = PhaseStart + (Series.IsOver() ? 3.f : IntermissionSec);
-	if (Members.IsValidIndex(PlayerIndex) && !Members[PlayerIndex].bAlive) { UpdateSpectate(); }
+	if (bSpectator || (Members.IsValidIndex(PlayerIndex) && !Members[PlayerIndex].bAlive)) { UpdateSpectate(); }
 }
 
 bool AFPGTeamMatchDirector::RequestSetItems(int32 MemberIndex, const TArray<FName>& Items)
@@ -732,7 +814,16 @@ bool AFPGTeamMatchDirector::RequestSetItems(int32 MemberIndex, const TArray<FNam
 void AFPGTeamMatchDirector::ViewPlayer()
 {
 	APlayerController* PC = Player.IsValid() ? Cast<APlayerController>(Player->GetController()) : nullptr;
-	if (PC) { PC->SetViewTarget(Player.Get()); }
+	if (!PC) { return; }
+	if (bSpectator)
+	{
+		// 관전자 — 판이 새로 시작해도 보던 기체를 계속 (처음엔 레드 첫 기체)
+		AFPGAircraftPawn* Target = SpectateTarget.Get();
+		if (!Target) { for (const FMember& Mb : Members) { if (Mb.Pawn.IsValid()) { Target = Mb.Pawn.Get(); break; } } }
+		SetSpectateTarget(Target, 0.f);
+		return;
+	}
+	PC->SetViewTarget(Player.Get());
 }
 
 void AFPGTeamMatchDirector::ViewFrom(const FVector& Location, const FVector& LookAt, float Fov)
@@ -860,6 +951,20 @@ void AFPGTeamMatchDirector::TestTick(float Now)
 	};
 	Once(0, Phase == EPhase::Round && Now - PhaseStart > 6.f, TEXT("ROUND"), true);
 	Once(1, Phase == EPhase::Round && Members.IsValidIndex(PlayerIndex) && !Members[PlayerIndex].bAlive, TEXT("SPECTATE"), true);
+	// 관전자 테스트 (-FPGSpectate, D-41) — 4초마다 다음 기체, 상대 팀으로 넘어간 장면도 한 장
+	if (bSpectator && Phase == EPhase::Round)
+	{
+		if (NextTestCycle <= 0.f) { NextTestCycle = Now + 4.f; }
+		if (Now >= NextTestCycle)
+		{
+			NextTestCycle = Now + 4.f;
+			const int32 Before = GetSpectateIndex();
+			CycleSpectate(+1, /*bSwitchTeam=*/SpecShotAt <= 0.f);
+			const int32 After = GetSpectateIndex();
+			if (SpecShotAt <= 0.f && Members.IsValidIndex(Before) && Members.IsValidIndex(After) && Members[Before].Team != Members[After].Team) { SpecShotAt = Now + 1.5f; }
+		}
+		Once(8, SpecShotAt > 0.f && Now >= SpecShotAt, TEXT("SPECTATOR_OTHER_TEAM"), true);
+	}
 	Once(2, Phase == EPhase::Intermission && Now - PhaseStart > 1.f && !Series.IsOver(), TEXT("INTERMISSION"), true);
 	Once(3, Phase == EPhase::Ceremony && Now - CeremonyStart > 4.6f, TEXT("VICTORY_FIREWORKS"), false);
 	Once(4, Phase == EPhase::Ceremony && MedalsGiven > 0 && MedalsGiven == PodiumOrder.Num(), TEXT("PODIUM"), false);
@@ -884,6 +989,7 @@ void AFPGTeamMatchDirector::WriteReport() const
 			*Mb.AircraftId.ToString().Replace(TEXT("AIRCRAFT_"), TEXT("")), S.DistanceM / 1000.f, S.Damage, S.Evades, S.Blocked, S.DefenseKills,
 			S.Assists, S.Kills, S.Deaths, S.Captures, S.RoundsSurvived, Mb.bPlayer ? TEXT("  ← 나") : TEXT(""));
 	}
+	if (bSpectator) { Text += FString::Printf(TEXT("\n이 PC 는 관전자 (관전석 %d명, D-41)\n"), SpectatorCount); }
 	if (UFPGMatchStats* St = UFPGMatchStats::Get(this)) { St->WriteReport(MapId + TEXT("_Team"), Text); }
 	UE_LOG(LogFPGTeam, Display, TEXT("\n%s"), *Text);
 }

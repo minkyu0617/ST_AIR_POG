@@ -49,6 +49,22 @@ struct FFPGRoomPlayer
 	float BotReadyIn = -1.f;
 };
 
+/**
+ * 관전자 (D-41) — 팀전 방에 최대 MaxSpectators 명. 선수 자리(Players)·팀·준비·출격 준비와 무관합니다.
+ * 경기에서는 기체 없이 두 팀 기체를 돌려 보며, 지도에는 레드/블루 팀 색으로 모두(스텔스 포함) 보입니다.
+ */
+struct FFPGRoomSpectator
+{
+	FString Id;
+	FString Nickname;
+	/** 선수 자리로 돌아갈 때 쓸 기체 · 엠블럼 (선수였을 때 값). */
+	FName AircraftId;
+	FString SquadronTag;
+	FString EmblemCode;
+	/** 오프라인 스텁의 가짜 관전자 (M3 전 화면 확인용). */
+	bool bBot = false;
+};
+
 struct FFPGRoomState
 {
 	FString RoomName;
@@ -57,6 +73,8 @@ struct FFPGRoomState
 	FName ModeId;
 	FName MapId;
 	TArray<FFPGRoomPlayer> Players;
+	/** 관전석 (D-41) — 최대 UFPGRoomSubsystem::MaxSpectators. */
+	TArray<FFPGRoomSpectator> Spectators;
 	EFPGRoomLock Lock = EFPGRoomLock::Open;
 	uint32 SettingsVersion = 0;
 	/** Starting 상태의 남은 초. */
@@ -93,6 +111,8 @@ public:
 	static constexpr float StartDelaySec = 5.f;
 	/** 방 최대 인원 (docs/04 — 모드별 최대 10인). */
 	static constexpr int32 MaxPlayers = 10;
+	/** 관전석 수 (사용자 요구 2026-12-07 — 최대 4명, D-41). 선수 10명과 따로 셉니다. */
+	static constexpr int32 MaxSpectators = 4;
 
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
@@ -106,6 +126,9 @@ public:
 	FString GetLocalId() const { return LocalPlayerId; }
 	bool IsLocalHost() const { return bInRoom && State.HostId == LocalPlayerId; }
 	const FFPGRoomPlayer* FindPlayer(const FString& Id) const;
+	const FFPGRoomSpectator* FindSpectator(const FString& Id) const;
+	/** 이 PC 의 사람이 관전석에 앉아 있는가 (D-41). */
+	bool IsLocalSpectator() const { return bInRoom && FindSpectator(LocalPlayerId) != nullptr; }
 	int32 NumBots() const;
 
 	// ── 요청 (서버 검증) — Version 은 보낸 사람이 알고 있던 settingsVersion ──
@@ -115,6 +138,15 @@ public:
 	EFPGRoomReject RequestAddBot(const FString& Sender, uint32 Version);
 	EFPGRoomReject RequestRemoveBot(const FString& Sender, uint32 Version);
 	EFPGRoomReject RequestStart(const FString& Sender);
+
+	// ── 관전 (D-41) — 팀전 방에서만, OPEN 일 때만 ──
+	/** 선수 자리 → 관전석. 빈 선수 자리는 봇이 채웁니다. 관전석이 가득(4)이면 Unsupported. */
+	EFPGRoomReject RequestSpectate(const FString& Sender);
+	/** 관전석 → 선수 자리. 선수가 가득이면 봇 하나를 내보내고 앉습니다. 사람만 10명이면 Unsupported. */
+	EFPGRoomReject RequestPlay(const FString& Sender);
+	/** 방장 — 가짜 관전자 넣기·빼기 (오프라인 스텁, M3 에서는 실제 입장). */
+	EFPGRoomReject RequestAddSpectatorBot(const FString& Sender, uint32 Version);
+	EFPGRoomReject RequestRemoveSpectatorBot(const FString& Sender, uint32 Version);
 	EFPGRoomReject RequestCancelStart(const FString& Sender);
 
 	// ── 팀전 출격 준비 (D-37) ──
@@ -160,6 +192,9 @@ private:
 	EFPGRoomReject CheckSettingChange(const FString& Sender, uint32 Version) const;
 	void AfterSettingChange(FName ToastType, const FText& Title, const FText& Body, FName Before, FName After);
 	void AddBotInternal();
+	/** 팀전이 아니게 되면 관전석을 비웁니다 — 사람은 선수 자리로, 가짜 관전자는 퇴장. */
+	void ClearSpectatorsForMode();
+	void SpectatorToast(FName Type, const FText& Title);
 	/** 팀 모드면 봇으로 TeamSize×2 까지 채우고 팀을 고르게 나눕니다. */
 	void FillTeams();
 	void BeginSelecting();
@@ -178,5 +213,6 @@ private:
 	FString LocalPlayerId;
 	bool bInRoom = false;
 	int32 BotSerial = 0;
+	int32 SpectatorSerial = 0;
 	FTSTicker::FDelegateHandle TickerHandle;
 };

@@ -31,6 +31,8 @@ protected:
 private:
 	AFPGTeamMatchDirector* Director() const;
 	void FeedMinimap(AFPGTeamMatchDirector* D);
+	/** 관전자 지도 (D-41) — 레드/블루 팀 색 · 스텔스 포함 전원 · 관전 대상이 가운데. */
+	void FeedSpectatorMinimap(AFPGTeamMatchDirector* D, class UFPGHudWidget* HudW);
 	void SyncIntermission(AFPGTeamMatchDirector* D);
 	void TogglePick(FName ItemId);
 	/** 내 팀 역할 (D-40). 역할 없는 판이면 nullptr. */
@@ -41,6 +43,9 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UWidget> ItemPanel;
 	UPROPERTY(Transient) TObjectPtr<UWidget> BannerPanel;
 	UPROPERTY(Transient) TObjectPtr<UWidget> SpectatePanel;
+	UPROPERTY(Transient) TObjectPtr<UBorder> SpectateBorder;
+	UPROPERTY(Transient) TObjectPtr<UWidget> SpectateKeys;
+	FLinearColor SpectateEdge = FLinearColor::Transparent;
 	TArray<FName> Picks;
 	bool bPicking = false;
 	int32 PickRound = -1;
