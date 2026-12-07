@@ -669,7 +669,7 @@ UWidget* UFPGMenuWidget::BuildNav()
 	struct FNav { FText Label; FText Hint; EPage Page; };
 	const FNav Items[] = {
 		{ LOCTEXT("Nav_Play", "출격"),       LOCTEXT("NavHint_Play", "모드 · 맵 선택"),         EPage::Play },
-		{ LOCTEXT("Nav_Scenario", "시나리오"), LOCTEXT("NavHint_Scenario", "3막 12미션 · 스토리"), EPage::Scenario },
+		{ LOCTEXT("Nav_Scenario", "시나리오"), LOCTEXT("NavHint_Scenario", "주인공 잭 · 3막 13미션"), EPage::Scenario },
 		{ LOCTEXT("Nav_Lobby", "멀티플레이"), LOCTEXT("NavHint_Lobby", "방 목록 · 방 로비"),     EPage::Lobby },
 		{ LOCTEXT("Nav_Pilot", "개인 설정"), LOCTEXT("NavHint_Pilot", "프로필 · 조종사 · 기체 · 로드아웃"), EPage::Pilot },
 		{ LOCTEXT("Nav_Env", "환경 설정"),   LOCTEXT("NavHint_Env", "그래픽 · 사운드 · 조작"),   EPage::Env },
@@ -1930,6 +1930,21 @@ void UFPGMenuWidget::ShowPageForCapture(int32 Index)
 		// 로비 페이지가 접히면 NativeTick 이 돌지 않아 덮개가 남습니다 — 직접 걷습니다.
 		if (Lobby && Lobby->GetTeamSelect() && Lobby->GetTeamSelect()->IsInViewport()) { Lobby->GetTeamSelect()->RemoveFromParent(); }
 		Page = EPage::Scenario;
+		// 소속 부대 (D-44) — 촬영은 세이브를 건드리지 않게 메모리에서만 HAWKS
+		if (UFPGProfileSubsystem* P = UFPGProfileSubsystem::Get(this)) { P->GetProfile()->ScenarioFaction = TEXT("HAWKS"); }
+		if (ScenarioPage) { ScenarioPage->SetFactionPickerForCapture(false); }
+	}
+	else if (Index == 15)
+	{
+		Page = EPage::Scenario;   // 지원 부대 선택 화면
+		if (ScenarioPage) { ScenarioPage->SetFactionPickerForCapture(true); }
+	}
+	else if (Index == 16)
+	{
+		// EAGLES 를 고른 모습 — 브리핑 문구·라이벌이 HAWKS 로 바뀜 (메모리에서만)
+		Page = EPage::Scenario;
+		if (UFPGProfileSubsystem* P = UFPGProfileSubsystem::Get(this)) { P->GetProfile()->ScenarioFaction = TEXT("EAGLES"); }
+		if (ScenarioPage) { ScenarioPage->SetFactionPickerForCapture(false); ScenarioPage->SelectMission(TEXT("SC_A1_M1")); }
 	}
 	else if (Index == 12)
 	{

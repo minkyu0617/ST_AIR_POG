@@ -95,6 +95,10 @@ public:
 	 * bCommit=false 면 계산만 (자동 테스트·촬영). 저장까지 합니다.
 	 */
 	FScenarioClear RecordScenarioClear(FName MissionId, float TimeSec, int32 Kills, bool bCommit = true);
+	/** 시나리오 소속 부대 (D-44). 아직 안 골랐으면 None. 외형·문구만 바뀌고 진행 기록은 부대와 상관없이 하나입니다. */
+	FName GetScenarioFaction() const;
+	/** DT_ScenarioFaction 에 있는 행만 받고 저장까지 합니다. */
+	void SetScenarioFaction(FName FactionId);
 
 private:
 	void Migrate(UFPGProfileSave& InOut) const;

@@ -516,6 +516,33 @@ struct FFPGScenarioRow : public FTableRowBase
 	UPROPERTY(EditAnywhere) FString Medal;
 };
 
+/**
+ * DT_ScenarioFaction.csv — 시나리오 첫 화면에서 고르는 소속 부대 (D-44). 행 ID = HAWKS · EAGLES.
+ * 고른 행이 "우리"({ALLY}…), 다른 행이 "라이벌"({RIVAL}…)이 됩니다. 시나리오 문구의 토큰을 이 표로 바꿉니다.
+ */
+USTRUCT(BlueprintType)
+struct FFPGScenarioFactionRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	/** 선택 화면 순서 */
+	UPROPERTY(EditAnywhere) int32 Order = 0;
+	/** {ALLY} / {RIVAL} — 부대 이름 (ASCII) */
+	UPROPERTY(EditAnywhere) FString Unit;
+	/** {ALLY_CS} / {RIVAL_CS} — 무전 콜사인 앞부분 (ASCII, "EAGLE 2") */
+	UPROPERTY(EditAnywhere) FString Callsign;
+	/** {ALLY_NATION} / {RIVAL_NATION} — 소속 진영 */
+	UPROPERTY(EditAnywhere) FString Nation;
+	/** {ALLY_BIRD} / {RIVAL_BIRD} — 부대 상징 새 */
+	UPROPERTY(EditAnywhere) FString Bird;
+	/** DT_Squadron — 이 부대 인물들의 꼬리 엠블럼 */
+	UPROPERTY(EditAnywhere) FName Squadron;
+	/** RRGGBB — 선택 화면 강조색 */
+	UPROPERTY(EditAnywhere) FString Color;
+	/** 선택 화면 설명 */
+	UPROPERTY(EditAnywhere) FString Summary;
+};
+
 /** DT_ScenarioCast.csv — 시나리오 등장인물 (D-42). PilotId 는 메타휴먼 조종사 모델이 있는 인물만 (임시 대역 포함). */
 USTRUCT(BlueprintType)
 struct FFPGScenarioCastRow : public FTableRowBase
@@ -526,14 +553,14 @@ struct FFPGScenarioCastRow : public FTableRowBase
 	UPROPERTY(EditAnywhere) FString Name;
 	/** ASCII — 이름표·자막 머리 */
 	UPROPERTY(EditAnywhere) FString Callsign;
-	/** HAWKS · EAGLES · COMMAND · SERAK · NONE */
+	/** ALLY(플레이어 부대) · RIVAL(라이벌 부대) · ALLY_HQ · RIVAL_HQ · SERAK · NONE (D-44 — 어느 쪽이 HAWKS 인지는 플레이어가 고름) */
 	UPROPERTY(EditAnywhere) FName Faction;
 	UPROPERTY(EditAnywhere) FString Title;
 	/** RRGGBB — 자막 화자 색 */
 	UPROPERTY(EditAnywhere) FString Color;
 	/** DT_Pilot (비행하는 인물) */
 	UPROPERTY(EditAnywhere) FName PilotId;
-	/** DT_Squadron — 꼬리 엠블럼 */
+	/** DT_Squadron — 꼬리 엠블럼. ALLY·RIVAL 인물은 비우고 DT_ScenarioFaction 의 Squadron 을 씀 (D-44) */
 	UPROPERTY(EditAnywhere) FName Squadron;
 	/** DT_TeamRole — 부대 안 역할 (1군·2군이 역할 5종씩, D-42 개편). 지금은 표시·기획용 */
 	UPROPERTY(EditAnywhere) FName Role;

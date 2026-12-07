@@ -362,6 +362,8 @@ struct FFPGSaveData
 > **v4 (2026-12-05, D-38)**: `PaintId`(기본 `PAINT_DEFAULT`) 추가 — 기체 도장, 모든 기체 공통 (§17.17). 없거나 잠긴 도장은 기본 도장으로.
 >
 > **v5 (2026-12-07, D-42)**: `ScenarioRecords`(미션 ID → `Clears`·`BestTimeSec`·`BestKills`) · `LastScenarioMission` 추가 — 시나리오 진행 (§17.19). 해금 목록은 저장하지 않고 "앞 미션을 깼는가"로 계산합니다. 기록은 `UFPGProfileSubsystem::RecordScenarioClear` 한 곳에서만 씁니다(P3).
+>
+> **v6 (2026-12-07, D-44)**: `ScenarioFaction` 추가 — 시나리오 소속 부대(`DT_ScenarioFaction` 행 ID, HAWKS·EAGLES). None = 아직 안 고름 → 시나리오 첫 화면에서 고르게 함. `UFPGProfileSubsystem::SetScenarioFaction` 이 저장까지 합니다. 진행 기록(`ScenarioRecords`)은 부대와 상관없이 하나입니다.
 
 > **`SaveVersion`을 처음부터 넣으십시오.** 나중에 필드를 추가할 때 이게 없으면 기존 유저의 세이브가 전부 깨지고, 출시 후에 그 일이 벌어지면 되돌릴 방법이 없습니다.
 
@@ -731,12 +733,29 @@ CI와 에디터 시작 시 자동 실행되며, 하나라도 실패하면 **빌�
 |---|---|
 | `Id` | `CAST_VEGA` 등. `CAST_PLAYER`(주인공 잭 — 화자 이름은 이 행의 콜사인 `LANCER`, D-43) · `CAST_NARRATOR`(지문) |
 | `Name` / `Callsign` / `Title` | 한글 이름 · 무전 콜사인(ASCII, 이름표에도 씀) · 직함 |
-| `Faction` | `HAWKS` · `EAGLES` · `COMMAND` · `SERAK` · `NARRATOR` |
+| `Faction` | `ALLY`(플레이어 부대) · `RIVAL`(라이벌 부대) · `ALLY_HQ` · `RIVAL_HQ` · `SERAK` · `NONE` (D-44 — 어느 쪽이 HAWKS 인지는 플레이어가 고름) |
 | `Color` | RRGGBB — 자막의 화자 색 |
 | `PilotId` | `DT_Pilot` (비행하는 인물만). 짝 기체 `PairAircraft` 를 탐 |
-| `Squadron` | `DT_Squadron` — 꼬리 엠블럼 · 이름표 태그 |
+| `Squadron` | `DT_Squadron` — 꼬리 엠블럼 · 이름표 태그. **ALLY·RIVAL 인물은 비움** — `DT_ScenarioFaction` 의 Squadron 을 씀 |
 | `Role` | `DT_TeamRole` — 1군·2군 안의 역할 (D-43, 설정·표시용) |
 | `Aircraft` | `DT_Aircraft` — 이 인물이 윙맨일 때 타는 기체. 순서: 미션 지정 → `Aircraft` → 조종사 `PairAircraft` → FALCON |
+
+### DT_ScenarioFaction.csv — 소속 부대 선택 (D-44)
+
+시나리오 첫 화면에서 고르는 부대. 고른 행이 **우리**, 다른 행이 **라이벌**입니다. 정확히 2행 (E10 · `FPGScenario::Validate`).
+
+| 열 | 설명 |
+|---|---|
+| `Id` | `HAWKS` · `EAGLES` — 세이브 `ScenarioFaction` 에 들어가는 값 |
+| `Order` | 선택 화면 순서. 아직 안 골랐을 때의 기본은 첫 행 |
+| `Unit` | `{ALLY}` / `{RIVAL}` — 부대 이름 (ASCII) |
+| `Callsign` | `{ALLY_CS}` / `{RIVAL_CS}` — 무전 콜사인 앞부분 (`{RIVAL_CS} 2` → `EAGLE 2`, ASCII) |
+| `Nation` | `{ALLY_NATION}` / `{RIVAL_NATION}` — 진영 (자유 연합 · 북방 동맹) |
+| `Bird` | `{ALLY_BIRD}` / `{RIVAL_BIRD}` — 상징 새 (매 · 독수리) |
+| `Squadron` | `DT_Squadron` — 이 부대 인물의 꼬리 엠블럼 |
+| `Color` / `Summary` | 선택 화면 강조색 · 설명 |
+
+**토큰** — `DT_ScenarioLine.Text` · `DT_ScenarioCast.Title` · `DT_Scenario.Summary`·`EnemyName` 에 부대 이름을 직접 쓰지 않고 위 토큰을 씁니다 (직접 쓰면 E10 · 테스트 `FPG.Scenario.Faction` 실패). 바꾸는 곳은 `FPGScenario::ApplyFactions` 하나. 한국어 조사가 붙는 토큰은 두 값의 받침이 같아야 합니다 (연합·동맹 = 받침 있음, 매·독수리 = 받침 없음).
 
 ### DT_ScenarioLine.csv — 대사
 

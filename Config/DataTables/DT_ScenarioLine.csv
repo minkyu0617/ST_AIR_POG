@@ -1,227 +1,227 @@
 Id,MissionId,Trigger,Speaker,Text
 L_A1M1_01,SC_A1_M1,Briefing,CAST_NARRATOR,"잭, 25세. 전쟁에서 전투기 조종사였던 아버지를 잃은 소년은 아버지처럼 하늘을 나는 꿈을 꿨다."
 L_A1M1_02,SC_A1_M1,Briefing,CAST_NARRATOR,"가족은 반대했다. 그러나 추가 징병 소식이 들려온 날, 잭은 스스로 조종사에 자원했다."
-L_A1M1_03,SC_A1_M1,Briefing,CAST_JANE,"훈련병 잭. 나는 HAWKS 1군 센티널 제인, 오늘부터 네 교관이다. 콜사인은 HALO."
+L_A1M1_03,SC_A1_M1,Briefing,CAST_JANE,"훈련병 잭. 나는 {ALLY} 1군 센티널 제인, 오늘부터 네 교관이다. 콜사인은 HALO."
 L_A1M1_04,SC_A1_M1,Briefing,CAST_JANE,"오늘은 두 가지. 이륙 전 정비 점검, 그리고 내 뒤를 따라 링 여덟 개. 하나라도 놓치면 처음부터다."
 L_A1M1_05,SC_A1_M1,Briefing,CAST_PLAYER,"링 여덟 개요? 열 개도 됩니다, 교관님."
-L_A1M1_06,SC_A1_M1,Briefing,CAST_JANE,"자신감은 좋아. 착륙하고 나서도 그 말이 나오는지 보자."
-L_A1M1_07,SC_A1_M1,Intro,CAST_NARRATOR,"1막 — 두 날개"
+L_A1M1_06,SC_A1_M1,Briefing,CAST_JANE,자신감은 좋아. 착륙하고 나서도 그 말이 나오는지 보자.
+L_A1M1_07,SC_A1_M1,Intro,CAST_NARRATOR,1막 — 두 날개
 L_A1M1_08,SC_A1_M1,Intro,CAST_PATCH,"정비 점검표 읽습니다. 연료 만재, 유압 정상, 무장 안전핀 제거… 훈련병, 엔진 시동 걸어요."
 L_A1M1_09,SC_A1_M1,Intro,CAST_PLAYER,"엔진 시동. 계기 전부 초록. LANCER, 이륙 준비 완료."
-L_A1M1_10,SC_A1_M1,Intro,CAST_JANE,"LANCER? 직접 지은 콜사인이야? …나쁘지 않네. 따라와."
+L_A1M1_10,SC_A1_M1,Intro,CAST_JANE,LANCER? 직접 지은 콜사인이야? …나쁘지 않네. 따라와.
 L_A1M1_11,SC_A1_M1,Start,CAST_JANE,"첫 링. 속도 유지, 고도는 내 날개 높이에 맞춰."
 L_A1M1_12,SC_A1_M1,Half,CAST_JANE,"절반. 숨 쉬는 거 잊지 마, 훈련병."
-L_A1M1_13,SC_A1_M1,Win,CAST_JANE,"코스 완주. …기록이 내 첫 비행보다 좋네. 기분 나쁘게."
+L_A1M1_13,SC_A1_M1,Win,CAST_JANE,코스 완주. …기록이 내 첫 비행보다 좋네. 기분 나쁘게.
 L_A1M1_14,SC_A1_M1,Lose,CAST_JANE,"링을 놓쳤어. 괜찮아, 다들 처음엔 그래. 다시 올라가자."
-L_A1M1_15,SC_A1_M1,Outro,CAST_BELL,"훈련병 잭, 오늘부로 소위 임관. HAWKS 2군 뱅가드로 배속한다."
+L_A1M1_15,SC_A1_M1,Outro,CAST_BELL,"훈련병 잭, 오늘부로 소위 임관. {ALLY} 2군 뱅가드로 배속한다."
 L_A1M1_16,SC_A1_M1,Outro,CAST_JANE,"축하해, 소위. 이제 진짜 하늘이야. 거기선 링 대신 총알이 날아와."
-L_A1M1_17,SC_A1_M1,Outro,CAST_PLAYER,"아버지도 이 하늘을 날았겠죠. 이번엔 제가 지킬게요."
-L_A1M2_01,SC_A1_M2,Briefing,CAST_BELL,"자유 연합과 북방 동맹의 전쟁이 3년째다. 오늘 새벽, 동맹의 무인 정찰기 편대가 서울 공역을 넘었다."
+L_A1M1_17,SC_A1_M1,Outro,CAST_PLAYER,아버지도 이 하늘을 날았겠죠. 이번엔 제가 지킬게요.
+L_A1M2_01,SC_A1_M2,Briefing,CAST_BELL,"{ALLY_NATION}과 {RIVAL_NATION}의 전쟁이 3년째다. 오늘 새벽, {RIVAL_NATION}의 무인 정찰기 편대가 서울 공역을 넘었다."
 L_A1M2_02,SC_A1_M2,Briefing,CAST_BELL,"1군은 전선에 나가 있다. 2군이 막는다. 정찰기 10기, 한 기라도 돌아가면 우리 방공망 지도가 넘어간다."
 L_A1M2_03,SC_A1_M2,Briefing,CAST_KESTREL,"2군 센티널 KESTREL. 신입, 레이더는 내가 볼 테니 넌 앞만 봐."
 L_A1M2_04,SC_A1_M2,Briefing,CAST_MISTRAL,"잭, 우리 동기 중에 첫 실전 나가는 건 우리 둘이야. 살아서 맥주 마시자."
-L_A1M2_05,SC_A1_M2,Intro,CAST_LANTERN,"여기는 LANTERN. HAWKS 2군, 서울 공역 진입을 확인했다."
-L_A1M2_06,SC_A1_M2,Intro,CAST_CITADEL,"CITADEL 이 EAGLES 에게. 자유 연합이 2군을 띄웠다. 정찰기 회수 엄호를 준비하라."
-L_A1M2_07,SC_A1_M2,Intro,CAST_RAVEN,"2군이라… 신병 교육이나 해 주지."
-L_A1M2_08,SC_A1_M2,Start,CAST_LANTERN,"정찰기 포착. 사냥을 시작하라."
-L_A1M2_09,SC_A1_M2,Wave2,CAST_LANTERN,"두 번째 정찰기 편대. 고도를 바꿔 들어온다."
+L_A1M2_05,SC_A1_M2,Intro,CAST_LANTERN,"여기는 LANTERN. {ALLY} 2군, 서울 공역 진입을 확인했다."
+L_A1M2_06,SC_A1_M2,Intro,CAST_CITADEL,CITADEL 이 {RIVAL} 에게. {ALLY_NATION}이 2군을 띄웠다. 정찰기 회수 엄호를 준비하라.
+L_A1M2_07,SC_A1_M2,Intro,CAST_RAVEN,2군이라… 신병 교육이나 해 주지.
+L_A1M2_08,SC_A1_M2,Start,CAST_LANTERN,정찰기 포착. 사냥을 시작하라.
+L_A1M2_09,SC_A1_M2,Wave2,CAST_LANTERN,두 번째 정찰기 편대. 고도를 바꿔 들어온다.
 L_A1M2_10,SC_A1_M2,Half,CAST_KESTREL,"절반! 신입, 손이 빠른데?"
-L_A1M2_11,SC_A1_M2,Wave3,CAST_MISTRAL,"마지막 넷이야! 놓치면 안 돼!"
+L_A1M2_11,SC_A1_M2,Wave3,CAST_MISTRAL,마지막 넷이야! 놓치면 안 돼!
 L_A1M2_12,SC_A1_M2,Ally,CAST_KESTREL,"한 기 떨어졌어! 신입, 내 옆으로!"
-L_A1M2_13,SC_A1_M2,Win,CAST_LANTERN,"정찰기 전멸 확인. 서울 공역 회복."
-L_A1M2_14,SC_A1_M2,Lose,CAST_BELL,"정찰기가 빠져나갔다. 방공망 좌표를 전부 바꿔야 한다… 다시 출격하라."
-L_A1M2_15,SC_A1_M2,Outro,CAST_LANTERN,"북쪽 경계선에 고속 기체 넷. EAGLES 1군이다. 교전 거리 밖에서 선회 중."
+L_A1M2_13,SC_A1_M2,Win,CAST_LANTERN,정찰기 전멸 확인. 서울 공역 회복.
+L_A1M2_14,SC_A1_M2,Lose,CAST_BELL,정찰기가 빠져나갔다. 방공망 좌표를 전부 바꿔야 한다… 다시 출격하라.
+L_A1M2_15,SC_A1_M2,Outro,CAST_LANTERN,북쪽 경계선에 고속 기체 넷. {RIVAL} 1군이다. 교전 거리 밖에서 선회 중.
 L_A1M2_16,SC_A1_M2,Outro,CAST_RAVEN,"이번 판은 너희 거다, 신병. 다음엔 1군끼리 놀자고 전해."
 L_A1M2_17,SC_A1_M2,Outro,CAST_BELL,"잭 소위, 첫 격추 확인. 첫 격추 휘장을 수여한다."
 L_A1M2_18,SC_A1_M2,Outro,CAST_JANE,"들었어, 소위. 첫 격추 축하해. …내 교육이 헛되진 않았네."
-L_A1M3_01,SC_A1_M3,Briefing,CAST_BELL,"동맹이 런던 상공에 전진 레이더 기지를 세웠다. 1군 제인과 DUKE 가 침투하고, 2군 뱅가드 잭이 뒤를 받친다."
-L_A1M3_02,SC_A1_M3,Briefing,CAST_BELL,"링 표시를 순서대로 지나 기지 상공까지 4분. 마지막 표시가 목표다. EAGLES 요격기가 이미 떴다."
+L_A1M3_01,SC_A1_M3,Briefing,CAST_BELL,"{RIVAL_NATION}이 런던 상공에 전진 레이더 기지를 세웠다. 1군 제인과 DUKE 가 침투하고, 2군 뱅가드 잭이 뒤를 받친다."
+L_A1M3_02,SC_A1_M3,Briefing,CAST_BELL,링 표시를 순서대로 지나 기지 상공까지 4분. 마지막 표시가 목표다. {RIVAL} 요격기가 이미 떴다.
 L_A1M3_03,SC_A1_M3,Briefing,CAST_DUKE,"1군 뱅가드 DUKE 다. 신입, 내 꼬리에서 떨어지지 마. 골인은 내가 한다."
 L_A1M3_04,SC_A1_M3,Briefing,CAST_JANE,"LANCER, 오늘은 교관이 아니라 편대원이야. 내가 길을 볼게. 넌 끝까지 따라와."
-L_A1M3_05,SC_A1_M3,Intro,CAST_CIRCUIT,"EAGLE 2, 침투 경로를 읽었다. 틈마다 그물을 쳐 둔다."
-L_A1M3_06,SC_A1_M3,Intro,CAST_BLAZE,"그물은 무슨. 정면으로 박아 버리면 되지!"
+L_A1M3_05,SC_A1_M3,Intro,CAST_CIRCUIT,"{RIVAL_CS} 2, 침투 경로를 읽었다. 틈마다 그물을 쳐 둔다."
+L_A1M3_06,SC_A1_M3,Intro,CAST_BLAZE,그물은 무슨. 정면으로 박아 버리면 되지!
 L_A1M3_07,SC_A1_M3,Intro,CAST_DUKE,"쟤들, 진심인데."
-L_A1M3_08,SC_A1_M3,Start,CAST_LANTERN,"첫 번째 표시 점등. 침투 시계 시작."
+L_A1M3_08,SC_A1_M3,Start,CAST_LANTERN,첫 번째 표시 점등. 침투 시계 시작.
 L_A1M3_09,SC_A1_M3,Half,CAST_JANE,"반 왔어! 레이더 그물이 좁아진다, 붙어!"
 L_A1M3_10,SC_A1_M3,Ally,CAST_DUKE,"맞았다… 탈출한다! LANCER, 네가 끝까지 가!"
-L_A1M3_11,SC_A1_M3,Win,CAST_LANTERN,"기지 상공 도달. 표적 좌표 전송 완료 — 레이더 기지 무력화."
-L_A1M3_12,SC_A1_M3,Lose,CAST_BLAZE,"하하! 런던 하늘은 우리 거야!"
+L_A1M3_11,SC_A1_M3,Win,CAST_LANTERN,기지 상공 도달. 표적 좌표 전송 완료 — 레이더 기지 무력화.
+L_A1M3_12,SC_A1_M3,Lose,CAST_BLAZE,하하! 런던 하늘은 우리 거야!
 L_A1M3_13,SC_A1_M3,Outro,CAST_JANE,"임무 완료. 귀환한다— 잠깐, 6시 방향! 엔진 피격! 조종이 안 돼!"
 L_A1M3_14,SC_A1_M3,Outro,CAST_PLAYER,"HALO! 탈출해요, 지금!"
-L_A1M3_15,SC_A1_M3,Outro,CAST_LANTERN,"HALO 탈출 확인… 낙하산이 동맹 쪽 지상으로 떨어진다. DUKE 는 구조됐지만 중상이다."
-L_A1M3_16,SC_A1_M3,Outro,CAST_CITADEL,"자유 연합 1군 조종사 한 명 생포. 포로 수용 기지로 이송하라."
+L_A1M3_15,SC_A1_M3,Outro,CAST_LANTERN,HALO 탈출 확인… 낙하산이 {RIVAL_NATION} 쪽 지상으로 떨어진다. DUKE 는 구조됐지만 중상이다.
+L_A1M3_16,SC_A1_M3,Outro,CAST_CITADEL,{ALLY_NATION} 1군 조종사 한 명 생포. 포로 수용 기지로 이송하라.
 L_A1M3_17,SC_A1_M3,Outro,CAST_BELL,"…잭, 오늘부로 중위 진급이다. 축하할 날은 아니지만."
-L_A1M4_01,SC_A1_M4,Briefing,CAST_BELL,"제인이 케냐 고원의 동맹 포로 수용 기지에 있다. 1군은 전선을 비울 수 없다. 사령부는 구출 작전을 승인하지 않았다."
-L_A1M4_02,SC_A1_M4,Briefing,CAST_PLAYER,"그럼 2군이 가겠습니다. 교관님을 거기 두고 올 수는 없습니다."
-L_A1M4_03,SC_A1_M4,Briefing,CAST_BELL,"…비공식 작전이다. 링 6개를 지나 기지 상공에 골인해라. 구출 헬기가 네 길을 따라간다."
+L_A1M4_01,SC_A1_M4,Briefing,CAST_BELL,제인이 케냐 고원의 {RIVAL_NATION} 포로 수용 기지에 있다. 1군은 전선을 비울 수 없다. 사령부는 구출 작전을 승인하지 않았다.
+L_A1M4_02,SC_A1_M4,Briefing,CAST_PLAYER,그럼 2군이 가겠습니다. 교관님을 거기 두고 올 수는 없습니다.
+L_A1M4_03,SC_A1_M4,Briefing,CAST_BELL,…비공식 작전이다. 링 6개를 지나 기지 상공에 골인해라. 구출 헬기가 네 길을 따라간다.
 L_A1M4_04,SC_A1_M4,Briefing,CAST_KESTREL,"센티널로서 말하는데, 미친 짓이야. …그러니까 나도 간다."
 L_A1M4_05,SC_A1_M4,Briefing,CAST_MISTRAL,"BOULDER 도 탄다. 2군 전원이야, 잭."
-L_A1M4_06,SC_A1_M4,Intro,CAST_LANTERN,"HAWKS 2군, 케냐 고원 진입. 수용 기지 방공망 확인."
-L_A1M4_07,SC_A1_M4,Intro,CAST_AURORA,"EAGLE 4, 자유 연합 2군 접근 포착. …포로를 찾으러 왔군. 무모하네."
-L_A1M4_08,SC_A1_M4,Intro,CAST_BOULDER,"무모한 건 우리 특기다. 길 연다!"
+L_A1M4_06,SC_A1_M4,Intro,CAST_LANTERN,"{ALLY} 2군, 케냐 고원 진입. 수용 기지 방공망 확인."
+L_A1M4_07,SC_A1_M4,Intro,CAST_AURORA,"{RIVAL_CS} 4, {ALLY_NATION} 2군 접근 포착. …포로를 찾으러 왔군. 무모하네."
+L_A1M4_08,SC_A1_M4,Intro,CAST_BOULDER,무모한 건 우리 특기다. 길 연다!
 L_A1M4_09,SC_A1_M4,Start,CAST_PLAYER,"LANCER, 돌입한다. 교관님, 조금만 기다려요."
-L_A1M4_10,SC_A1_M4,Wave2,CAST_KESTREL,"EAGLES 후속 셋! 잭, 멈추지 마!"
-L_A1M4_11,SC_A1_M4,Half,CAST_MISTRAL,"절반! 기지 불빛이 보여!"
+L_A1M4_10,SC_A1_M4,Wave2,CAST_KESTREL,"{RIVAL} 후속 셋! 잭, 멈추지 마!"
+L_A1M4_11,SC_A1_M4,Half,CAST_MISTRAL,절반! 기지 불빛이 보여!
 L_A1M4_12,SC_A1_M4,Ally,CAST_BOULDER,"맞았다! 탈출한다… 잭, 반드시 데려와!"
 L_A1M4_13,SC_A1_M4,Win,CAST_LANTERN,"기지 상공 골인 확인! 구출 헬기 착륙… 제인 확보! 반복한다, HALO 확보!"
-L_A1M4_14,SC_A1_M4,Lose,CAST_LANTERN,"길이 막혔다… 구출 헬기 회항."
-L_A1M4_15,SC_A1_M4,Outro,CAST_JANE,"…LANCER. 명령도 없이 왔다며. 바보 같으니."
-L_A1M4_16,SC_A1_M4,Outro,CAST_PLAYER,"교관님이 끝까지 따라오라고 했잖아요."
+L_A1M4_14,SC_A1_M4,Lose,CAST_LANTERN,길이 막혔다… 구출 헬기 회항.
+L_A1M4_15,SC_A1_M4,Outro,CAST_JANE,…LANCER. 명령도 없이 왔다며. 바보 같으니.
+L_A1M4_16,SC_A1_M4,Outro,CAST_PLAYER,교관님이 끝까지 따라오라고 했잖아요.
 L_A1M4_17,SC_A1_M4,Outro,CAST_JANE,"…고마워, 잭. 진심으로."
-L_A1M4_18,SC_A1_M4,Outro,CAST_IRONSIDE,"HAWKS 부대장 IRONSIDE 다. 잭 중위, 명령 위반은 기록에 남긴다. 그리고 구조 영웅장도."
-L_A1M4_19,SC_A1_M4,Outro,CAST_IRONSIDE,"DUKE 의 자리가 비었다. 오늘부로 너를 1군 뱅가드로 콜업한다."
-L_A1M5_01,SC_A1_M5,Briefing,CAST_BELL,"RAVEN 이 상하이 상공에서 1대1 을 걸어 왔다. 상대로 HAWKS 의 새 1군 뱅가드를 지목했다."
-L_A1M5_02,SC_A1_M5,Briefing,CAST_IRONSIDE,"놈은 네 실력을 시험하려는 거다. 이기면 이 전쟁의 흐름이 바뀐다."
+L_A1M4_18,SC_A1_M4,Outro,CAST_IRONSIDE,"{ALLY} 부대장 IRONSIDE 다. 잭 중위, 명령 위반은 기록에 남긴다. 그리고 구조 영웅장도."
+L_A1M4_19,SC_A1_M4,Outro,CAST_IRONSIDE,DUKE 의 자리가 비었다. 오늘부로 너를 1군 뱅가드로 콜업한다.
+L_A1M5_01,SC_A1_M5,Briefing,CAST_BELL,RAVEN 이 상하이 상공에서 1대1 을 걸어 왔다. 상대로 {ALLY} 의 새 1군 뱅가드를 지목했다.
+L_A1M5_02,SC_A1_M5,Briefing,CAST_IRONSIDE,놈은 네 실력을 시험하려는 거다. 이기면 이 전쟁의 흐름이 바뀐다.
 L_A1M5_03,SC_A1_M5,Briefing,CAST_JANE,"잭, 요즘 하늘 위가… 느낌이 안 좋아. 꼭 돌아와. 할 말이 있어."
 L_A1M5_04,SC_A1_M5,Intro,CAST_RAVEN,"포로를 빼 간 신입이 너로군. 오늘 이 하늘의 주인을 정하자, LANCER."
-L_A1M5_05,SC_A1_M5,Intro,CAST_LANTERN,"양측 지원기 전원 이탈 확인. 결투 공역 봉쇄."
-L_A1M5_06,SC_A1_M5,Intro,CAST_PLAYER,"아버지가 날던 하늘이야. 내가 지킨다."
-L_A1M5_07,SC_A1_M5,Start,CAST_RAVEN,"간다!"
-L_A1M5_08,SC_A1_M5,Boss,CAST_LANTERN,"RAVEN 기체 접근. 정면이다."
-L_A1M5_09,SC_A1_M5,Half,CAST_LANTERN,"경고! 고도 4만 미터에 미확인 반응 다수! 계속 늘어난다!"
-L_A1M5_10,SC_A1_M5,Half,CAST_RAVEN,"뭐야, 저건… 동맹 것이 아니다! 신경 끄고 마무리 짓자!"
+L_A1M5_05,SC_A1_M5,Intro,CAST_LANTERN,양측 지원기 전원 이탈 확인. 결투 공역 봉쇄.
+L_A1M5_06,SC_A1_M5,Intro,CAST_PLAYER,아버지가 날던 하늘이야. 내가 지킨다.
+L_A1M5_07,SC_A1_M5,Start,CAST_RAVEN,간다!
+L_A1M5_08,SC_A1_M5,Boss,CAST_LANTERN,RAVEN 기체 접근. 정면이다.
+L_A1M5_09,SC_A1_M5,Half,CAST_LANTERN,경고! 고도 4만 미터에 미확인 반응 다수! 계속 늘어난다!
+L_A1M5_10,SC_A1_M5,Half,CAST_RAVEN,"뭐야, 저건… {RIVAL_NATION} 것이 아니다! 신경 끄고 마무리 짓자!"
 L_A1M5_11,SC_A1_M5,Win,CAST_RAVEN,"엔진 정지… 탈출한다! LANCER, 위를 봐! 저건 우리 둘 다의 적이야!"
 L_A1M5_12,SC_A1_M5,Lose,CAST_BELL,"잭이 격추됐다! 구조대 출동, 전 구역 비상!"
-L_A1M5_13,SC_A1_M5,Outro,CAST_LANTERN,"RAVEN 탈출 확인. 낙하산 펼쳐짐…"
-L_A1M5_14,SC_A1_M5,Outro,CAST_IRONSIDE,"잭 대위. 오늘부터 너는 HAWKS 1군의 에이스다."
-L_A1M5_15,SC_A1_M5,Outro,CAST_LANTERN,"고고도 반응이 내려온다. 크다. 끝이 안 보인다."
+L_A1M5_13,SC_A1_M5,Outro,CAST_LANTERN,RAVEN 탈출 확인. 낙하산 펼쳐짐…
+L_A1M5_14,SC_A1_M5,Outro,CAST_IRONSIDE,잭 대위. 오늘부터 너는 {ALLY} 1군의 에이스다.
+L_A1M5_15,SC_A1_M5,Outro,CAST_LANTERN,고고도 반응이 내려온다. 크다. 끝이 안 보인다.
 L_A1M5_16,SC_A1_M5,Outro,CAST_NARRATOR,"하늘이 갈라졌다. 구름 위로 끝을 알 수 없는 함선들이 내려왔다. 그 아래에서, 두 나라의 전쟁은 한순간에 의미를 잃었다."
-L_A1M5_17,SC_A1_M5,Outro,CAST_CITADEL,"…CITADEL 이 자유 연합 사령부에. 교신을 요청한다. 우리 도시도 공격받고 있다."
+L_A1M5_17,SC_A1_M5,Outro,CAST_CITADEL,…CITADEL 이 {ALLY_NATION} 사령부에. 교신을 요청한다. 우리 도시도 공격받고 있다.
 L_A1M5_18,SC_A1_M5,Outro,CAST_BELL,"전 비행대, 무장 유지. 이제부터 적은 저 위에 있다."
-L_A2M1_01,SC_A2_M1,Briefing,CAST_BELL,"놈들 — 우리는 '세라크'라고 부른다 — 이 상하이에 상륙했다. 시민 대피에 3분이 필요하다."
-L_A2M1_02,SC_A2_M1,Briefing,CAST_BELL,"다 잡으려 하지 마라. 3분을 벌어라. 그게 임무다."
+L_A2M1_01,SC_A2_M1,Briefing,CAST_BELL,놈들 — 우리는 '세라크'라고 부른다 — 이 상하이에 상륙했다. 시민 대피에 3분이 필요하다.
+L_A2M1_02,SC_A2_M1,Briefing,CAST_BELL,다 잡으려 하지 마라. 3분을 벌어라. 그게 임무다.
 L_A2M1_03,SC_A2_M1,Briefing,CAST_VEGA,"1군 레이스 VEGA. 에이스, 적은 끝없이 쏟아져. 숫자 말고 시간을 세."
-L_A2M1_04,SC_A2_M1,Intro,CAST_NARRATOR,"2막 — 침공"
-L_A2M1_05,SC_A2_M1,Intro,CAST_LANTERN,"세라크 편대, 셀 수 없다. HAWKS, 대피로 상공을 지켜라."
-L_A2M1_06,SC_A2_M1,Intro,CAST_RAVEN,"EAGLE 1, 합류한다. 북방 동맹은 정전에 서명했다. 이제 너희 하늘이 우리 하늘이다."
+L_A2M1_04,SC_A2_M1,Intro,CAST_NARRATOR,2막 — 침공
+L_A2M1_05,SC_A2_M1,Intro,CAST_LANTERN,"세라크 편대, 셀 수 없다. {ALLY}, 대피로 상공을 지켜라."
+L_A2M1_06,SC_A2_M1,Intro,CAST_RAVEN,"{RIVAL_CS} 1, 합류한다. {RIVAL_NATION}은 정전에 서명했다. 이제 너희 하늘이 우리 하늘이다."
 L_A2M1_07,SC_A2_M1,Intro,CAST_JANE,"…환영해, RAVEN. 잭 오른쪽 자리 비어 있어."
-L_A2M1_08,SC_A2_M1,Start,CAST_BELL,"대피 시작. 시계가 돈다."
-L_A2M1_09,SC_A2_M1,Half,CAST_LANTERN,"대피 절반 완료. 버텨라!"
-L_A2M1_10,SC_A2_M1,Ally,CAST_RAVEN,"한 기 떨어졌다! 빈자리는 내가 메운다!"
-L_A2M1_11,SC_A2_M1,Win,CAST_BELL,"마지막 수송기 이륙. 잘했다. 전원 철수."
-L_A2M1_12,SC_A2_M1,Lose,CAST_LANTERN,"대피로 상공을 잃었다…"
-L_A2M1_13,SC_A2_M1,Outro,CAST_RAVEN,"LANCER. 상하이 결투는 무효다. 이게 끝나면 다시 붙자."
-L_A2M1_14,SC_A2_M1,Outro,CAST_BELL,"대피를 지켜 낸 공으로 시민 수호 훈장을 수여한다. 그리고 오늘부터 HAWKS 와 EAGLES 는 한 편대다."
-L_A2M1_15,SC_A2_M1,Outro,CAST_GRIMM,"EAGLES 부대장 GRIMM. IRONSIDE, 오늘부터 우리 날개는 같은 방향이다."
+L_A2M1_08,SC_A2_M1,Start,CAST_BELL,대피 시작. 시계가 돈다.
+L_A2M1_09,SC_A2_M1,Half,CAST_LANTERN,대피 절반 완료. 버텨라!
+L_A2M1_10,SC_A2_M1,Ally,CAST_RAVEN,한 기 떨어졌다! 빈자리는 내가 메운다!
+L_A2M1_11,SC_A2_M1,Win,CAST_BELL,마지막 수송기 이륙. 잘했다. 전원 철수.
+L_A2M1_12,SC_A2_M1,Lose,CAST_LANTERN,대피로 상공을 잃었다…
+L_A2M1_13,SC_A2_M1,Outro,CAST_RAVEN,LANCER. 상하이 결투는 무효다. 이게 끝나면 다시 붙자.
+L_A2M1_14,SC_A2_M1,Outro,CAST_BELL,대피를 지켜 낸 공으로 시민 수호 훈장을 수여한다. 그리고 오늘부터 {ALLY} 와 {RIVAL} 는 한 편대다.
+L_A2M1_15,SC_A2_M1,Outro,CAST_GRIMM,"{RIVAL} 부대장 GRIMM. IRONSIDE, 오늘부터 우리 날개는 같은 방향이다."
 L_A2M1_16,SC_A2_M1,Outro,CAST_IRONSIDE,"환영하오, 대령. 늦었지만."
-L_A2M2_01,SC_A2_M2,Briefing,CAST_BELL,"뉴욕에 세라크 전진 기지가 섰다. 지키는 편대를 모두 떨어뜨려라."
-L_A2M2_02,SC_A2_M2,Briefing,CAST_BELL,"HAWKS 와 EAGLES 의 첫 합동 편대다. 서로 등을 맡겨라."
-L_A2M2_03,SC_A2_M2,Briefing,CAST_AURORA,"매 부대의 등을 맡는 건 처음이네. 잘 부탁해, 에이스."
+L_A2M2_01,SC_A2_M2,Briefing,CAST_BELL,뉴욕에 세라크 전진 기지가 섰다. 지키는 편대를 모두 떨어뜨려라.
+L_A2M2_02,SC_A2_M2,Briefing,CAST_BELL,{ALLY} 와 {RIVAL} 의 첫 합동 편대다. 서로 등을 맡겨라.
+L_A2M2_03,SC_A2_M2,Briefing,CAST_AURORA,"{ALLY_BIRD} 부대의 등을 맡는 건 처음이네. 잘 부탁해, 에이스."
 L_A2M2_04,SC_A2_M2,Briefing,CAST_JANE,"잭… 출격 전에 잠깐. 구해 줬을 때 못 한 말, 이번 임무 끝나면 할게."
-L_A2M2_05,SC_A2_M2,Intro,CAST_ANVIL,"독수리 둘이 옆에 붙으니까 묘하네요."
-L_A2M2_06,SC_A2_M2,Intro,CAST_RAVEN,"익숙해져. 오늘은 같은 하늘이다."
+L_A2M2_05,SC_A2_M2,Intro,CAST_ANVIL,{RIVAL_BIRD} 둘이 옆에 붙으니까 묘하네요.
+L_A2M2_06,SC_A2_M2,Intro,CAST_RAVEN,익숙해져. 오늘은 같은 하늘이다.
 L_A2M2_07,SC_A2_M2,Start,CAST_LANTERN,"세라크 1파 접근. 합동 편대, 교전하라."
-L_A2M2_08,SC_A2_M2,Wave2,CAST_AURORA,"2파. 넷. 내가 멀리 있는 놈부터 끊는다."
-L_A2M2_09,SC_A2_M2,Wave3,CAST_LANTERN,"마지막 파상 — 다섯 기. 전진 기지의 마지막 방어다."
-L_A2M2_10,SC_A2_M2,Ally,CAST_JANE,"한 명 빠졌어! 남은 사람끼리 붙어!"
-L_A2M2_11,SC_A2_M2,Win,CAST_LANTERN,"뉴욕 상공 확보. 전진 기지 무력화."
-L_A2M2_12,SC_A2_M2,Lose,CAST_BELL,"합동 편대 후퇴. 다시 짜서 간다."
-L_A2M2_13,SC_A2_M2,Outro,CAST_RAVEN,"나쁘지 않았어… LANCER."
-L_A2M2_14,SC_A2_M2,Outro,CAST_ANVIL,"RAVEN 이 '신병'이라고 안 부르네요. 처음이에요."
-L_A2M2_15,SC_A2_M2,Outro,CAST_JANE,"잭. 수용소에서 네 목소리를 들었을 때… 나 그때부터 너 좋아했어."
+L_A2M2_08,SC_A2_M2,Wave2,CAST_AURORA,2파. 넷. 내가 멀리 있는 놈부터 끊는다.
+L_A2M2_09,SC_A2_M2,Wave3,CAST_LANTERN,마지막 파상 — 다섯 기. 전진 기지의 마지막 방어다.
+L_A2M2_10,SC_A2_M2,Ally,CAST_JANE,한 명 빠졌어! 남은 사람끼리 붙어!
+L_A2M2_11,SC_A2_M2,Win,CAST_LANTERN,뉴욕 상공 확보. 전진 기지 무력화.
+L_A2M2_12,SC_A2_M2,Lose,CAST_BELL,합동 편대 후퇴. 다시 짜서 간다.
+L_A2M2_13,SC_A2_M2,Outro,CAST_RAVEN,나쁘지 않았어… LANCER.
+L_A2M2_14,SC_A2_M2,Outro,CAST_ANVIL,RAVEN 이 '신병'이라고 안 부르네요. 처음이에요.
+L_A2M2_15,SC_A2_M2,Outro,CAST_JANE,잭. 수용소에서 네 목소리를 들었을 때… 나 그때부터 너 좋아했어.
 L_A2M2_16,SC_A2_M2,Outro,CAST_PLAYER,"…저도요, 교관님. 아니, 제인."
-L_A2M2_17,SC_A2_M2,Outro,CAST_BELL,"합동 작전 성공. 연합 기장을 수여한다."
-L_A2M3_01,SC_A2_M3,Briefing,CAST_BELL,"세라크가 런던 그리니치의 연합 사령부를 노린다. 사령부 거점을 3분 20초 지켜라."
+L_A2M2_17,SC_A2_M2,Outro,CAST_BELL,합동 작전 성공. 연합 기장을 수여한다.
+L_A2M3_01,SC_A2_M3,Briefing,CAST_BELL,세라크가 런던 그리니치의 연합 사령부를 노린다. 사령부 거점을 3분 20초 지켜라.
 L_A2M3_02,SC_A2_M3,Briefing,CAST_BELL,"1군은 궤도 작전을 준비 중이다. 잭, 네가 2군을 이끌고 지켜라."
-L_A2M3_03,SC_A2_M3,Briefing,CAST_MISTRAL,"잭이 우리 대장이라니. 훈련소에서 같이 토하던 게 엊그제인데."
-L_A2M3_04,SC_A2_M3,Briefing,CAST_PATCH,"기체 정비 끝. 다들 한 대도 긁히지 말고 돌아와요. 고치는 건 나니까."
-L_A2M3_05,SC_A2_M3,Intro,CAST_KESTREL,"놈들은 싸우지 않고 거점으로 돌진해. 링에 닿기 전에 떨어뜨려야 해."
-L_A2M3_06,SC_A2_M3,Intro,CAST_BOULDER,"그럼 내가 앞에서 벽이 되지."
+L_A2M3_03,SC_A2_M3,Briefing,CAST_MISTRAL,잭이 우리 대장이라니. 훈련소에서 같이 토하던 게 엊그제인데.
+L_A2M3_04,SC_A2_M3,Briefing,CAST_PATCH,기체 정비 끝. 다들 한 대도 긁히지 말고 돌아와요. 고치는 건 나니까.
+L_A2M3_05,SC_A2_M3,Intro,CAST_KESTREL,놈들은 싸우지 않고 거점으로 돌진해. 링에 닿기 전에 떨어뜨려야 해.
+L_A2M3_06,SC_A2_M3,Intro,CAST_BOULDER,그럼 내가 앞에서 벽이 되지.
 L_A2M3_07,SC_A2_M3,Intro,CAST_PLAYER,"2군, 날 따라와. 아무도 사령부에 못 들어간다."
-L_A2M3_08,SC_A2_M3,Start,CAST_LANTERN,"세라크 돌격기 접근. 사령부 방어 개시."
-L_A2M3_09,SC_A2_M3,Half,CAST_MISTRAL,"절반 지났어! 아직 버티고 있어!"
-L_A2M3_10,SC_A2_M3,Danger,CAST_BELL,"사령부 방벽 손상 50%! 더는 들이지 마라!"
+L_A2M3_08,SC_A2_M3,Start,CAST_LANTERN,세라크 돌격기 접근. 사령부 방어 개시.
+L_A2M3_09,SC_A2_M3,Half,CAST_MISTRAL,절반 지났어! 아직 버티고 있어!
+L_A2M3_10,SC_A2_M3,Danger,CAST_BELL,사령부 방벽 손상 50%! 더는 들이지 마라!
 L_A2M3_11,SC_A2_M3,Ally,CAST_KESTREL,"한 기 잃었어! 잭, 대형 좁혀!"
 L_A2M3_12,SC_A2_M3,Win,CAST_BELL,"사령부 무사하다. 고맙다, 잭. 그리고 2군."
-L_A2M3_13,SC_A2_M3,Lose,CAST_LANTERN,"사령부 방벽 붕괴…"
+L_A2M3_13,SC_A2_M3,Lose,CAST_LANTERN,사령부 방벽 붕괴…
 L_A2M3_14,SC_A2_M3,Outro,CAST_BELL,"잭 대위, 오늘부로 소령 진급이다."
 L_A2M3_15,SC_A2_M3,Outro,CAST_IRONSIDE,"놈들의 기함이 궤도에 있다. 총사령관이 거기서 지휘하고 있다. 잭, 1군으로 돌아와. 궤도로 올라간다."
-L_A2M4_01,SC_A2_M4,Briefing,CAST_BELL,"궤도의 세라크 기함 앞이다. 총사령관 바르-카스가 직접 전투기를 몰고 나온다."
+L_A2M4_01,SC_A2_M4,Briefing,CAST_BELL,궤도의 세라크 기함 앞이다. 총사령관 바르-카스가 직접 전투기를 몰고 나온다.
 L_A2M4_02,SC_A2_M4,Briefing,CAST_IRONSIDE,"호위기는 1군이 걷어낸다. 총사령관은 잭, 네가 끝내라."
 L_A2M4_03,SC_A2_M4,Briefing,CAST_RAVEN,"총사령관은 내 거라고 하고 싶지만… LANCER, 네가 끝내."
-L_A2M4_04,SC_A2_M4,Intro,CAST_LANTERN,"우주 공역 진입. 소행성대 주의. 기함 앞 호위 편대 확인."
-L_A2M4_05,SC_A2_M4,Intro,CAST_VARKAS,"작은 날개들이여. 너희 하늘은 이미 끝났다."
-L_A2M4_06,SC_A2_M4,Start,CAST_IRONSIDE,"HAWKS, EAGLES, 전원 교전! 호위기부터!"
-L_A2M4_07,SC_A2_M4,Boss,CAST_VARKAS,"내가 직접 너희를 별 사이에 흩어 주마."
-L_A2M4_08,SC_A2_M4,Boss,CAST_LANTERN,"총사령관 기체 출현! 장갑이 두껍다. 집중 사격하라!"
-L_A2M4_09,SC_A2_M4,Half,CAST_VEGA,"시간 없어! 기함이 도약 준비를 하고 있어!"
+L_A2M4_04,SC_A2_M4,Intro,CAST_LANTERN,우주 공역 진입. 소행성대 주의. 기함 앞 호위 편대 확인.
+L_A2M4_05,SC_A2_M4,Intro,CAST_VARKAS,작은 날개들이여. 너희 하늘은 이미 끝났다.
+L_A2M4_06,SC_A2_M4,Start,CAST_IRONSIDE,"{ALLY}, {RIVAL}, 전원 교전! 호위기부터!"
+L_A2M4_07,SC_A2_M4,Boss,CAST_VARKAS,내가 직접 너희를 별 사이에 흩어 주마.
+L_A2M4_08,SC_A2_M4,Boss,CAST_LANTERN,총사령관 기체 출현! 장갑이 두껍다. 집중 사격하라!
+L_A2M4_09,SC_A2_M4,Half,CAST_VEGA,시간 없어! 기함이 도약 준비를 하고 있어!
 L_A2M4_10,SC_A2_M4,Ally,CAST_JANE,"한 기 손실! 잭, 계속 쏴!"
 L_A2M4_11,SC_A2_M4,Win,CAST_LANTERN,"총사령관 기체 파괴! 반복한다, 총사령관 기체 파괴!"
-L_A2M4_12,SC_A2_M4,Lose,CAST_VARKAS,"보아라. 이것이 너희의 끝이다."
+L_A2M4_12,SC_A2_M4,Lose,CAST_VARKAS,보아라. 이것이 너희의 끝이다.
 L_A2M4_13,SC_A2_M4,Outro,CAST_NARRATOR,"불타는 잔해 속에서, 마지막 통신이 열렸다."
-L_A2M4_14,SC_A2_M4,Outro,CAST_VARKAS,"우리가 전부가 아니다. 머지않아 그분이 오실 것이다..."
+L_A2M4_14,SC_A2_M4,Outro,CAST_VARKAS,우리가 전부가 아니다. 머지않아 그분이 오실 것이다...
 L_A2M4_15,SC_A2_M4,Outro,CAST_LANTERN,"기함 최후 사격! IRONSIDE 피격, 피격!"
 L_A2M4_16,SC_A2_M4,Outro,CAST_IRONSIDE,"…잭. 그 사격, 네 쪽으로 가는 거였다. 괜찮다… 이 늙은 방패가 할 일이었으니."
-L_A2M4_17,SC_A2_M4,Outro,CAST_IRONSIDE,"들어라, HAWKS 전원. 이 시간부로 부대장은 잭이다. 이건… 내 마지막 명령이다."
-L_A2M4_18,SC_A2_M4,Outro,CAST_PLAYER,"부대장님! IRONSIDE! 대답하세요!"
-L_A2M4_19,SC_A2_M4,Outro,CAST_BELL,"…IRONSIDE 신호 소실. 잭 소령, HAWKS 를 맡아라. 놈들의 본성 좌표를 기함 잔해에서 뽑아라. 이번엔 우리가 간다."
-L_A3M1_01,SC_A3_M1,Briefing,CAST_BELL,"기함 잔해에서 도약문을 노획했다. 회랑을 지나면 세라크 본성이다."
-L_A3M1_02,SC_A3_M1,Briefing,CAST_BELL,"회랑의 링 10개를 순서대로 지나야 도약이 유지된다. 하나라도 놓치면 끝이다."
-L_A3M1_03,SC_A3_M1,Briefing,CAST_JANE,"부대장님 첫 지휘네. 떨려?"
+L_A2M4_17,SC_A2_M4,Outro,CAST_IRONSIDE,"들어라, {ALLY} 전원. 이 시간부로 부대장은 잭이다. 이건… 내 마지막 명령이다."
+L_A2M4_18,SC_A2_M4,Outro,CAST_PLAYER,부대장님! IRONSIDE! 대답하세요!
+L_A2M4_19,SC_A2_M4,Outro,CAST_BELL,"…IRONSIDE 신호 소실. 잭 소령, {ALLY} 를 맡아라. 놈들의 본성 좌표를 기함 잔해에서 뽑아라. 이번엔 우리가 간다."
+L_A3M1_01,SC_A3_M1,Briefing,CAST_BELL,기함 잔해에서 도약문을 노획했다. 회랑을 지나면 세라크 본성이다.
+L_A3M1_02,SC_A3_M1,Briefing,CAST_BELL,회랑의 링 10개를 순서대로 지나야 도약이 유지된다. 하나라도 놓치면 끝이다.
+L_A3M1_03,SC_A3_M1,Briefing,CAST_JANE,부대장님 첫 지휘네. 떨려?
 L_A3M1_04,SC_A3_M1,Briefing,CAST_PLAYER,"IRONSIDE 라면 뭐라고 했을까. …앞만 보고 간다. 제인, RAVEN, 뒤를 맡아."
-L_A3M1_05,SC_A3_M1,Intro,CAST_NARRATOR,"3막 — 그분이 오기 전에"
-L_A3M1_06,SC_A3_M1,Intro,CAST_RAVEN,"매와 독수리가 같은 문으로 들어가는군. 상하이 결투 재경기는 저쪽에서 하자."
-L_A3M1_07,SC_A3_M1,Start,CAST_LANTERN,"도약문 개방. 첫 링 표시."
+L_A3M1_05,SC_A3_M1,Intro,CAST_NARRATOR,3막 — 그분이 오기 전에
+L_A3M1_06,SC_A3_M1,Intro,CAST_RAVEN,{ALLY_BIRD}와 {RIVAL_BIRD}가 같은 문으로 들어가는군. 상하이 결투 재경기는 저쪽에서 하자.
+L_A3M1_07,SC_A3_M1,Start,CAST_LANTERN,도약문 개방. 첫 링 표시.
 L_A3M1_08,SC_A3_M1,Half,CAST_JANE,"절반! 회랑이 흔들려, 서둘러!"
 L_A3M1_09,SC_A3_M1,Ally,CAST_RAVEN,"한 기 이탈! 멈추지 마, 부대장!"
-L_A3M1_10,SC_A3_M1,Win,CAST_LANTERN,"도약 완료… 신호가 약하다. 여기서부터는 너희 눈이 전부다."
-L_A3M1_11,SC_A3_M1,Lose,CAST_LANTERN,"회랑 붕괴. 귀환 신호…"
+L_A3M1_10,SC_A3_M1,Win,CAST_LANTERN,도약 완료… 신호가 약하다. 여기서부터는 너희 눈이 전부다.
+L_A3M1_11,SC_A3_M1,Lose,CAST_LANTERN,회랑 붕괴. 귀환 신호…
 L_A3M1_12,SC_A3_M1,Outro,CAST_NARRATOR,"보라색 하늘 아래, 세라크의 본성이 모습을 드러냈다."
 L_A3M1_13,SC_A3_M1,Outro,CAST_BELL,"도약 기장을 수여한다. …살아서 받아라, 전원."
-L_A3M2_01,SC_A3_M2,Briefing,CAST_BELL,"본성 궤도에 방공망이 겹겹이 깔려 있다. 방공 편대 16기를 걷어내라."
-L_A3M2_02,SC_A3_M2,Briefing,CAST_JANE,"센티널로 훑어봤어. 세 겹이야. 마지막 겹이 가장 두꺼워."
-L_A3M2_03,SC_A3_M2,Intro,CAST_BLAZE,"이번엔 진짜 정면이다. 다들 따라와!"
+L_A3M2_01,SC_A3_M2,Briefing,CAST_BELL,본성 궤도에 방공망이 겹겹이 깔려 있다. 방공 편대 16기를 걷어내라.
+L_A3M2_02,SC_A3_M2,Briefing,CAST_JANE,센티널로 훑어봤어. 세 겹이야. 마지막 겹이 가장 두꺼워.
+L_A3M2_03,SC_A3_M2,Intro,CAST_BLAZE,이번엔 진짜 정면이다. 다들 따라와!
 L_A3M2_04,SC_A3_M2,Intro,CAST_ANVIL,"BLAZE 랑 생각이 같아지다니, 큰일이네요."
 L_A3M2_05,SC_A3_M2,Start,CAST_LANTERN,"…LANTERN 중계 약함. 방공 1겹, 교전."
-L_A3M2_06,SC_A3_M2,Wave2,CAST_JANE,"2겹이야. 위아래로 갈라져 와."
-L_A3M2_07,SC_A3_M2,Wave3,CAST_RAVEN,"마지막 겹이다. 여섯. 길 뚫어!"
-L_A3M2_08,SC_A3_M2,Ally,CAST_VEGA,"한 명 잃었어… 계속 가."
-L_A3M2_09,SC_A3_M2,Win,CAST_JANE,"방공망 붕괴! 본진까지 길이 열렸어."
-L_A3M2_10,SC_A3_M2,Lose,CAST_LANTERN,"방공망을 넘지 못했다…"
+L_A3M2_06,SC_A3_M2,Wave2,CAST_JANE,2겹이야. 위아래로 갈라져 와.
+L_A3M2_07,SC_A3_M2,Wave3,CAST_RAVEN,마지막 겹이다. 여섯. 길 뚫어!
+L_A3M2_08,SC_A3_M2,Ally,CAST_VEGA,한 명 잃었어… 계속 가.
+L_A3M2_09,SC_A3_M2,Win,CAST_JANE,방공망 붕괴! 본진까지 길이 열렸어.
+L_A3M2_10,SC_A3_M2,Lose,CAST_LANTERN,방공망을 넘지 못했다…
 L_A3M2_11,SC_A3_M2,Outro,CAST_BELL,"잭 부대장, 중령 진급이다."
-L_A3M2_12,SC_A3_M2,Outro,CAST_JANE,"잭. 이 싸움 끝나면… 네 아버지 묘에 같이 가자. 인사드리고 싶어."
-L_A3M2_13,SC_A3_M2,Outro,CAST_PLAYER,"약속해. 꼭 같이 가자."
-L_A3M2_14,SC_A3_M2,Outro,CAST_BELL,"남은 건 본진을 감싼 방벽이다. 방벽 기함부터 떨어뜨려야 한다."
-L_A3M3_01,SC_A3_M3,Briefing,CAST_BELL,"본진은 방벽에 싸여 있다. 방벽을 만드는 건 기함 KEEPER 다. 놈을 떨어뜨려야 심장부로 가는 길이 열린다."
+L_A3M2_12,SC_A3_M2,Outro,CAST_JANE,잭. 이 싸움 끝나면… 네 아버지 묘에 같이 가자. 인사드리고 싶어.
+L_A3M2_13,SC_A3_M2,Outro,CAST_PLAYER,약속해. 꼭 같이 가자.
+L_A3M2_14,SC_A3_M2,Outro,CAST_BELL,남은 건 본진을 감싼 방벽이다. 방벽 기함부터 떨어뜨려야 한다.
+L_A3M3_01,SC_A3_M3,Briefing,CAST_BELL,본진은 방벽에 싸여 있다. 방벽을 만드는 건 기함 KEEPER 다. 놈을 떨어뜨려야 심장부로 가는 길이 열린다.
 L_A3M3_02,SC_A3_M3,Briefing,CAST_JANE,"내가 먼저 들어가서 방벽 약점을 찍을게. 센티널 일이야. 잭, 내 신호를 기다려."
-L_A3M3_03,SC_A3_M3,Briefing,CAST_PLAYER,"혼자 가는 건 반대야."
+L_A3M3_03,SC_A3_M3,Briefing,CAST_PLAYER,혼자 가는 건 반대야.
 L_A3M3_04,SC_A3_M3,Briefing,CAST_JANE,"부대장님, 명령은 이미 내리셨잖아요. …금방 와."
-L_A3M3_05,SC_A3_M3,Intro,CAST_KEEPER,"그분의 자리를 더럽히는 자들. 그분이 오시기 전에 정리하겠다."
-L_A3M3_06,SC_A3_M3,Intro,CAST_CIRCUIT,"방벽 신호 잡았어. 제인이 찍은 좌표 그대로야."
+L_A3M3_05,SC_A3_M3,Intro,CAST_KEEPER,그분의 자리를 더럽히는 자들. 그분이 오시기 전에 정리하겠다.
+L_A3M3_06,SC_A3_M3,Intro,CAST_CIRCUIT,방벽 신호 잡았어. 제인이 찍은 좌표 그대로야.
 L_A3M3_07,SC_A3_M3,Start,CAST_JANE,"좌표 전송! 잭, 지금이야!"
-L_A3M3_08,SC_A3_M3,Boss,CAST_LANTERN,"…방벽 기함 KEEPER 확인. 장갑 반응이 총사령관보다 크다!"
-L_A3M3_09,SC_A3_M3,Wave2,CAST_VEGA,"친위대 다섯! 기함을 감싸!"
-L_A3M3_10,SC_A3_M3,Half,CAST_JANE,"잭… 견인 광선에 잡혔어. 엔진이 안 먹혀. 기함 쪽으로 끌려가고 있어."
-L_A3M3_11,SC_A3_M3,Half,CAST_PLAYER,"버텨! 기함 공격을 멈추고 지금 그쪽으로—"
+L_A3M3_08,SC_A3_M3,Boss,CAST_LANTERN,…방벽 기함 KEEPER 확인. 장갑 반응이 총사령관보다 크다!
+L_A3M3_09,SC_A3_M3,Wave2,CAST_VEGA,친위대 다섯! 기함을 감싸!
+L_A3M3_10,SC_A3_M3,Half,CAST_JANE,잭… 견인 광선에 잡혔어. 엔진이 안 먹혀. 기함 쪽으로 끌려가고 있어.
+L_A3M3_11,SC_A3_M3,Half,CAST_PLAYER,버텨! 기함 공격을 멈추고 지금 그쪽으로—
 L_A3M3_12,SC_A3_M3,Half,CAST_RAVEN,"LANCER, 지금 돌아서면 방벽이 다시 닫힌다! 이 기회는 두 번 안 와!"
 L_A3M3_13,SC_A3_M3,Half,CAST_JANE,"잭, 들어. 나 때문에 멈추지 마. 넌 부대장이야. …사랑해. 무전 끊을게."
-L_A3M3_14,SC_A3_M3,Half,CAST_LANTERN,"HALO 무전 두절."
+L_A3M3_14,SC_A3_M3,Half,CAST_LANTERN,HALO 무전 두절.
 L_A3M3_15,SC_A3_M3,Ally,CAST_ANVIL,"한 기 떨어졌어요! 부대장, 계속 가요!"
-L_A3M3_16,SC_A3_M3,Win,CAST_KEEPER,"…늦었다. 그분은 이미… 오고 계신다…"
-L_A3M3_17,SC_A3_M3,Win,CAST_LANTERN,"방벽 기함 격추! 방벽 붕괴 시작!"
-L_A3M3_18,SC_A3_M3,Lose,CAST_KEEPER,"그분께 바칠 첫 제물이다."
+L_A3M3_16,SC_A3_M3,Win,CAST_KEEPER,…늦었다. 그분은 이미… 오고 계신다…
+L_A3M3_17,SC_A3_M3,Win,CAST_LANTERN,방벽 기함 격추! 방벽 붕괴 시작!
+L_A3M3_18,SC_A3_M3,Lose,CAST_KEEPER,그분께 바칠 첫 제물이다.
 L_A3M3_19,SC_A3_M3,Outro,CAST_LANTERN,"…HALO 기체 신호, 기함과 함께 소실."
-L_A3M3_20,SC_A3_M3,Outro,CAST_PLAYER,"제인…"
-L_A3M3_21,SC_A3_M3,Outro,CAST_RAVEN,"LANCER. 그녀가 열어 준 길이다. 헛되게 하지 마."
-L_A3M3_22,SC_A3_M3,Outro,CAST_BELL,"제인 대위에게 별빛 훈장을 추서한다. 잭 부대장에게도… 같은 훈장이다."
+L_A3M3_20,SC_A3_M3,Outro,CAST_PLAYER,제인…
+L_A3M3_21,SC_A3_M3,Outro,CAST_RAVEN,LANCER. 그녀가 열어 준 길이다. 헛되게 하지 마.
+L_A3M3_22,SC_A3_M3,Outro,CAST_BELL,제인 대위에게 별빛 훈장을 추서한다. 잭 부대장에게도… 같은 훈장이다.
 L_A3M4_01,SC_A3_M4,Briefing,CAST_BELL,"심장부까지 링 네 개. 마지막 링이 놈들의 심장, 본진 코어다."
-L_A3M4_02,SC_A3_M4,Briefing,CAST_BELL,"초대형 폭탄은 선봉기에만 실을 수 있다. 발사 거리는 코어 바로 앞. 쏘고 나서 빠져나올 시간은… 계산되지 않는다."
-L_A3M4_03,SC_A3_M4,Briefing,CAST_PLAYER,"선봉은 제가 갑니다. HAWKS 부대장의 마지막 명령입니다."
-L_A3M4_04,SC_A3_M4,Briefing,CAST_RAVEN,"…재경기는 결국 못 하겠군."
-L_A3M4_05,SC_A3_M4,Intro,CAST_NARRATOR,"궤도 위에서 제인의 장례가 치러졌다. 그녀의 헬멧은 별들 사이로 천천히 떠나갔다."
+L_A3M4_02,SC_A3_M4,Briefing,CAST_BELL,초대형 폭탄은 선봉기에만 실을 수 있다. 발사 거리는 코어 바로 앞. 쏘고 나서 빠져나올 시간은… 계산되지 않는다.
+L_A3M4_03,SC_A3_M4,Briefing,CAST_PLAYER,선봉은 제가 갑니다. {ALLY} 부대장의 마지막 명령입니다.
+L_A3M4_04,SC_A3_M4,Briefing,CAST_RAVEN,…재경기는 결국 못 하겠군.
+L_A3M4_05,SC_A3_M4,Intro,CAST_NARRATOR,궤도 위에서 제인의 장례가 치러졌다. 그녀의 헬멧은 별들 사이로 천천히 떠나갔다.
 L_A3M4_06,SC_A3_M4,Intro,CAST_PLAYER,"제인. 네가 연 길, 끝까지 간다."
-L_A3M4_07,SC_A3_M4,Intro,CAST_VEGA,"HAWKS 전원, 부대장 길을 연다!"
-L_A3M4_08,SC_A3_M4,Intro,CAST_AURORA,"EAGLES 도. 오늘은 같은 날개다."
-L_A3M4_09,SC_A3_M4,Start,CAST_LANTERN,"…마지막 중계다. 심장부 돌입. 행운을 빈다."
-L_A3M4_10,SC_A3_M4,Half,CAST_KESTREL,"절반! 코어가 보여요!"
+L_A3M4_07,SC_A3_M4,Intro,CAST_VEGA,"{ALLY} 전원, 부대장 길을 연다!"
+L_A3M4_08,SC_A3_M4,Intro,CAST_AURORA,{RIVAL} 도. 오늘은 같은 날개다.
+L_A3M4_09,SC_A3_M4,Start,CAST_LANTERN,…마지막 중계다. 심장부 돌입. 행운을 빈다.
+L_A3M4_10,SC_A3_M4,Half,CAST_KESTREL,절반! 코어가 보여요!
 L_A3M4_11,SC_A3_M4,Ally,CAST_MISTRAL,"한 기 떨어졌어! 잭, 멈추지 마!"
 L_A3M4_12,SC_A3_M4,Win,CAST_PLAYER,"코어 조준… 초대형 폭탄, 발사!"
-L_A3M4_13,SC_A3_M4,Win,CAST_RAVEN,"LANCER! 빠져나와! 빨리!"
+L_A3M4_13,SC_A3_M4,Win,CAST_RAVEN,LANCER! 빠져나와! 빨리!
 L_A3M4_14,SC_A3_M4,Win,CAST_PLAYER,"…늦었어. 다들, 집으로 가. 아버지, 제인… 지금 갈게."
-L_A3M4_15,SC_A3_M4,Lose,CAST_VEGA,"부대장… 길이 닫혔어요."
-L_A3M4_16,SC_A3_M4,Outro,CAST_NARRATOR,"섬광이 세라크의 본성을 삼켰다. 연합 편대는 무너지는 하늘을 뚫고 도약문으로 돌아왔다. 한 기가 모자랐다."
+L_A3M4_15,SC_A3_M4,Lose,CAST_VEGA,부대장… 길이 닫혔어요.
+L_A3M4_16,SC_A3_M4,Outro,CAST_NARRATOR,섬광이 세라크의 본성을 삼켰다. 연합 편대는 무너지는 하늘을 뚫고 도약문으로 돌아왔다. 한 기가 모자랐다.
 L_A3M4_17,SC_A3_M4,Outro,CAST_RAVEN,"…재경기는 내 패배로 해 두지. 잘 가라, LANCER."
-L_A3M4_18,SC_A3_M4,Outro,CAST_BELL,"잭 대령 추서. 지구 명예 훈장을 추서한다. 그는 이제 모든 나라의 영웅이다."
+L_A3M4_18,SC_A3_M4,Outro,CAST_BELL,잭 대령 추서. 지구 명예 훈장을 추서한다. 그는 이제 모든 나라의 영웅이다.
 L_A3M4_19,SC_A3_M4,Outro,CAST_NARRATOR,"그날, 서울과 런던과 뉴욕과 상하이의 하늘에 같은 노래가 울렸다. 사람들은 한 조종사의 이름을 불렀다. 잭."
-L_A3M4_20,SC_A3_M4,Outro,CAST_LANTERN,"…깊은 우주에서 신호. 아주 멀다. 그분은… 아직 오는 중이다."
-L_A3M4_21,SC_A3_M4,Outro,CAST_NARRATOR,"— 끝"
+L_A3M4_20,SC_A3_M4,Outro,CAST_LANTERN,…깊은 우주에서 신호. 아주 멀다. 그분은… 아직 오는 중이다.
+L_A3M4_21,SC_A3_M4,Outro,CAST_NARRATOR,— 끝

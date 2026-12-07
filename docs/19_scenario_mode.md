@@ -1,6 +1,6 @@
 # 19. 시나리오 모드 (캠페인) — 주인공 잭 · 3막 13미션
 
-> 결정 기록: [14 D-42 · D-43](14_open_questions.md) · 데이터: `Config/DataTables/DT_Scenario.csv` · `DT_ScenarioCast.csv` · `DT_ScenarioLine.csv` ([17 §17.19](17_data_schema.md))
+> 결정 기록: [14 D-42 · D-43 · D-44](14_open_questions.md) · 데이터: `Config/DataTables/DT_Scenario.csv` · `DT_ScenarioCast.csv` · `DT_ScenarioLine.csv` ([17 §17.19](17_data_schema.md))
 > 영화 대본 형식(씬·지문·상황별 대사): [20 시나리오 대본](20_scenario_screenplay.md)
 > 작성 2026-12-07 · **D-43 개편** 같은 날 (사용자 구상 — 주인공 잭, 1군·2군, 진급과 훈장). 이름(부대 제외)·대사는 전부 **가제**입니다. 화면 문구는 CSV 에서만 읽으므로 코드를 고치지 않고 바꿀 수 있습니다.
 
@@ -15,7 +15,8 @@
 | 보상 | 미션 성공마다 경기 완료 XP + 격추 XP, **첫 클리어만** 미션 보너스(XP·Sky Coin, `DT_Scenario`) |
 | 진급·훈장 | 미션마다 잭이 받는 **계급(`Rank`) 또는 훈장(`Medal`)** — 브리핑 정보판 · 결과 화면 · 홈 부제("주인공 잭 · 현재 계급")에 표시. **표시만** 하고 보상·성능과 무관(P8) |
 | 연출 | 브리핑(홈 화면) → 도입 컷신(레터박스 자막) → 카운트다운 → 미션 중 무전 자막 → 성공/실패 컷신 → 결과 화면 |
-| 플레이어 | **주인공 잭 (콜사인 LANCER, HAWKS 뱅가드)** — 시나리오에서는 프로필 콜사인과 상관없이 늘 잭입니다. 고른 기체로 날고, 외형은 잭 모델이 생길 때까지 고른 조종사 그대로 (D-43 미결정 ①) |
+| 소속 부대 선택 | **시나리오 첫 화면에서 지원 부대를 고름** (D-44) — HAWKS 를 고르면 적(라이벌)은 EAGLES, EAGLES 를 고르면 적은 HAWKS. 부대 이름·콜사인·진영·상징 새·꼬리 엠블럼이 서로 바뀌고 인물·이야기는 그대로. 홈 시나리오 페이지의 [부대 변경]으로 언제든 바꿈, 진행 기록은 하나 |
+| 플레이어 | **주인공 잭 (콜사인 LANCER, 고른 부대의 뱅가드)** — 시나리오에서는 프로필 콜사인과 상관없이 늘 잭입니다. 고른 기체로 날고, 외형은 잭 모델이 생길 때까지 고른 조종사 그대로 (D-43 미결정 ①) |
 
 > ⚠️ FPG.md §3 "v1.0 에 안 하는 것" 목록에 **스토리 캠페인**이 있었습니다. 2026-12-07 사용자 요청으로 이 범위를 바꿨습니다 (D-42). P2(싱글을 단독으로 팔릴 완성도로)와는 같은 방향입니다.
 
@@ -25,6 +26,8 @@
 
 **주인공 잭** — 미국인 남성, 25세. 캡틴 아메리카 같은 체격. 아버지는 전쟁에서 전사한 전투기 조종사. 가족은 반대했지만 추가 징병 소식을 듣고 자원했다. **2군 뱅가드 말단**에서 시작해 1막 끝 1군 에이스, 2막 끝 부대장, 3막 끝 전사해 세계의 영웅이 된다.
 **제인** — HAWKS 1군 센티널, 27세. 잭의 교관. 1막 중반 포로가 됐다가 잭에게 구출되고 그를 사랑하게 된다. 3막에서 적에게 붙잡히자 무전을 끊고 스스로를 내준다.
+
+> 아래 표는 **HAWKS 를 고른 경우**입니다. EAGLES 를 고르면 잭·제인·IRONSIDE 쪽이 EAGLES(북방 동맹, 독수리), RAVEN·GRIMM 쪽이 HAWKS(자유 연합, 매)가 됩니다 (D-44). 데이터에서는 부대를 `ALLY`·`RIVAL` 로만 적고 이름은 토큰(`{ALLY}`·`{RIVAL}` …)으로 씁니다 ([17 §17.19](17_data_schema.md)).
 
 부대마다 **1군·2군**이 있고, 군마다 팀전 역할 5종([D-40](14_open_questions.md))이 하나씩입니다 (`DT_ScenarioCast` `Role`).
 
@@ -86,7 +89,7 @@
 ## 19.4 연출 단계
 
 ```
-홈 → 시나리오 → [막 선택] → [미션 선택: 잠김/열림/클리어] → 브리핑(대사 + 목표·아군·맵)
+홈 → 시나리오 → (처음 한 번) 지원 부대 선택 HAWKS / EAGLES → [막 선택] → [미션 선택: 잠김/열림/클리어] → 브리핑(대사 + 목표·아군·맵)
   → 출격 → 로딩 → 도입 컷신(레터박스 자막, Enter 다음 · Backspace 건너뛰기)
   → 카운트다운 3·2·1 → 미션 (무전 자막: 시작 · 파상 · 에이스 등장 · 남은 시간 · 아군 격추 등)
   → 성공: 성공 컷신 → 결과(시간·격추·첫 클리어 보상·다음 미션 해금) → [다음 미션] [다시 하기] [시나리오로]
@@ -120,10 +123,11 @@
 | 규칙 (해금·파상·링 경로·데이터 검사) | `Source/FPG/Gameplay/FPGScenario.h/.cpp` — 순수 함수 |
 | 미션 진행 (윙맨·적·링·거점·대사·판정·기록·보상) | `Source/FPG/Gameplay/FPGScenarioDirector.h/.cpp` (`AFPGScenarioDirector`) |
 | 화면 (홈 시나리오 페이지 · 미션 HUD · 컷신 막 · 결과) | `Source/FPG/UI/FPGScenarioScreens.h/.cpp` |
-| 진행 저장 | `UFPGProfileSave` v5 `ScenarioRecords` · `UFPGProfileSubsystem::RecordScenarioClear` |
+| 진행 저장 | `UFPGProfileSave` v5 `ScenarioRecords` · `UFPGProfileSubsystem::RecordScenarioClear` · v6 `ScenarioFaction` (`SetScenarioFaction`, D-44) |
+| 소속 부대 | 표 `DT_ScenarioFaction` · 규칙 `FPGScenario::ResolveFactions`·`ApplyFactions`·`CastSquadron` · 선택 화면 `UFPGScenarioMenuWidget::BuildFactionPicker` · 자동 실행 `run_scenario.ps1 -Faction EAGLES` |
 | 출격 | 홈 → `AFPGFrontEndGameMode::LaunchScenario` → URL `?FPGPlayMode=Scenario?FPGPlayMap=<맵>?FPGMission=<ID>` → `AFPGAircraftPawn::StartAfterLoading` 이 진행자를 세움. 결과의 "시나리오로" = `?FPGHomePage=Scenario` |
 | 자동 테스트 | `FPG.Scenario.Data`(13미션 5·4·4 · 미션마다 진급/훈장 · 주인공 잭 · 제인 센티널 · 유언 대사) `· Unlock · Parse · Rings · Reward` · 실제 실행 `.\Tools\run_scenario.ps1 [-Missions SC_A1_M1,...] [-All] [-God]` (자동 조종 · `-God` = 플레이어 체력 자동 회복 · 컷신 짧게 · 장면마다 스크린샷 · 세이브 안 건드림 · 로그 "시나리오 보고서") |
-| 홈 화면 촬영 | `-FPGMenuShot` 15번 `15_scenario` |
+| 홈 화면 촬영 | `-FPGMenuShot` 15번 `15_scenario` · 16번 `16_scenario_faction`(부대 선택) · 17번 `17_scenario_eagles`(EAGLES 를 고른 브리핑) |
 
 ## 19.7 아직 안 정한 것
 

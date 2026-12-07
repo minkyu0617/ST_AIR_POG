@@ -169,6 +169,8 @@ private:
 	bool bTestMode = false;
 	bool bTestGod = false;
 	FString MapId;
+	/** 플레이어가 고른 소속 부대와 라이벌 (D-44) — 문구 토큰 · 엠블럼 */
+	FPGScenario::FFactions Factions;
 
 	TArray<FActor> Actors;
 	TArray<int32> Waves;

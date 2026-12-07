@@ -7,6 +7,17 @@ missions = list(csv.DictReader(open(dt / "DT_Scenario.csv", encoding="utf-8")))
 cast = {r["Id"]: r for r in csv.DictReader(open(dt / "DT_ScenarioCast.csv", encoding="utf-8"))}
 lines = list(csv.DictReader(open(dt / "DT_ScenarioLine.csv", encoding="utf-8")))
 missions.sort(key=lambda r: (int(r["Act"]), int(r["Order"])))
+# D-44 — 문구의 부대 토큰은 기본 선택(HAWKS = 우리, EAGLES = 라이벌)으로 풀어서 씀
+fac = {r["Id"]: r for r in csv.DictReader(open(dt / "DT_ScenarioFaction.csv", encoding="utf-8"))}
+def fx(t, ally="HAWKS", rival="EAGLES"):
+    for pre, row in (("ALLY", fac[ally]), ("RIVAL", fac[rival])):
+        t = (t.replace("{%s_NATION}" % pre, row["Nation"]).replace("{%s_BIRD}" % pre, row["Bird"])
+              .replace("{%s_CS}" % pre, row["Callsign"]).replace("{%s}" % pre, row["Unit"]))
+    return t
+for r in lines: r["Text"] = fx(r["Text"])
+for r in cast.values(): r["Title"] = fx(r["Title"])
+for r in missions:
+    for c in ("Summary", "Title", "ActTitle"): r[c] = fx(r[c])
 
 def who(cid):
     if cid == "CAST_PLAYER": return "잭"
@@ -162,6 +173,7 @@ w("| `해설 (V.O.)` | 화면 밖 목소리 |")
 w("| `[조건: …]` | 미션 중 대사가 나오는 때 (데이터 Trigger `Start · Wave2 · Wave3 · Boss · Half · Danger · Ally`) |")
 w("| `── 성공 시 ──` / `── 실패 시 ──` | 결과 분기. 실패하면 결과 화면으로 가고 엔딩 장면(Outro)은 나오지 않습니다 |")
 w("| `자막:` | 화면 가운데 큰 글씨 (막 제목) |")
+w("| 부대 이름 | 이 대본은 **HAWKS 를 고른 경우**로 씁니다. 시나리오 첫 화면에서 EAGLES 를 고르면 HAWKS↔EAGLES, 매↔독수리, 자유 연합↔북방 동맹이 서로 바뀝니다 (D-44, 인물·이야기는 그대로) |")
 w("| 🎖 | 이 미션을 깨면 잭이 받는 진급·훈장 (`DT_Scenario` `Rank` · `Medal`) |")
 w("")
 w(f"⚠️ **대사의 원본은 `Config/DataTables/DT_ScenarioLine.csv` 입니다.** 이 문서는 그 CSV {len(lines)}줄을 그대로 옮겨 만들었습니다. 대사를 고칠 때는 CSV 를 고친 뒤 `py Tools/gen_scenario_screenplay.py . docs/20_scenario_screenplay.md` 로 이 문서를 다시 만드세요 (지문은 그 스크립트 안에 있음).")
@@ -180,17 +192,17 @@ w("| 인물 | 한 줄 묘사 |\n|---|---|")
 w("| **잭** (LANCER) | 미국인 남성, 25세. 넓은 어깨와 곧은 등 — 정의감과 체격을 함께 갖춘 군인. 아버지는 전쟁에서 전사한 전투기 조종사. 가족은 반대했지만 추가 징병 소식을 듣고 자원했다. 2군 뱅가드 말단에서 시작해 미션마다 진급·훈장을 받는다 |")
 w("| **제인** (HALO) | HAWKS 1군 센티널, 27세. 아름답고 냉정한 실력파 조종사이자 잭의 교관. 포로가 됐다가 잭에게 구출된 뒤 그를 사랑하게 된다 |")
 w("")
-for fac, title in (("HAWKS", "HAWKS (매 부대, 자유 연합)"), ("EAGLES", "EAGLES (독수리 부대, 북방 동맹)")):
+for side, title in (("ALLY", "HAWKS (매 부대, 자유 연합) — 기본 선택에서 잭의 부대"), ("RIVAL", "EAGLES (독수리 부대, 북방 동맹) — 기본 선택에서 라이벌")):
     w(f"### {title}")
     w("")
     w("| 편성 | 역할 | 콜사인 · 이름 | 기체 | 직함 |\n|---|---|---|---|---|")
     for cid, r in cast.items():
-        if r["Faction"] != fac: continue
+        if r["Faction"] != side: continue
         grp = "1군" if "1군" in r["Title"] or "부대장" in r["Title"] else ("2군" if "2군" in r["Title"] else ("2군 (잭)" if cid == "CAST_PLAYER" else "—"))
         if cid == "CAST_PLAYER": grp = "2군 → 1군"
         role = r["Role"].replace("ROLE_", "")
         w(f"| {grp} | {role} | **{r['Callsign']}** · {r['Name']} | {r['Aircraft'].replace('AIRCRAFT_', '') or '고른 기체'} | {r['Title']} |")
-    if fac == "EAGLES":
+    if side == "RIVAL":
         w("| 2군 | 5역할 | (이름 없음) | — | 대사 없는 편대원 |")
     w("")
 w("### 지휘부 · 세라크")
@@ -198,7 +210,7 @@ w("")
 w("| 인물 | 소속 | 한 줄 묘사 |\n|---|---|---|")
 for cid in ("CAST_BELL", "CAST_LANTERN", "CAST_CITADEL", "CAST_VARKAS", "CAST_KEEPER"):
     r = cast[cid]
-    w(f"| **{r['Callsign']}** {('· ' + r['Name']) if r['Name'] else ''} | {r['Faction']} | {r['Title']} |")
+    w(f"| **{r['Callsign']}** {('· ' + r['Name']) if r['Name'] else ''} | {({'ALLY_HQ': '자유 연합 사령부', 'RIVAL_HQ': '북방 동맹 사령부', 'SERAK': '세라크'}).get(r['Faction'], r['Faction'])} | {r['Title']} |")
 w("| **\"그분\"** | SERAK | 끝까지 모습을 드러내지 않는다 (후속 떡밥) |")
 w("")
 w("## 3. 잭의 궤적 — 진급과 훈장")
