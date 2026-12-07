@@ -23,14 +23,16 @@ FONT_B = "C:/Windows/Fonts/malgunbd.ttf"
 
 # 콜사인 → (나이·출신, 키, 외형 한 줄, 성격 한 줄). docs/21 §21.2 와 같게 유지.
 NOTES = {
-    "LANCER": ("25 · 미국", "188cm", "짧은 금발 · 면도 · 각진 턱 · 넓은 가슴", "2군 말단에서 세계의 영웅까지 — 주인공"),
-    "HALO": ("27", "171cm", "짙은 밤색 머리를 올려 묶음", "잭의 교관. 엄격하지만 끝내 마음을 연다"),
-    "IRONSIDE": ("52", "185cm", "반백 버즈 컷 · 짧은 수염", "말수 적은 부대장. 잭 대신 사격을 맞는다"),
+    "LANCER": ("25 · 미국", "188cm", "짧은 짙은 금발 · 옅은 수염 · 넓은 어깨·가슴, 좁은 허리", "2군 말단에서 세계의 영웅까지 — 주인공"),
+    "HALO": ("27", "170cm", "올려 묶은 밤색 머리 · 날씬한 글래머 체형", "잭의 교관. 잭 대신 미사일을 맞는다"),
+    "IRONSIDE": ("52", "185cm", "반백 버즈 컷 · 짧은 수염 · 단단한 체격", "말수 적은 부대장. 잭 대신 사격을 맞는다"),
     "DUKE": ("29", "183cm", "짧은 웨이브 · 짧은 수염", "자신만만한 1군 뱅가드 선배"),
     "BOULDER": ("30 · 한국", "186cm", "검은 버즈 컷 · 큰 덩치", "느긋한 헤일스톰. 2군의 버팀목"),
     "PATCH": ("26", "164cm", "짧은 붉은 머리", "정비 담당. 점검표 없이는 못 띄운다"),
     "GRIMM": ("55", "191cm", "숱 적은 잿빛 머리 · 턱수염", "라이벌 부대장. 차갑고 계산적"),
-    "BELL": ("61", "178cm", "넘긴 백발 · 콧수염", "항공군 중장. 잭에게 계급을 달아 준다"),
+    "BELL": ("61", "180cm", "짧은 흰머리 · 흰 수염", "항공군 중장. 잭에게 계급을 달아 준다"),
+    "MIRAGE": ("28", "185cm", "흐트러진 짙은 갈색 머리 · 각진 턱 · 마르고 큰 키", "제인을 좋아한 작전 장교. 질투로 경로를 넘기고 망명"),
+    "WREN": ("26", "162cm", "웨이브진 금발 · 둥근 얼굴선 · 굴곡 있는 체형", "관제 장교. 다니엘을 짝사랑해 그를 따라간다"),
 }
 ORDER = list(NOTES)
 TOKENS = {"{ALLY}": "HAWKS", "{RIVAL}": "EAGLES", "{ALLY_NATION}": "자유 연합", "{RIVAL_NATION}": "북방 동맹"}
@@ -43,6 +45,8 @@ def cast():
             t = r["Title"]
             for k, v in TOKENS.items():
                 t = t.replace(k, v)
+            if r["Callsign"] in rows:   # 망명 뒤 모습(…_X)은 같은 콜사인 — 처음 행(원래 소속)을 씀
+                continue
             rows[r["Callsign"]] = dict(name=r["Name"], title=t, color="#" + r["Color"])
     return rows
 
@@ -103,13 +107,14 @@ def main():
         im = card(cs, rows[cs])
         im.save(os.path.join(OUT, f"FPG_Scenario_Sheet_{cs}.png"))
         cards.append((cs, rows[cs]))
-    # 한 장 모음: 전신 4×2
+    # 한 장 모음: 전신 COLS×2
+    COLS = (len(cards) + 1) // 2
     W, H, T = 360, 560, 64
-    sheet = Image.new("RGB", (W * 4, (H + T) * 2), (10, 12, 16))
+    sheet = Image.new("RGB", (W * COLS, (H + T) * 2), (10, 12, 16))
     d = ImageDraw.Draw(sheet)
     fb, f = ImageFont.truetype(FONT_B, 24), ImageFont.truetype(FONT, 16)
     for i, (cs, info) in enumerate(cards):
-        x, y = (i % 4) * W, (i // 4) * (H + T)
+        x, y = (i % COLS) * W, (i // COLS) * (H + T)
         body = os.path.join(SHOTS, f"FPG_Pilot_{cs}_body.png")
         if os.path.exists(body):
             sheet.paste(fit(Image.open(body).convert("RGB"), W, H), (x, y))
@@ -119,10 +124,10 @@ def main():
     sheet.save(os.path.join(OUT, "FPG_Scenario_Cast.png"))
     # 얼굴 모음
     FW = 320
-    faces = Image.new("RGB", (FW * 4, (FW + 40) * 2), (10, 12, 16))
+    faces = Image.new("RGB", (FW * COLS, (FW + 40) * 2), (10, 12, 16))
     d = ImageDraw.Draw(faces)
     for i, (cs, info) in enumerate(cards):
-        x, y = (i % 4) * FW, (i // 4) * (FW + 40)
+        x, y = (i % COLS) * FW, (i // COLS) * (FW + 40)
         face = os.path.join(SHOTS, f"FPG_Pilot_{cs}_face.png")
         if os.path.exists(face):
             faces.paste(fit(Image.open(face).convert("RGB"), FW, FW), (x, y))
