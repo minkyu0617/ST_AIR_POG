@@ -75,6 +75,7 @@ namespace
 		if (Id == TEXT("DISTANCE"))  { return LOCTEXT("Xp_Dist", "비행 거리"); }
 		if (Id == TEXT("RECORD"))    { return LOCTEXT("Xp_Record", "신기록"); }
 		if (Id == TEXT("DAILY_WIN")) { return LOCTEXT("Xp_Daily", "오늘 첫 승리"); }
+		if (Id == TEXT("MISSION"))   { return LOCTEXT("Xp_Mission", "미션 첫 클리어"); }
 		return FText::FromName(Id);
 	}
 }

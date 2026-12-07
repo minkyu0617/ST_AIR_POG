@@ -16,6 +16,7 @@ class UFPGResultsWidget;
 class UFPGScreenWidget;
 class UFPGTeamHudWidget;
 class UFPGTutorialWidget;
+class UFPGScenarioHudWidget;
 
 UCLASS()
 class FPG_API AFPGHUD : public AFPGDebugHUD
@@ -29,6 +30,9 @@ public:
 
 	/** 5:5 팀전 판 정보 화면 (AFPGTeamMatchDirector 가 경기를 시작할 때 부름). */
 	void ShowTeamHud();
+
+	/** 시나리오 미션 화면 — 목표 · 무전 · 컷신 (AFPGScenarioDirector 가 미션을 시작할 때 부름, D-42). */
+	void ShowScenarioHud();
 
 	/** ESC — 일시정지 메뉴 (docs/09 §9.1). 로딩 중·결과 화면에서는 무시합니다. */
 	void TogglePauseMenu();
@@ -80,6 +84,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UFPGScreenWidget> ResultsWidget;
 	UPROPERTY(Transient) TObjectPtr<UFPGTeamHudWidget> TeamHudWidget;
 	UPROPERTY(Transient) TObjectPtr<UFPGTutorialWidget> TutorialWidget;
+	UPROPERTY(Transient) TObjectPtr<UFPGScenarioHudWidget> ScenarioHudWidget;
 
 	void ShowCountdown();
 	void ShowResults();

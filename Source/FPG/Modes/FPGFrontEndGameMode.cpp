@@ -2,6 +2,9 @@
 #include "Squadron/FPGSquadronSubsystem.h"
 
 #include "Core/Services/FPGProfileSubsystem.h"
+#include "Core/Services/FPGDataRegistry.h"
+#include "Core/Types/FPGDataRowTypes.h"
+#include "Gameplay/FPGScenario.h"
 #include "UI/FPGMenuWidget.h"
 #include "UI/FPGTitleWidget.h"
 
@@ -42,6 +45,34 @@ void AFPGFrontEndGameMode::OpenHome(const UObject* WorldContext, bool bToLobby)
 	UGameplayStatics::SetGamePaused(WorldContext, false);
 	UGameplayStatics::OpenLevel(WorldContext, FName(PlayLevel), /*bAbsolute=*/true,
 		FString::Printf(TEXT("game=%s%s"), HomeGameModePath, bToLobby ? TEXT("?FPGHomePage=Lobby") : TEXT("")));
+}
+
+void AFPGFrontEndGameMode::OpenScenarioHome(const UObject* WorldContext)
+{
+	UGameplayStatics::SetGamePaused(WorldContext, false);
+	UGameplayStatics::OpenLevel(WorldContext, FName(PlayLevel), /*bAbsolute=*/true,
+		FString::Printf(TEXT("game=%s?FPGHomePage=Scenario"), HomeGameModePath));
+}
+
+void AFPGFrontEndGameMode::LaunchScenario(const UObject* WorldContext, FName MissionId)
+{
+	const UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+	const UGameInstance* GI = World ? World->GetGameInstance() : nullptr;
+	const UFPGDataRegistry* Reg = GI ? GI->GetSubsystem<UFPGDataRegistry>() : nullptr;
+	const FFPGScenarioRow* Row = Reg ? Reg->FindScenario(MissionId) : nullptr;
+	if (!Row) { UE_LOG(LogTemp, Warning, TEXT("FPG: 시나리오 미션 %s 없음"), *MissionId.ToString()); return; }
+	FName Aircraft = TEXT("AIRCRAFT_FALCON");
+	FName Paint = TEXT("PAINT_DEFAULT");
+	if (const UFPGProfileSubsystem* Profiles = UFPGProfileSubsystem::Get(WorldContext))
+	{
+		if (Profiles->IsAircraftUnlocked(Profiles->GetProfile()->AircraftId)) { Aircraft = Profiles->GetProfile()->AircraftId; }
+		Paint = Profiles->GetPaint();
+	}
+	if (UFPGGameFlowSubsystem* Flow = UFPGGameFlowSubsystem::Get(WorldContext)) { Flow->bLaunchedFromLobby = false; }
+	const UFPGSquadronSubsystem* Squadrons = UFPGSquadronSubsystem::Get(WorldContext);
+	OpenMatch(WorldContext, FString::Printf(TEXT("game=%s?FPGPlayMode=%s?FPGPlayMap=%s?FPGPlayAircraft=%s?FPGPlayPaint=%s?FPGMission=%s%s"),
+		PlayGameModePath, FPGScenario::ModeId(), *Row->MapId.ToString(), *Aircraft.ToString(), *Paint.ToString(), *MissionId.ToString(),
+		Squadrons ? *Squadrons->BuildPlayUrlOptions() : TEXT("")));
 }
 
 void AFPGFrontEndGameMode::LaunchMatch(const UObject* WorldContext)
@@ -106,13 +137,16 @@ void AFPGFrontEndPlayerController::BeginPlay()
 
 	const AGameModeBase* GM = GetWorld()->GetAuthGameMode();
 	const FString Options = GM ? GM->OptionsString : FString();
-	const bool bToLobby = UGameplayStatics::ParseOption(Options, TEXT("FPGHomePage")) == TEXT("Lobby");
+	const FString HomePage = UGameplayStatics::ParseOption(Options, TEXT("FPGHomePage"));
+	const bool bToScenario = HomePage == TEXT("Scenario");
+	const bool bToLobby = HomePage == TEXT("Lobby") || bToScenario;   // 둘 다 타이틀을 건너뜀
 
 	Menu = CreateWidget<UFPGMenuWidget>(this, UFPGMenuWidget::StaticClass(), TEXT("FPGHome"));
 	if (Menu)
 	{
 		Menu->AddToViewport(10);
-		if (bToLobby) { Menu->OpenLobby(); }
+		if (bToScenario) { Menu->OpenScenario(); }
+		else if (bToLobby) { Menu->OpenLobby(); }
 	}
 
 	// 타이틀은 부팅 후 첫 홈에서만 (경기·로비에서 돌아올 때는 바로 홈)
@@ -251,7 +285,7 @@ void AFPGFrontEndPlayerController::TakeNextShot()
 		TEXT("1_play"), TEXT("2_pilot_profile"), TEXT("3_pilot_aircraft"), TEXT("4_pilot_loadout"),
 		TEXT("5_env_graphics"), TEXT("6_env_sound"), TEXT("7_env_controls"),
 		TEXT("8_lobby"), TEXT("9_lobby_ready"), TEXT("10_practice"), TEXT("11_pilot_select"), TEXT("12_pilot_squadron"),
-		TEXT("13_lobby_team_select"), TEXT("14_lobby_team_select_role") };
+		TEXT("13_lobby_team_select"), TEXT("14_lobby_team_select_role"), TEXT("15_scenario") };
 	constexpr int32 NumShots = static_cast<int32>(UE_ARRAY_COUNT(Names));
 
 	const int32 Index = ShotStep / 2;

@@ -58,13 +58,25 @@ struct FFPGPilotOutfit
 	UPROPERTY() FName SuitId;
 };
 
+/** 시나리오 미션 하나의 기록 (D-42, docs/19). 클리어 1회 이상이면 다음 미션이 열립니다. */
+USTRUCT()
+struct FFPGScenarioRecord
+{
+	GENERATED_BODY()
+
+	UPROPERTY() int32 Clears = 0;
+	/** 최단 성공 시간 (초). 0 = 기록 없음. */
+	UPROPERTY() float BestTimeSec = 0.f;
+	UPROPERTY() int32 BestKills = 0;
+};
+
 UCLASS()
 class FPG_API UFPGProfileSave : public USaveGame
 {
 	GENERATED_BODY()
 
 public:
-	static constexpr int32 CurrentVersion = 4;
+	static constexpr int32 CurrentVersion = 5;
 
 	/** 반드시 첫 필드 (docs/17 §17.9). */
 	UPROPERTY() int32 SaveVersion = CurrentVersion;
@@ -107,4 +119,9 @@ public:
 	UPROPERTY() bool bTutorialDone = false;
 	/** 첫 출격 때 "조작 연습" 여부를 이미 물었는가. */
 	UPROPERTY() bool bAskedPractice = false;
+
+	// ── v5: 시나리오 모드 진행 (D-42, docs/19) — 값을 바꾸는 곳은 UFPGProfileSubsystem::RecordScenarioClear 하나 (P3) ──
+	UPROPERTY() TMap<FName, FFPGScenarioRecord> ScenarioRecords;
+	/** 시나리오 화면을 다시 열 때 고르고 있던 미션. */
+	UPROPERTY() FName LastScenarioMission;
 };

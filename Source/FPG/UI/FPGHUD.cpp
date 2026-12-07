@@ -5,6 +5,8 @@
 #include "UI/FPGHudWidget.h"
 #include "UI/FPGTeamScreens.h"
 #include "Gameplay/FPGTeamMatchDirector.h"
+#include "Gameplay/FPGScenarioDirector.h"
+#include "UI/FPGScenarioScreens.h"
 #include "Core/Services/FPGProfileSubsystem.h"
 #include "Modes/FPGFrontEndGameMode.h"
 #include "Items/FPGItemPhotoBooth.h"
@@ -17,6 +19,7 @@
 
 #include "Containers/Ticker.h"
 #include "Engine/GameInstance.h"
+#include "GameFramework/GameModeBase.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
@@ -95,6 +98,15 @@ void AFPGHUD::ShowTeamHud()
 	if (TeamHudWidget) { TeamHudWidget->AddToViewport(5); }
 }
 
+void AFPGHUD::ShowScenarioHud()
+{
+	APlayerController* PC = GetOwningPlayerController();
+	if (ScenarioHudWidget || !PC) { return; }
+	if (HudWidget) { HudWidget->SetDistancePanelVisible(false); }   // 같은 자리에 미션 목표 판
+	ScenarioHudWidget = CreateWidget<UFPGScenarioHudWidget>(PC, UFPGScenarioHudWidget::StaticClass(), TEXT("FPGScenarioHud"));
+	if (ScenarioHudWidget) { ScenarioHudWidget->AddToViewport(5); }
+}
+
 void AFPGHUD::ShowCountdown()
 {
 	APlayerController* PC = GetOwningPlayerController();
@@ -109,6 +121,9 @@ void AFPGHUD::ShowTutorialIfNeeded()
 	const UFPGProfileSubsystem* Profiles = UFPGProfileSubsystem::Get(this);
 	if (TutorialWidget || !PC || !Profiles) { return; }
 	const bool bForce = FParse::Param(FCommandLine::Get(), TEXT("FPGFlowShot"));
+	// 시나리오는 도입 컷신이 같은 키(Enter·Backspace)를 씁니다 — 조작 연습은 출격 메뉴 쪽에서 (D-42)
+	const AGameModeBase* GM = GetWorld() ? GetWorld()->GetAuthGameMode() : nullptr;
+	if (GM && UGameplayStatics::ParseOption(GM->OptionsString, TEXT("FPGPlayMode")) == FPGScenario::ModeId()) { return; }
 	if (!bForce && (Profiles->GetProfile()->bTutorialDone || FParse::Param(FCommandLine::Get(), TEXT("FPGMatchTest")) || FParse::Param(FCommandLine::Get(), TEXT("FPGTeamTest")))) { return; }
 
 	TutorialWidget = CreateWidget<UFPGTutorialWidget>(PC, UFPGTutorialWidget::StaticClass(), TEXT("FPGTutorial"));
@@ -129,7 +144,13 @@ void AFPGHUD::ShowResults()
 
 	if (TeamHudWidget) { TeamHudWidget->RemoveFromParent(); TeamHudWidget = nullptr; }
 	// 팀전은 요약 + 스탯보기 결과 화면 (D-37)
-	if (AFPGTeamMatchDirector::Get(GetWorld()))
+	if (ScenarioHudWidget) { ScenarioHudWidget->RemoveFromParent(); ScenarioHudWidget = nullptr; }
+	if (AFPGScenarioDirector::Get(GetWorld()))
+	{
+		// 시나리오 — 성공·실패 · 기록 · 첫 클리어 보상 · 다음 미션 (D-42)
+		ResultsWidget = CreateWidget<UFPGScenarioResultsWidget>(PC, UFPGScenarioResultsWidget::StaticClass(), TEXT("FPGScenarioResults"));
+	}
+	else if (AFPGTeamMatchDirector::Get(GetWorld()))
 	{
 		ResultsWidget = CreateWidget<UFPGTeamResultsWidget>(PC, UFPGTeamResultsWidget::StaticClass(), TEXT("FPGTeamResults"));
 	}
@@ -143,7 +164,8 @@ void AFPGHUD::ShowResults()
 		SetUiFocus(ResultsWidget);
 	}
 	// 끝난 판 뒤에서 봇이 계속 싸우지 않게 멈춥니다. 자동 테스트는 종료 타이머(월드 시간)가 돌아야 해서 예외.
-	if (!FParse::Param(FCommandLine::Get(), TEXT("FPGMatchTest")) && !FParse::Param(FCommandLine::Get(), TEXT("FPGTeamTest")))
+	if (!FParse::Param(FCommandLine::Get(), TEXT("FPGMatchTest")) && !FParse::Param(FCommandLine::Get(), TEXT("FPGTeamTest"))
+		&& !FParse::Param(FCommandLine::Get(), TEXT("FPGScenarioTest")))
 	{
 		UGameplayStatics::SetGamePaused(this, true);
 	}

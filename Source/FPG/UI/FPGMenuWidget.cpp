@@ -1,4 +1,5 @@
 #include "UI/FPGMenuWidget.h"
+#include "UI/FPGScenarioScreens.h"
 
 #include "UI/FPGHudStyle.h"
 #include "UI/FPGUiKit.h"
@@ -9,6 +10,7 @@
 #include "Modes/FPGFrontEndGameMode.h"
 #include "Net/FPGRoomSubsystem.h"
 #include "UI/FPGLobbyWidget.h"
+#include "UI/FPGTeamSelectWidget.h"
 #include "UI/FPGPilotPreview.h"
 #include "Pilots/FPGPilotAppearance.h"
 #include "Pilots/FPGPilotStudio.h"
@@ -452,6 +454,8 @@ void UFPGMenuWidget::BuildTree()
 		PageSwitcher->AddChild(BuildEnvPage());
 		Lobby = CreateWidget<UFPGLobbyWidget>(this, UFPGLobbyWidget::StaticClass());
 		PageSwitcher->AddChild(Lobby);
+		ScenarioPage = CreateWidget<UFPGScenarioMenuWidget>(this, UFPGScenarioMenuWidget::StaticClass());
+		PageSwitcher->AddChild(ScenarioPage);
 		UCanvasPanelSlot* S = Root->AddChildToCanvas(MakeGlass(T, PageSwitcher, FMargin(40.f, 32.f, 40.f, 36.f), Select()));
 		S->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
 		S->SetOffsets(FMargin(ContentLeft, Edge, Edge, Edge));
@@ -665,6 +669,7 @@ UWidget* UFPGMenuWidget::BuildNav()
 	struct FNav { FText Label; FText Hint; EPage Page; };
 	const FNav Items[] = {
 		{ LOCTEXT("Nav_Play", "출격"),       LOCTEXT("NavHint_Play", "모드 · 맵 선택"),         EPage::Play },
+		{ LOCTEXT("Nav_Scenario", "시나리오"), LOCTEXT("NavHint_Scenario", "3막 12미션 · 스토리"), EPage::Scenario },
 		{ LOCTEXT("Nav_Lobby", "멀티플레이"), LOCTEXT("NavHint_Lobby", "방 목록 · 방 로비"),     EPage::Lobby },
 		{ LOCTEXT("Nav_Pilot", "개인 설정"), LOCTEXT("NavHint_Pilot", "프로필 · 조종사 · 기체 · 로드아웃"), EPage::Pilot },
 		{ LOCTEXT("Nav_Env", "환경 설정"),   LOCTEXT("NavHint_Env", "그래픽 · 사운드 · 조작"),   EPage::Env },
@@ -1918,6 +1923,14 @@ void UFPGMenuWidget::ShowPageForCapture(int32 Index)
 		Page = EPage::Play;
 		if (PracticeModal) { PracticeModal->SetVisibility(ESlateVisibility::Visible); }
 	}
+	else if (Index == 14)
+	{
+		// 앞 장(13)의 출격 준비 화면 덮개를 걷어 냄
+		if (UFPGRoomSubsystem* R = UFPGRoomSubsystem::Get(this)) { R->LeaveRoom(); }
+		// 로비 페이지가 접히면 NativeTick 이 돌지 않아 덮개가 남습니다 — 직접 걷습니다.
+		if (Lobby && Lobby->GetTeamSelect() && Lobby->GetTeamSelect()->IsInViewport()) { Lobby->GetTeamSelect()->RemoveFromParent(); }
+		Page = EPage::Scenario;
+	}
 	else if (Index == 12)
 	{
 		// 팀전 출격 준비 화면 (D-37) — 방을 새로 만들고 5:5 팀전으로 바꾼 뒤 전원 준비 → Selecting
@@ -1956,6 +1969,12 @@ void UFPGMenuWidget::ShowPageForCapture(int32 Index)
 		}
 		if (Lobby) { Lobby->ClearToasts(); }
 	}
+	Refresh();
+}
+
+void UFPGMenuWidget::OpenScenario()
+{
+	Page = EPage::Scenario;
 	Refresh();
 }
 
