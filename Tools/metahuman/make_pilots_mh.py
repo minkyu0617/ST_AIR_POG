@@ -6,6 +6,7 @@
   빌드까지: Tools/metahuman/make_pilots_mh.ps1  — 빌드(TextureGraph)는 GPU 가 필요해 커맨드렛에서 크래시 →
            실제 에디터를 띄워 -ExecCmds="py <이 파일>" 로 돌리고 FPG_MH_QUIT=1 로 끝나면 닫음
   환경변수  FPG_MH_ONLY=VEGA,ANVIL   일부만
+            FPG_MH_SET=scenario      시나리오 인물 시안 (docs/14 D-45, 아래 SCENARIO) — 기본은 조종사 8명
             FPG_MH_SKIP_CLOUD=1      리깅·텍스처·빌드 생략 (모양만 빠르게 확인할 때)
             FPG_MH_ONLY_CLOUD=1      이미 만든 캐릭터에 리깅·텍스처·빌드만
             FPG_MH_QUIT=1            끝나면 에디터 종료 (에디터 안에서 돌릴 때)
@@ -56,6 +57,41 @@ PILOTS = [
     dict(cs="RAVEN", hair_color=(0.93, 0.1), base="Victor", mix=("Bruce", 0.35), height=182,
          grooms=dict(Hair="Hair_S_Clean", Beard="Beard_S_Stubble"), suit=(0.04, 0.045, 0.05)),
 ]
+
+# 시나리오 인물 시안 (2026-12-07, docs/14 D-45 · docs/21). 설정은 docs/19 · docs/21 의 인물표.
+# 조종사(PILOTS)와 따로 /Game/FPG/Characters/Scenario 에 둠 — 시안이라 빌드(클라우드) 없이 모양만 만듦.
+SCENARIO_ROOT = "/Game/FPG/Characters/Scenario"
+SCENARIO = [
+    # 잭 (LANCER) — 미국인 25세, 캡틴 아메리카 체격: 큰 키·넓은 가슴, 짧은 금발, 수염 없음
+    # (1차 Lorenzo 바탕은 너무 늙어 보여 Orlando 로 바꿈)
+    dict(cs="LANCER", hair_color=(0.58, 0.3), base="Orlando", mix=("Bruce", 0.3), height=188, chest=114, waist=80,
+         grooms=dict(Hair="Hair_S_BrushCut", Beard=None, Mustache=None), suit=(0.025, 0.035, 0.07)),
+    # 제인 (HALO) — 27세 교관 센티널, 짙은 밤색 머리를 뒤로 묶음
+    dict(cs="HALO", hair_color=(0.92, 0.35), base="Jelena", mix=("Celeste", 0.3), height=171, feminine=True,
+         grooms=dict(Hair="Hair_S_Updo", Beard=None, Mustache=None), suit=(0.06, 0.02, 0.035)),
+    # IRONSIDE 존 메이슨 — 52세 부대장, 반백 짧은 머리·짧은 수염
+    dict(cs="IRONSIDE", hair_color=(0.4, 0.05), base="Dominic", mix=("Walter", 0.2), height=185, waist=88,
+         grooms=dict(Hair="Hair_S_BuzzCut", Beard="Beard_S_Stubble", Mustache=None), suit=(0.03, 0.04, 0.05)),
+    # DUKE 라이언 브룩스 — 29세 1군 뱅가드, 자신만만
+    dict(cs="DUKE", hair_color=(1.0, 0.1), base="Isaiah", mix=("Omari", 0.25), height=183,
+         grooms=dict(Hair="Hair_S_360Waves", Beard="Beard_S_Stubble", Mustache=None), suit=(0.07, 0.05, 0.01)),
+    # BOULDER 박도윤 — 30세 한국인, 덩치 큰 헤일스톰
+    dict(cs="BOULDER", hair_color=(1.0, 0.05), base="Bo", mix=("Kelvin", 0.35), height=186, chest=118,
+         grooms=dict(Hair="Hair_S_BuzzCut", Beard=None, Mustache=None), suit=(0.06, 0.045, 0.025)),
+    # PATCH 에밀리 로스 — 26세 정비 담당, 짧은 붉은 머리
+    dict(cs="PATCH", hair_color=(0.5, 1.0), base="Celeste", mix=("Vivian", 0.3), height=164, feminine=True,
+         grooms=dict(Hair="Hair_S_Pixie", Beard=None, Mustache=None), suit=(0.03, 0.07, 0.035)),
+    # GRIMM 빅토르 볼코프 — 55세 라이벌 부대장, 숱 적은 잿빛 머리·턱수염, 차가운 인상
+    dict(cs="GRIMM", hair_color=(0.38, 0.0), base="Walter", mix=("Victor", 0.55), height=191, waist=82,
+         grooms=dict(Hair="Hair_S_RecedeMessy", Beard="Beard_M_Stubble", Mustache=None), suit=(0.02, 0.02, 0.02)),
+    # BELL 아이작 벨 — 61세 중장, 넘긴 백발·콧수염
+    dict(cs="BELL", hair_color=(0.12, 0.0), base="Jorge", mix=("Walter", 0.4), height=178,
+         grooms=dict(Hair="Hair_S_SlickBack", Beard=None, Mustache="Mustache_S_Full"), suit=(0.09, 0.085, 0.07)),
+]
+SET = os.environ.get("FPG_MH_SET", "").strip().lower()
+if SET == "scenario":
+    ROOT, PILOTS = SCENARIO_ROOT, SCENARIO
+    BUILD = f"{ROOT}/Built"
 
 SUB = unreal.get_editor_subsystem(unreal.MetaHumanCharacterEditorSubsystem)
 EAL = unreal.EditorAssetLibrary
@@ -138,6 +174,13 @@ def sculpt_body(ch, p):
     if p.get("muscular"):
         setc("chest", 112.0)
         setc("muscularity", 0.7) if "muscularity" in cons else None
+    # 시안용: 가슴·허리 따로 (가슴만 키우면 배가 나와 보여 허리를 같이 조임)
+    if p.get("chest"):
+        setc("chest", float(p["chest"]))
+    if p.get("waist"):
+        setc("waist", float(p["waist"]))
+    if p.get("chest") or p.get("waist"):
+        log(f"  제약 목록: {sorted(cons)}")
     SUB.set_body_constraints(ch, list(cons.values()))
     SUB.commit_body_state(ch)
 
