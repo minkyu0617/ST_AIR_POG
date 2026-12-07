@@ -442,6 +442,7 @@ void UFPGScenarioHudWidget::BuildTree()
 		UTextBlock* Hint = MakeText(T, LOCTEXT("LbHint", "Enter 다음 대사   ·   Backspace 건너뛰기"), Font(16.f), InkSub());
 		Hint->SetJustification(ETextJustify::Center);
 		V->AddChildToVerticalBox(Hint)->SetHorizontalAlignment(HAlign_Center);
+		LetterText = V;
 		UBorder* Bottom = MakePlate(T, V, FMargin(40.f, 18.f), Bar, 0.f, FLinearColor::Transparent, 0.f);
 		Bottom->SetHorizontalAlignment(HAlign_Center);
 		Bottom->SetVerticalAlignment(VAlign_Center);
@@ -449,6 +450,29 @@ void UFPGScenarioHudWidget::BuildTree()
 		S2->SetAnchors(FAnchors(0.f, 1.f, 1.f, 1.f));
 		S2->SetOffsets(FMargin(0.f, -230.f, 0.f, 230.f));
 		LetterBottom = Bottom;
+	}
+
+	// ── 도입 제목 카드 (D-46) — 영화 첫머리처럼 왼쪽 아래 1/3 지점 ──
+	{
+		UVerticalBox* V = T->ConstructWidget<UVerticalBox>();
+		UTextBlock* Head = MakeDynText([this]()
+		{
+			const AFPGScenarioDirector* D = Director();
+			const FFPGScenarioRow* M = D ? D->GetMission() : nullptr;
+			return M ? FText::Format(LOCTEXT("CardHead", "{0}  ·  {1}"), MissionCode(*M), MapName(M->MapId)) : FText::GetEmpty();
+		}, Font(22.f, "Bold"), Select());
+		V->AddChildToVerticalBox(Head);
+		UTextBlock* Title = MakeDynText([this]()
+		{
+			const AFPGScenarioDirector* D = Director();
+			const FFPGScenarioRow* M = D ? D->GetMission() : nullptr;
+			return M ? FText::FromString(M->Title) : FText::GetEmpty();
+		}, Font(60.f, "Bold"), Ink());
+		V->AddChildToVerticalBox(Title);
+		V->AddChildToVerticalBox(Sized(T, MakePlate(T, T->ConstructWidget<USpacer>(), FMargin(0.f), Select(), 0.f, FLinearColor::Transparent, 0.f), 220.f, 3.f))
+			->SetPadding(FMargin(0.f, 6.f, 0.f, 0.f));
+		TitleCard = V;
+		Pin(Root, V, FVector2D(0.f, 0.f), FVector2D(110.f, 0.f))->SetAnchors(FAnchors(0.f, 0.58f));
 	}
 
 	// ── 목표 판 (위 가운데) ──
@@ -615,26 +639,52 @@ void UFPGScenarioHudWidget::NativeTick(const FGeometry& MyGeometry, float InDelt
 	const AFPGScenarioDirector::FLine* Line = D->GetCurrentLine(bLetterbox);
 	bLetterbox = bLetterbox && Line;
 	const ESlateVisibility Show = ESlateVisibility::HitTestInvisible;
-	if (LetterTop)      { LetterTop->SetVisibility(bLetterbox ? Show : ESlateVisibility::Collapsed); }
-	if (LetterBottom)   { LetterBottom->SetVisibility(bLetterbox ? Show : ESlateVisibility::Collapsed); }
-	if (CommsPanel)     { CommsPanel->SetVisibility(!bLetterbox && Line ? Show : ESlateVisibility::Collapsed); }
-	if (ObjectivePanel) { ObjectivePanel->SetVisibility(!bLetterbox && St != EStage::Intro ? Show : ESlateVisibility::Collapsed); }
+	// 영화식 연출 (D-46) — 막은 Cinema(0~1)만큼 화면 안으로 밀려 들어오고, 게임 화면으로 갈 때 밀려 나감
+	const float Cine = D->GetCinema();
+	const bool bBars = Cine > 0.001f;
+	const float Ease = Cine * Cine * (3.f - 2.f * Cine);
+	if (LetterTop)
+	{
+		LetterTop->SetVisibility(bBars ? Show : ESlateVisibility::Collapsed);
+		if (UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(LetterTop->Slot)) { S->SetOffsets(FMargin(0.f, -130.f * (1.f - Ease), 0.f, 130.f)); }
+	}
+	if (LetterBottom)
+	{
+		LetterBottom->SetVisibility(bBars ? Show : ESlateVisibility::Collapsed);
+		if (UCanvasPanelSlot* S = Cast<UCanvasPanelSlot>(LetterBottom->Slot)) { S->SetOffsets(FMargin(0.f, -230.f * Ease, 0.f, 230.f)); }
+	}
+	if (LetterText) { LetterText->SetRenderOpacity(bLetterbox ? 1.f : 0.f); }
+	if (TitleCard)
+	{
+		const float Card = D->GetTitleCard();
+		TitleCard->SetVisibility(Card > 0.f ? Show : ESlateVisibility::Collapsed);
+		TitleCard->SetRenderOpacity(Card);
+	}
+	const bool bGameView = !bLetterbox && Cine < 0.5f;
+	if (CommsPanel)     { CommsPanel->SetVisibility(bGameView && Line ? Show : ESlateVisibility::Collapsed); }
+	if (ObjectivePanel)
+	{
+		ObjectivePanel->SetVisibility(bGameView && St != EStage::Intro ? Show : ESlateVisibility::Collapsed);
+		ObjectivePanel->SetRenderOpacity(1.f - Cine);
+	}
 	if (RespawnPanel)   { RespawnPanel->SetVisibility(D->GetRespawnIn() >= 0.f && St == EStage::Playing ? Show : ESlateVisibility::Collapsed); }
 	if (Line && CommsPanel)
 	{
 		if (UBorder* B = Cast<UBorder>(CommsPanel.Get())) { B->SetBrush(RoundedBrush(PlateDeep(), 12.f, Line->Color * FLinearColor(1, 1, 1, 0.8f), 1.5f)); }
 	}
 
-	// 컷신 중에는 비행 HUD 를 접어 둡니다
+	// 컷신 중에는 비행 HUD 를 접어 두고, 게임 화면으로 넘어올 때 서서히 살아나게 (D-46)
 	APlayerController* PC = GetOwningPlayer();
 	AFPGHUD* Hud = PC ? Cast<AFPGHUD>(PC->GetHUD()) : nullptr;
 	if (UFPGHudWidget* HudW = Hud ? Hud->GetHudWidget() : nullptr)
 	{
-		if (bLetterbox != bHudHidden)
+		const bool bHide = Cine >= 0.99f;
+		if (bHide != bHudHidden)
 		{
-			bHudHidden = bLetterbox;
-			HudW->SetVisibility(bLetterbox ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
+			bHudHidden = bHide;
+			HudW->SetVisibility(bHide ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
 		}
+		HudW->SetRenderOpacity(1.f - Ease);
 	}
 
 	// 입력 — Enter / 패드 A 다음 줄, Backspace 컷신 건너뛰기

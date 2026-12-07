@@ -14,7 +14,7 @@
 | 저장 | 프로필 세이브 v5 `ScenarioRecords` — 미션별 클리어 횟수 · 최단 시간 · 최다 격추 |
 | 보상 | 미션 성공마다 경기 완료 XP + 격추 XP, **첫 클리어만** 미션 보너스(XP·Sky Coin, `DT_Scenario`) |
 | 진급·훈장 | 미션마다 잭이 받는 **계급(`Rank`) 또는 훈장(`Medal`)** — 브리핑 정보판 · 결과 화면 · 홈 부제("주인공 잭 · 현재 계급")에 표시. **표시만** 하고 보상·성능과 무관(P8) |
-| 연출 | 브리핑(홈 화면) → 도입 컷신(레터박스 자막) → 카운트다운 → 미션 중 무전 자막 → 성공/실패 컷신 → 결과 화면 |
+| 연출 | 브리핑(홈 화면) → **영화식 도입 컷신**(시네마 카메라·제목 카드·레터박스 자막) → 카메라가 조종석 뒤로 넘어가며 게임 화면 → 카운트다운 → 미션 중 무전 자막 → 성공: 게임 화면에서 다시 시네마로 / 실패: 무전 → 결과 화면 (D-46) |
 | 소속 부대 선택 | **시나리오 첫 화면에서 지원 부대를 고름** (D-44) — HAWKS 를 고르면 적(라이벌)은 EAGLES, EAGLES 를 고르면 적은 HAWKS. 부대 이름·콜사인·진영·상징 새·꼬리 엠블럼이 서로 바뀌고 인물·이야기는 그대로. 홈 시나리오 페이지의 [부대 변경]으로 언제든 바꿈, 진행 기록은 하나 |
 | 플레이어 | **주인공 잭 (콜사인 LANCER, 고른 부대의 뱅가드)** — 시나리오에서는 프로필 콜사인과 상관없이 늘 잭입니다. 고른 기체로 날고, 외형은 잭 모델이 생길 때까지 고른 조종사 그대로 (D-43 미결정 ①) |
 
@@ -97,8 +97,14 @@
 ```
 
 - 대사 한 줄 = `DT_ScenarioLine` 한 행. **언제 나오는지(Trigger)** 는 `Briefing · Intro · Start · Wave2 · Wave3 · Boss · Half · Danger · Ally · Win · Lose · Outro` 중 하나 (표 설명 [17 §17.19](17_data_schema.md)).
-- 컷신은 지금 **글자만** 있습니다 (레터박스 + 화자 이름 + 대사, 뒤에서는 기체가 대기). 카메라 연출·음성은 아트 단계 (D-42 미결정 ⑤).
-- 🔴 P6 — 미션 중 목표 판은 **위 가운데**(거리 판 자리, 팀전 점수판과 같은 자리), 무전 자막은 **아래 가운데 아이템 슬롯 위**. 화면 중앙 60% 를 가리지 않습니다. 레터박스 컷신은 기체가 멈춰 있는 동안만 (도입·성공 컷신).
+- **영화식 연출 (D-46)** — 이야기 부분은 영화처럼 보고, 미션은 게임 화면으로 자연스럽게 넘어갑니다.
+  - 컷신 동안: 비행 HUD·목표 판을 걷고 **시네마 카메라**로 바꿉니다. 대사가 바뀔 때마다 **컷**이 나뉘고, 말하는 인물의 기체가 하늘에 있으면 그 기체를, 사령부·해설이면 편대장(잭) 기체를 여러 각도로 비춥니다. 첫 컷은 원경(설정 샷). 샷 6종: 원경 · 옆 따라가기 · 앞 아래에서 올려다봄 · 뒤 위 · 위에서 돌기 · 조종석 옆.
+  - 도입: 검은 화면에서 밝아지며 왼쪽 아래에 **제목 카드**("1막 · 1 · 서울 / 비행 훈련", 약 4초). 아군 편대는 남은 컷신 시간만큼 뒤에서 출발해 **컷신이 끝날 때 정확히 미션 시작 위치에 도착**하도록 날아 들어옵니다 (건너뛰면 짧게 암전하고 제자리로).
+  - 컷신 → 미션: 위아래 막이 밀려 나가고, 카메라가 조종석 뒤 시점으로 **부드럽게 이어지며**(`SCN_CINE_BLEND_SEC` 1.6초) 비행 HUD 가 서서히 살아난 뒤 카운트다운.
+  - 미션 → 성공 컷신: 반대로 HUD 가 걷히고 막이 들어오며 카메라가 시네마로 넘어가고, 살아 있는 아군 편대가 앞으로 날아갑니다.
+  - 샷 거리·각도는 연출 값이라 코드(`AFPGScenarioDirector::PlaceShotCamera`), 시간·속도는 `DT_CombatTuning` `SCN_CINE_*`.
+  - 음성·전용 컷신(포로·장례·폭탄 장면 연출)은 아직 없음 — 아트 단계 (D-42 미결정 ⑤).
+- 🔴 P6 — 미션 중 목표 판은 **위 가운데**(거리 판 자리, 팀전 점수판과 같은 자리), 무전 자막은 **아래 가운데 아이템 슬롯 위**. 화면 중앙 60% 를 가리지 않습니다. 레터박스 컷신은 플레이어가 조종하지 않는 동안만 (도입·성공 컷신).
 
 ## 19.5 규칙 (수치는 전부 CSV — P5)
 
@@ -126,7 +132,7 @@
 | 진행 저장 | `UFPGProfileSave` v5 `ScenarioRecords` · `UFPGProfileSubsystem::RecordScenarioClear` · v6 `ScenarioFaction` (`SetScenarioFaction`, D-44) |
 | 소속 부대 | 표 `DT_ScenarioFaction` · 규칙 `FPGScenario::ResolveFactions`·`ApplyFactions`·`CastSquadron` · 선택 화면 `UFPGScenarioMenuWidget::BuildFactionPicker` · 자동 실행 `run_scenario.ps1 -Faction EAGLES` |
 | 출격 | 홈 → `AFPGFrontEndGameMode::LaunchScenario` → URL `?FPGPlayMode=Scenario?FPGPlayMap=<맵>?FPGMission=<ID>` → `AFPGAircraftPawn::StartAfterLoading` 이 진행자를 세움. 결과의 "시나리오로" = `?FPGHomePage=Scenario` |
-| 자동 테스트 | `FPG.Scenario.Data`(13미션 5·4·4 · 미션마다 진급/훈장 · 주인공 잭 · 제인 센티널 · 유언 대사) `· Unlock · Parse · Rings · Reward` · 실제 실행 `.\Tools\run_scenario.ps1 [-Missions SC_A1_M1,...] [-All] [-God]` (자동 조종 · `-God` = 플레이어 체력 자동 회복 · 컷신 짧게 · 장면마다 스크린샷 · 세이브 안 건드림 · 로그 "시나리오 보고서") |
+| 자동 테스트 | `FPG.Scenario.Data`(13미션 5·4·4 · 미션마다 진급/훈장 · 주인공 잭 · 제인 센티널 · 유언 대사) `· Unlock · Parse · Rings · Reward` · 실제 실행 `.\Tools\run_scenario.ps1 [-Missions SC_A1_M1,...] [-All] [-God]` (자동 조종 · `-God` = 플레이어 체력 자동 회복 · 컷신 짧게(`-RealTime` 이면 실제 속도 + 컷신 중간 촬영, D-46) · 장면마다 스크린샷 · 세이브 안 건드림 · 로그 "시나리오 보고서") |
 | 홈 화면 촬영 | `-FPGMenuShot` 15번 `15_scenario` · 16번 `16_scenario_faction`(부대 선택) · 17번 `17_scenario_eagles`(EAGLES 를 고른 브리핑) |
 
 ## 19.7 아직 안 정한 것
