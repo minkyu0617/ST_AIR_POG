@@ -30,6 +30,7 @@
 #include "Gameplay/FPGPickupField.h"
 #include "Gameplay/FPGMatchDirector.h"
 #include "Gameplay/FPGTeamMatchDirector.h"
+#include "Gameplay/FPGScenarioDirector.h"
 #include "Gameplay/FPGMatchFlow.h"
 #include "Gameplay/FPGMatchStats.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -273,6 +274,26 @@ void AFPGAircraftPawn::StartAfterLoading(bool bFromCommandLineMap)
 			if (AFPGTeamMatchDirector* D = GetWorld()->SpawnActor<AFPGTeamMatchDirector>(FVector::ZeroVector, FRotator::ZeroRotator, P))
 			{
 				D->StartMatch(this, /*bTest=*/false);
+			}
+		}
+		else if (PlayMode == FPGScenario::ModeId() && !bIsBot)
+		{
+			// 시나리오 (D-42) — 미션 진행자가 윙맨·적·컷신·결과를 맡습니다 (`?FPGMission=SC_A1_M1`).
+			const FName Mission(*UGameplayStatics::ParseOption(GM->OptionsString, TEXT("FPGMission")));
+			bool bScnTest = false;
+#if !UE_BUILD_SHIPPING
+			bScnTest = FParse::Param(FCommandLine::Get(), TEXT("FPGScenarioTest"));
+#endif
+			UE_LOG(LogTemp, Log, TEXT("FPG: 시나리오 출격 — %s, 기체 %s%s"), *Mission.ToString(), *AircraftId.ToString(), bScnTest ? TEXT(" (자동 테스트)") : TEXT(""));
+			FActorSpawnParameters P;
+			P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			if (AFPGScenarioDirector* D = GetWorld()->SpawnActor<AFPGScenarioDirector>(FVector::ZeroVector, FRotator::ZeroRotator, P))
+			{
+				if (!D->StartMission(this, Mission, bScnTest))
+				{
+					D->Destroy();
+					if (bScnTest) { FPlatformMisc::RequestExit(false, TEXT("FPGScenarioTest")); }   // 보고서 없음 = 실패
+				}
 			}
 		}
 		else if (PlayMode.StartsWith(TEXT("Battle")))

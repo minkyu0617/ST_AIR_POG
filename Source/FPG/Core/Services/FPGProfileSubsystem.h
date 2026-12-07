@@ -77,6 +77,25 @@ public:
 	 */
 	FFPGMatchRewards GrantMatchRewards(const FFPGRewardInput& Input, bool bCommit = true);   // docs/07 §7.3 — 기체당 부품 슬롯 2개 (설계 규칙)
 
+	// ── 시나리오 모드 (D-42, docs/19) ──
+	struct FScenarioClear
+	{
+		bool bFirstClear = false;
+		bool bNewBestTime = false;
+		/** 이번 클리어로 새로 열린 미션 (없으면 None). */
+		FName NewlyUnlocked;
+	};
+	bool IsScenarioCleared(FName MissionId) const;
+	/** 막·순서 순으로 바로 앞 미션을 깼으면 열림 (FPGScenario::IsUnlocked). */
+	bool IsScenarioUnlocked(FName MissionId) const;
+	TSet<FName> GetClearedScenarios() const;
+	const FFPGScenarioRecord* GetScenarioRecord(FName MissionId) const;
+	/**
+	 * 미션 성공 기록 — 시나리오 진행도를 바꾸는 유일한 경로 (P3). 호출자는 AFPGScenarioDirector(서버).
+	 * bCommit=false 면 계산만 (자동 테스트·촬영). 저장까지 합니다.
+	 */
+	FScenarioClear RecordScenarioClear(FName MissionId, float TimeSec, int32 Kills, bool bCommit = true);
+
 private:
 	void Migrate(UFPGProfileSave& InOut) const;
 

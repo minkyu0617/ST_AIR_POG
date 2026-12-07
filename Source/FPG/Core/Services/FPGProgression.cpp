@@ -46,6 +46,9 @@ namespace FPGProgression
 			const float Alpha = N > 1 ? static_cast<float>(N - FMath::Clamp(In.Rank, 1, N)) / static_cast<float>(N - 1) : 1.f;
 			R.SkyCoin = FMath::RoundToInt(FMath::Lerp(static_cast<float>(Table.SkyCoinMatchMin), static_cast<float>(Table.SkyCoinMatchMax), Alpha));
 		}
+		// 시나리오 첫 클리어 보너스 (D-42) — 값은 DT_Scenario
+		Add(TEXT("MISSION"), In.BonusXp);
+		R.SkyCoin += FMath::Max(0, In.BonusSkyCoin);
 		return R;
 	}
 

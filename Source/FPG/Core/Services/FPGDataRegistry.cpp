@@ -1,4 +1,5 @@
 #include "Core/Services/FPGDataRegistry.h"
+#include "Gameplay/FPGScenario.h"
 
 #include "Combat/FPGHealthComponent.h"
 #include "Engine/DataTable.h"
@@ -126,6 +127,9 @@ bool UFPGDataRegistry::LoadFromDirectory(const FString& Directory, TArray<FStrin
 	TeamRoleTable    = LoadTable(Directory, TEXT("DT_TeamRole"),    FFPGTeamRoleRow::StaticStruct(),   OutProblems);
 	SquadronTable    = LoadTable(Directory, TEXT("DT_Squadron"),    FFPGSquadronPresetRow::StaticStruct(), OutProblems);
 	PaintTable       = LoadTable(Directory, TEXT("DT_Paint"),       FFPGPaintRow::StaticStruct(),      OutProblems);
+	ScenarioTable     = LoadTable(Directory, TEXT("DT_Scenario"),     FFPGScenarioRow::StaticStruct(),     OutProblems);
+	ScenarioCastTable = LoadTable(Directory, TEXT("DT_ScenarioCast"), FFPGScenarioCastRow::StaticStruct(), OutProblems);
+	ScenarioLineTable = LoadTable(Directory, TEXT("DT_ScenarioLine"), FFPGScenarioLineRow::StaticStruct(), OutProblems);
 
 	// DT_Map·DT_Enemy·DT_LevelCurve 는 아직 읽지 않습니다. 그 값을 쓰는 시스템
 	// (맵 선택·적기·진행도)을 만들 때 여기에 한 줄씩 추가하십시오.
@@ -341,6 +345,41 @@ bool UFPGDataRegistry::GetPaintColor(FName PaintId, FLinearColor& OutLinear) con
 	return true;
 }
 
+const FFPGScenarioRow* UFPGDataRegistry::FindScenario(FName Id) const
+{
+	return ScenarioTable ? ScenarioTable->FindRow<FFPGScenarioRow>(Id, TEXT("FindScenario"), false) : nullptr;
+}
+
+TArray<FName> UFPGDataRegistry::GetScenarioIds() const
+{
+	TArray<FName> Ids = ScenarioTable ? ScenarioTable->GetRowNames() : TArray<FName>();
+	Ids.StableSort([this](const FName& A, const FName& B)
+	{
+		const FFPGScenarioRow* RA = FindScenario(A);
+		const FFPGScenarioRow* RB = FindScenario(B);
+		if (!RA || !RB) { return RA != nullptr; }
+		return RA->Act != RB->Act ? RA->Act < RB->Act : RA->Order < RB->Order;
+	});
+	return Ids;
+}
+
+const FFPGScenarioCastRow* UFPGDataRegistry::FindScenarioCast(FName Id) const
+{
+	return ScenarioCastTable ? ScenarioCastTable->FindRow<FFPGScenarioCastRow>(Id, TEXT("FindScenarioCast"), false) : nullptr;
+}
+
+TArray<const FFPGScenarioLineRow*> UFPGDataRegistry::GetScenarioLines(FName MissionId, FName Trigger) const
+{
+	TArray<const FFPGScenarioLineRow*> Out;
+	if (!ScenarioLineTable) { return Out; }
+	for (const FName& RowName : ScenarioLineTable->GetRowNames())
+	{
+		const FFPGScenarioLineRow* Row = ScenarioLineTable->FindRow<FFPGScenarioLineRow>(RowName, TEXT("GetScenarioLines"), false);
+		if (Row && (MissionId.IsNone() || Row->MissionId == MissionId) && (Trigger.IsNone() || Row->Trigger == Trigger)) { Out.Add(Row); }
+	}
+	return Out;
+}
+
 TArray<FName> UFPGDataRegistry::GetSquadronPresetIds() const
 {
 	return SquadronTable ? SquadronTable->GetRowNames() : TArray<FName>();
@@ -484,6 +523,12 @@ bool UFPGDataRegistry::ValidateAll(TArray<FString>& OutErrors) const
 					TEXT("V10 위반 — %s 의 Category 와 ModeMask 가 어긋납니다"), *Pair.Key.ToString()));
 			}
 		}
+	}
+
+	// 시나리오 모드 (D-42) — 미션·등장인물·대사 참조. 맵 ID 는 FPG.Scenario.Data 테스트가 DT_MapLayout 과 대조합니다.
+	if (ScenarioTable)
+	{
+		FPGScenario::Validate(*this, TSet<FName>(), OutErrors);
 	}
 
 	return OutErrors.Num() == ErrorsBefore;

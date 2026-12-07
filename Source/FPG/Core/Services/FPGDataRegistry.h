@@ -95,6 +95,14 @@ public:
 	/** DT_Squadron 행 ID (CSV 순서). */
 	TArray<FName> GetSquadronPresetIds() const;
 
+	// ── 시나리오 모드 (D-42, docs/19) ──
+	const FFPGScenarioRow* FindScenario(FName Id) const;
+	/** 미션 ID — 막(Act) · 순서(Order) 순. 해금 순서가 곧 이 순서입니다. */
+	TArray<FName> GetScenarioIds() const;
+	const FFPGScenarioCastRow* FindScenarioCast(FName Id) const;
+	/** 한 미션의 대사 — Trigger 가 같은 행만, CSV 순서. Trigger 가 None 이면 그 미션 전부, MissionId 도 None 이면 표 전체. */
+	TArray<const FFPGScenarioLineRow*> GetScenarioLines(FName MissionId, FName Trigger) const;
+
 	/** DT_Health를 읽어 손상 상태 효과 수치를 만듭니다. 값이 없으면 인자의 기존 값 유지. */
 	void BuildHealthTuning(struct FFPGHealthTuning& Out) const;
 
@@ -155,4 +163,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UDataTable> TeamRoleTable;
 	UPROPERTY(Transient) TObjectPtr<UDataTable> SquadronTable;
 	UPROPERTY(Transient) TObjectPtr<UDataTable> PaintTable;
+	UPROPERTY(Transient) TObjectPtr<UDataTable> ScenarioTable;
+	UPROPERTY(Transient) TObjectPtr<UDataTable> ScenarioCastTable;
+	UPROPERTY(Transient) TObjectPtr<UDataTable> ScenarioLineTable;
 };

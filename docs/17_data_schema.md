@@ -360,6 +360,8 @@ struct FFPGSaveData
 > **v3 (2026-12-05, D-34)**: `PilotId`(기본 `PILOT_VEGA`) · `PilotOutfits`(조종사 ID → `HelmetId`·`SuitId`) 추가. 없거나 잠긴 장비는 `DT_Pilot` 의 기본 장비로.
 >
 > **v4 (2026-12-05, D-38)**: `PaintId`(기본 `PAINT_DEFAULT`) 추가 — 기체 도장, 모든 기체 공통 (§17.17). 없거나 잠긴 도장은 기본 도장으로.
+>
+> **v5 (2026-12-07, D-42)**: `ScenarioRecords`(미션 ID → `Clears`·`BestTimeSec`·`BestKills`) · `LastScenarioMission` 추가 — 시나리오 진행 (§17.19). 해금 목록은 저장하지 않고 "앞 미션을 깼는가"로 계산합니다. 기록은 `UFPGProfileSubsystem::RecordScenarioClear` 한 곳에서만 씁니다(P3).
 
 > **`SaveVersion`을 처음부터 넣으십시오.** 나중에 필드를 추가할 때 이게 없으면 기존 유저의 세이브가 전부 깨지고, 출시 후에 그 일이 벌어지면 되돌릴 방법이 없습니다.
 
@@ -689,3 +691,58 @@ CI와 에디터 시작 시 자동 실행되며, 하나라도 실패하면 **빌�
 "보임" = 락온 가능 · 미니맵 적 표시 · 이름표 · 봇 조준 대상. 기체 자체는 눈에 보입니다(레이더 스텔스).
 관련 `DT_CombatTuning`: `TEAM_RETALIATE_SEC`(봇이 자기를 맞힌 안 보이는 적에게 반격하는 시간) · `WARHEAD_FUSE_M` · `FLAK_FUSE_M`(근접 신관).
 
+## 17.19 DT_Scenario / DT_ScenarioCast / DT_ScenarioLine — 시나리오 모드 (2026-12-07 신설, D-42)
+
+> 기획·줄거리는 [19](19_scenario_mode.md). 행 순서가 아니라 **`Act`·`Order`** 순서가 해금 순서입니다 (`UFPGDataRegistry::GetScenarioIds`).
+> 검증: C++ `FPGScenario::Validate`(ValidateAll · 테스트 `FPG.Scenario.Data`) · 파이썬 **E10**.
+> 🔴 P8 — 보상은 XP·Sky Coin 뿐. 적 체력 배율은 **적에게만** 걸리고 플레이어 기체 스탯은 그대로입니다.
+
+### DT_Scenario.csv — 미션
+
+| 열 | 타입 | 설명 |
+|---|---|---|
+| `Id` | FName | `SC_A1_M1` (막 1 미션 1) |
+| `Act` / `Order` | int | 막 · 막 안 순서. 겹치면 검증 실패 |
+| `ActTitle` / `Title` | FString | 막 제목 · 미션 제목 |
+| `MapId` | FName | `DT_MapLayout` 의 맵 |
+| `Objective` | Name | `Destroy`(모든 파상 격추) · `Survive`(SurviveSec 버티기) · `Boss`(BossCast 격추) · `Reach`(링 순서대로, **마지막 링 = 적 거점** 골인) · `Defend`(우리 거점 체력이 남은 채 SurviveSec 버티기) |
+| `TimeLimitSec` | float | 섬멸·에이스·돌파의 시간 제한 (필수) |
+| `SurviveSec` | float | 생존·방어의 목표 시간 (필수) |
+| `Lives` | int | 목숨 (≥1) |
+| `AllyTeam` / `EnemyTeam` | int | `DT_Team` 행 번호 (0 RED · 1 BLUE · 3 GOLD · 4 VIOLET). 같으면 실패 |
+| `Wingmen` | `A;B` | 아군 `DT_ScenarioCast`. 플레이어가 고른 조종사와 같은 사람은 빠짐 |
+| `EnemyCast` | `A;B` | 이름 있는 적 — 앞에서부터 파상 순서대로 이 이름·짝 기체로 나옴 |
+| `EnemyAircraft` | `A;B` | 이름 없는 적이 돌아가며 타는 기체 |
+| `EnemyPaint` | FName | 적 도장 (`DT_Paint`, 비우면 기체 고유) |
+| `EnemyName` | ASCII | 이름 없는 적 이름표 앞부분 (`TARGET` → `TARGET-3`). 이름표 폰트에 한글이 없어 ASCII |
+| `EnemyHpPct` | float | 적 체력 % (기체 BaseHP 기준) |
+| `Waves` | `3;3;4` | 파상별 적 수. 지금 파상을 다 잡으면 다음 파상 |
+| `BossCast` / `BossAircraft` / `BossHpPct` / `BossWave` | | 에이스 미션 — 누가 · 무슨 기체(비우면 조종사 짝 기체) · 체력 % · 몇 번째 파상에 함께 나오나 |
+| `RingCount` | int | 돌파 링 수 (마지막이 적 거점) |
+| `DefendHP` | float | 방어 거점 체력 |
+| `FirstClearXp` / `FirstClearCoin` | int | 첫 클리어 보너스 (XP 항목 `MISSION`) |
+| `Summary` | FString | 한 줄 줄거리 (메뉴·카운트다운) |
+
+### DT_ScenarioCast.csv — 등장인물
+
+| 열 | 설명 |
+|---|---|
+| `Id` | `CAST_VEGA` 등. `CAST_PLAYER`(플레이어 — 대사의 화자 이름은 프로필 콜사인) · `CAST_NARRATOR`(지문) |
+| `Name` / `Callsign` / `Title` | 한글 이름 · 무전 콜사인(ASCII, 이름표에도 씀) · 직함 |
+| `Faction` | `HAWKS` · `EAGLES` · `COMMAND` · `SERAK` · `NARRATOR` |
+| `Color` | RRGGBB — 자막의 화자 색 |
+| `PilotId` | `DT_Pilot` (비행하는 인물만). 짝 기체 `PairAircraft` 를 탐 |
+| `Squadron` | `DT_Squadron` — 꼬리 엠블럼 · 이름표 태그 |
+
+### DT_ScenarioLine.csv — 대사
+
+| 열 | 설명 |
+|---|---|
+| `Id` | `L_A1M1_01` |
+| `MissionId` | 미션 |
+| `Trigger` | `Briefing`(메뉴 브리핑) · `Intro`(도입 컷신) · `Start` · `Wave2` · `Wave3` · `Boss` · `Half`(진행 절반) · `Danger`(거점 체력 절반) · `Ally`(아군 첫 격추) · `Win` · `Lose` · `Outro`(성공 컷신) |
+| `Speaker` | `DT_ScenarioCast` |
+| `Text` | 대사. `{PLAYER}` = 플레이어 콜사인. 쉼표가 있으니 **항상 큰따옴표** |
+
+한 미션에서 같은 Trigger 의 대사는 **행 순서대로** 이어서 나옵니다. 표시 시간은 글자 수에 비례(1.6초 + 글자당 0.075초, 2.6~7.5초 — 연출 값이라 코드).
+관련 `DT_CombatTuning`: `SCN_COUNTDOWN_SEC` · `SCN_SPAWN_DIST_M` · `SCN_SPAWN_SPREAD_M` · `SCN_WAVE_GAP_SEC` · `SCN_RESPAWN_SEC` · `SCN_ESCORT_RADIUS_M` · `SCN_RING_RADIUS_M` · `SCN_RING_ALT_M` · `SCN_RING_SWAY_M` · `SCN_DEFEND_HIT` · `SCN_SURVIVE_MIN_ALIVE`.

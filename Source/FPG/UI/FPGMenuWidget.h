@@ -30,6 +30,7 @@ class UWidgetSwitcher;
 class UFPGProfileSubsystem;
 class UFPGDataRegistry;
 class UFPGLobbyWidget;
+class UFPGScenarioMenuWidget;
 class UFPGPilotPreview;
 class UImage;
 class UFPGSquadronSubsystem;
@@ -73,11 +74,11 @@ class FPG_API UFPGMenuWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
-	enum class EPage : uint8 { Play, Pilot, Env, Lobby };
+	enum class EPage : uint8 { Play, Pilot, Env, Lobby, Scenario };   // = 페이지 전환기 순서
 
 	/** 자동 촬영용 — 0 출격 · 1~3 개인 설정(프로필·기체·로드아웃) · 4~6 환경 설정(그래픽·사운드·조작)
 	 *  · 7 멀티 방 목록 · 8 방 로비(맵 변경 토스트) · 9 첫 출격 "조작 연습" 선택창 · 10 개인 설정 조종사 탭
-	 *  · 11 개인 설정 부대 탭. */
+	 *  · 11 개인 설정 부대 탭 · 12~13 팀전 출격 준비 · 14 시나리오 페이지. */
 	void ShowPageForCapture(int32 Index);
 
 	/** 자동 촬영용 — 조종사 탭에서 조종사·헬멧·옷(None = DT_Pilot 기본값)·시점을 바꿉니다.
@@ -86,6 +87,9 @@ public:
 
 	/** 멀티 페이지로 (경기 결과의 "로비로"). 방이 있으면 방 로비로 돌아갑니다. */
 	void OpenLobby();
+
+	/** 시나리오 페이지로 (시나리오 결과의 "시나리오로", D-42). */
+	void OpenScenario();
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
@@ -207,5 +211,6 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UEditableTextBox> SquadronTagBox;
 	UPROPERTY(Transient) TObjectPtr<UWidget> PracticeModal;
 	UPROPERTY(Transient) TObjectPtr<UFPGLobbyWidget> Lobby;
+	UPROPERTY(Transient) TObjectPtr<UFPGScenarioMenuWidget> ScenarioPage;
 	UPROPERTY(Transient) TObjectPtr<UFPGPilotPreview> PilotPreview;
 };

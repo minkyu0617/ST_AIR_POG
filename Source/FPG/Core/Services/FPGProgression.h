@@ -28,6 +28,9 @@ struct FFPGRewardInput
 	bool bNewRecord = false;
 	/** 오늘 첫 승리인가 (호출자가 날짜를 보고 정함). */
 	bool bFirstWinToday = false;
+	/** 시나리오 미션 첫 클리어 보너스 (DT_Scenario, D-42) — XP 항목 "MISSION". */
+	int32 BonusXp = 0;
+	int32 BonusSkyCoin = 0;
 };
 
 /** DT_Progression 값 묶음. */
@@ -48,7 +51,7 @@ struct FFPGRewardTable
 /** 결과 화면에 그대로 보여 줄 보상 내역. */
 struct FFPGMatchRewards
 {
-	/** (항목 ID, XP) — COMPLETE · WIN · KILLS · DISTANCE · RECORD · DAILY_WIN. 0 인 항목은 빠집니다. */
+	/** (항목 ID, XP) — COMPLETE · WIN · KILLS · DISTANCE · RECORD · DAILY_WIN · MISSION. 0 인 항목은 빠집니다. */
 	TArray<TPair<FName, int32>> XpLines;
 	int32 TotalXp = 0;
 	int32 SkyCoin = 0;
