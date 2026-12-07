@@ -13,13 +13,15 @@
 .EXAMPLE
   .\Tools\run_scenario.ps1
   .\Tools\run_scenario.ps1 -Missions SC_A1_M1,SC_A1_M4
-  .\Tools\run_scenario.ps1 -All -God   # all 12 missions, player invulnerable (success path)
+  .\Tools\run_scenario.ps1 -All -God   # all 13 missions, player HP refilled (success path)
+  .\Tools\run_scenario.ps1 -Missions SC_A1_M3 -Faction EAGLES   # play as EAGLES, rival = HAWKS (D-44)
 #>
 [CmdletBinding()]
 param(
     [string[]]$Missions = @('SC_A1_M1', 'SC_A1_M2', 'SC_A1_M3', 'SC_A1_M4'),
     [switch]$All,
     [switch]$God,
+    [ValidateSet('', 'HAWKS', 'EAGLES')][string]$Faction = '',
     [string]$EngineDir = 'D:\UE_5.8',
     [string]$Level = '/Engine/Maps/Templates/Template_Default',
     [int]$TimeoutSec = 600
@@ -45,6 +47,7 @@ foreach ($Id in $Missions) {
                '-game', '-LiveCoding=false', '-windowed', '-ResX=1600', '-ResY=900', "-FPGMap=$Map", '-FPGScenarioTest',
                '-nosplash', "-log=$LogName")
     if ($God) { $SArgs += '-FPGScenarioGod' }
+    if ($Faction) { $SArgs += "-FPGScenarioFaction=$Faction" }
     Write-Host "== $Id ($Map) ==" -ForegroundColor Cyan
     $Proc = Start-Process -FilePath $Exe -ArgumentList $SArgs -PassThru
     if (-not $Proc.WaitForExit($TimeoutSec * 1000)) { $Proc.Kill(); Write-Host 'TIMEOUT' -ForegroundColor Red; $Failed++; continue }

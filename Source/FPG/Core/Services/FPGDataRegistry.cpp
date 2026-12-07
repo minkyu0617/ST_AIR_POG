@@ -130,6 +130,7 @@ bool UFPGDataRegistry::LoadFromDirectory(const FString& Directory, TArray<FStrin
 	ScenarioTable     = LoadTable(Directory, TEXT("DT_Scenario"),     FFPGScenarioRow::StaticStruct(),     OutProblems);
 	ScenarioCastTable = LoadTable(Directory, TEXT("DT_ScenarioCast"), FFPGScenarioCastRow::StaticStruct(), OutProblems);
 	ScenarioLineTable = LoadTable(Directory, TEXT("DT_ScenarioLine"), FFPGScenarioLineRow::StaticStruct(), OutProblems);
+	ScenarioFactionTable = LoadTable(Directory, TEXT("DT_ScenarioFaction"), FFPGScenarioFactionRow::StaticStruct(), OutProblems);
 
 	// DT_Map·DT_Enemy·DT_LevelCurve 는 아직 읽지 않습니다. 그 값을 쓰는 시스템
 	// (맵 선택·적기·진행도)을 만들 때 여기에 한 줄씩 추가하십시오.
@@ -359,6 +360,23 @@ TArray<FName> UFPGDataRegistry::GetScenarioIds() const
 		const FFPGScenarioRow* RB = FindScenario(B);
 		if (!RA || !RB) { return RA != nullptr; }
 		return RA->Act != RB->Act ? RA->Act < RB->Act : RA->Order < RB->Order;
+	});
+	return Ids;
+}
+
+const FFPGScenarioFactionRow* UFPGDataRegistry::FindScenarioFaction(FName Id) const
+{
+	return ScenarioFactionTable ? ScenarioFactionTable->FindRow<FFPGScenarioFactionRow>(Id, TEXT("FindScenarioFaction"), false) : nullptr;
+}
+
+TArray<FName> UFPGDataRegistry::GetScenarioFactionIds() const
+{
+	TArray<FName> Ids = ScenarioFactionTable ? ScenarioFactionTable->GetRowNames() : TArray<FName>();
+	Ids.Sort([this](const FName& A, const FName& B)
+	{
+		const FFPGScenarioFactionRow* RA = FindScenarioFaction(A);
+		const FFPGScenarioFactionRow* RB = FindScenarioFaction(B);
+		return (RA ? RA->Order : 0) < (RB ? RB->Order : 0);
 	});
 	return Ids;
 }

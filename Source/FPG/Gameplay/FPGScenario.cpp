@@ -95,6 +95,44 @@ namespace FPGScenario
 		return Text.Replace(TEXT("{PLAYER}"), PlayerCallsign.IsEmpty() ? TEXT("HAWK 1") : *PlayerCallsign);
 	}
 
+	FFactions ResolveFactions(const UFPGDataRegistry& Reg, FName Chosen)
+	{
+		FFactions F;
+		const TArray<FName> Ids = Reg.GetScenarioFactionIds();
+		const FName AllyId = Ids.Contains(Chosen) ? Chosen : (Ids.Num() ? Ids[0] : NAME_None);
+		F.Ally = Reg.FindScenarioFaction(AllyId);
+		for (const FName& Id : Ids)
+		{
+			if (Id != AllyId) { F.Rival = Reg.FindScenarioFaction(Id); break; }
+		}
+		return F;
+	}
+
+	FString ApplyFactions(const FString& Text, const FFactions& F)
+	{
+		if (!Text.Contains(TEXT("{"))) { return Text; }
+		FString Out = Text;
+		auto Put = [&Out](const TCHAR* Prefix, const FFPGScenarioFactionRow* Row)
+		{
+			if (!Row) { return; }
+			// 긴 토큰부터 — {ALLY_CS} 를 {ALLY} 로 잘못 바꾸지 않게
+			Out.ReplaceInline(*FString::Printf(TEXT("{%s_NATION}"), Prefix), *Row->Nation, ESearchCase::CaseSensitive);
+			Out.ReplaceInline(*FString::Printf(TEXT("{%s_BIRD}"), Prefix), *Row->Bird, ESearchCase::CaseSensitive);
+			Out.ReplaceInline(*FString::Printf(TEXT("{%s_CS}"), Prefix), *Row->Callsign, ESearchCase::CaseSensitive);
+			Out.ReplaceInline(*FString::Printf(TEXT("{%s}"), Prefix), *Row->Unit, ESearchCase::CaseSensitive);
+		};
+		Put(TEXT("ALLY"), F.Ally);
+		Put(TEXT("RIVAL"), F.Rival);
+		return Out;
+	}
+
+	FName CastSquadron(const FFPGScenarioCastRow& Cast, const FFactions& F)
+	{
+		if (Cast.Faction == TEXT("ALLY") && F.Ally)   { return F.Ally->Squadron; }
+		if (Cast.Faction == TEXT("RIVAL") && F.Rival) { return F.Rival->Squadron; }
+		return Cast.Squadron;
+	}
+
 	bool IsKnownTrigger(FName Trigger)
 	{
 		static const FName Known[] = {
@@ -163,6 +201,16 @@ namespace FPGScenario
 			if (!R->EnemyName.IsEmpty() && !FCString::IsPureAnsi(*R->EnemyName)) { Err(FString::Printf(TEXT("%s EnemyName 은 ASCII (이름표 폰트)"), *Id.ToString())); }
 			if (R->FirstClearXp < 0 || R->FirstClearCoin < 0) { Err(FString::Printf(TEXT("%s 첫 클리어 보상 음수"), *Id.ToString())); }
 			if (Reg.GetScenarioLines(Id, TEXT("Briefing")).Num() == 0) { Err(FString::Printf(TEXT("%s 브리핑 대사 없음"), *Id.ToString())); }
+		}
+
+		const TArray<FName> Factions = Reg.GetScenarioFactionIds();
+		if (Factions.Num() != 2) { Err(FString::Printf(TEXT("DT_ScenarioFaction 은 2행(우리·라이벌)이어야 함 — %d행"), Factions.Num())); }
+		for (const FName& Fid : Factions)
+		{
+			const FFPGScenarioFactionRow* Fr = Reg.FindScenarioFaction(Fid);
+			if (!Fr) { continue; }
+			if (!Reg.FindSquadronPreset(Fr->Squadron)) { Err(FString::Printf(TEXT("부대 %s Squadron %s 가 DT_Squadron 에 없음"), *Fid.ToString(), *Fr->Squadron.ToString())); }
+			if (!FCString::IsPureAnsi(*Fr->Unit) || !FCString::IsPureAnsi(*Fr->Callsign)) { Err(FString::Printf(TEXT("부대 %s Unit·Callsign 은 ASCII (이름표 폰트)"), *Fid.ToString())); }
 		}
 
 		for (const FFPGScenarioLineRow* L : Reg.GetScenarioLines(NAME_None, NAME_None))

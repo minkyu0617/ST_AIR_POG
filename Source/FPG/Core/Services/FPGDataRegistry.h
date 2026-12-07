@@ -100,6 +100,9 @@ public:
 	/** 미션 ID — 막(Act) · 순서(Order) 순. 해금 순서가 곧 이 순서입니다. */
 	TArray<FName> GetScenarioIds() const;
 	const FFPGScenarioCastRow* FindScenarioCast(FName Id) const;
+	/** 소속 부대 (D-44) — HAWKS · EAGLES. Order 순. */
+	const FFPGScenarioFactionRow* FindScenarioFaction(FName Id) const;
+	TArray<FName> GetScenarioFactionIds() const;
 	/** 한 미션의 대사 — Trigger 가 같은 행만, CSV 순서. Trigger 가 None 이면 그 미션 전부, MissionId 도 None 이면 표 전체. */
 	TArray<const FFPGScenarioLineRow*> GetScenarioLines(FName MissionId, FName Trigger) const;
 
@@ -166,4 +169,5 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UDataTable> ScenarioTable;
 	UPROPERTY(Transient) TObjectPtr<UDataTable> ScenarioCastTable;
 	UPROPERTY(Transient) TObjectPtr<UDataTable> ScenarioLineTable;
+	UPROPERTY(Transient) TObjectPtr<UDataTable> ScenarioFactionTable;
 };

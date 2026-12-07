@@ -12,6 +12,8 @@
 #include "CoreMinimal.h"
 
 class UFPGDataRegistry;
+struct FFPGScenarioFactionRow;
+struct FFPGScenarioCastRow;
 
 enum class EFPGScenarioObjective : uint8
 {
@@ -51,6 +53,25 @@ namespace FPGScenario
 
 	/** {PLAYER} → 콜사인. */
 	FPG_API FString FormatLine(const FString& Text, const FString& PlayerCallsign);
+
+	/**
+	 * 소속 부대 (D-44) — 플레이어가 고른 부대(Ally)와 나머지 부대(Rival). 시나리오 문구의 토큰을 바꿉니다:
+	 *   {ALLY} {RIVAL} 부대 이름 · {ALLY_CS} {RIVAL_CS} 콜사인 앞부분 · {ALLY_NATION} {RIVAL_NATION} 진영 · {ALLY_BIRD} {RIVAL_BIRD} 상징 새
+	 */
+	struct FFactions
+	{
+		const FFPGScenarioFactionRow* Ally = nullptr;
+		const FFPGScenarioFactionRow* Rival = nullptr;
+	};
+
+	/** Chosen 이 표에 없거나 None 이면 첫 행(HAWKS). Rival = 다른 첫 행. */
+	FPG_API FFactions ResolveFactions(const UFPGDataRegistry& Registry, FName Chosen);
+
+	/** 토큰 치환. 행이 없으면 그 토큰은 그대로 둡니다. */
+	FPG_API FString ApplyFactions(const FString& Text, const FFactions& Factions);
+
+	/** 인물의 꼬리 엠블럼 — ALLY 는 우리 부대, RIVAL 은 라이벌 부대 Squadron, 그 밖은 인물 행의 Squadron. */
+	FPG_API FName CastSquadron(const FFPGScenarioCastRow& Cast, const FFactions& Factions);
 
 	/** 대사 Trigger 로 쓸 수 있는 이름인가. */
 	FPG_API bool IsKnownTrigger(FName Trigger);

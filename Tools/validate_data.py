@@ -44,8 +44,10 @@ EXPECTED_TABLES = [
     "DT_MapLayout",  # 레벨 배치 데이터 (docs/05 §5.6) — 상세 규칙은 C++ 테스트 FPG.World.MapLayout
     "DT_Pilot", "DT_PilotGear",  # 조종사·헬멧/옷 (D-34, docs/17 §17.15) — 외형 전용
     "DT_Emblem", "DT_Team", "DT_Squadron",  # 부대 엠블럼·팀 색·시안 부대 (D-35, docs/17 §17.16) — 외형 전용
+    "DT_TeamRole",  # 팀전 역할 (시나리오 등장인물의 Role 참조용)
     "DT_Paint",  # 기체 도장 (D-38, docs/17 §17.17) — 외형 전용
     "DT_Scenario", "DT_ScenarioCast", "DT_ScenarioLine",  # 시나리오 모드 (D-42, docs/17 §17.18, docs/19)
+    "DT_ScenarioFaction",  # 시나리오 소속 부대 선택 (D-44)
 ]
 
 SCENARIO_OBJECTIVES = {"Destroy", "Survive", "Boss", "Reach", "Defend"}
@@ -548,6 +550,7 @@ def extra_scenario(tables: dict[str, list[dict]], report: Report) -> None:
     paints = {r.get("Id", "") for r in tables.get("DT_Paint", [])}
     squads = {r.get("Id", "") for r in tables.get("DT_Squadron", [])}
     pilots = {r.get("Id", "") for r in tables.get("DT_Pilot", [])}
+    roles = {r.get("Id", "") for r in tables.get("DT_TeamRole", [])}
     teams = len(tables.get("DT_Team", []))
     if not missions:
         report.fail("E10", "DT_Scenario: 행이 없음")
@@ -597,6 +600,43 @@ def extra_scenario(tables: dict[str, list[dict]], report: Report) -> None:
             report.fail("E10", f"DT_ScenarioCast:{i}: {cid} PilotId '{row['PilotId']}' 가 DT_Pilot 에 없음")
         if row.get("Squadron", "") and row["Squadron"] not in squads:
             report.fail("E10", f"DT_ScenarioCast:{i}: {cid} Squadron '{row['Squadron']}' 가 DT_Squadron 에 없음")
+        if row.get("Role", "") and row["Role"] not in roles:
+            report.fail("E10", f"DT_ScenarioCast:{i}: {cid} Role '{row['Role']}' 가 DT_TeamRole 에 없음")
+        if row.get("Aircraft", "") and row["Aircraft"] not in aircraft:
+            report.fail("E10", f"DT_ScenarioCast:{i}: {cid} Aircraft '{row['Aircraft']}' 가 DT_Aircraft 에 없음")
+    for i, row in enumerate(missions, start=2):
+        if not row.get("Rank", "").strip() and not row.get("Medal", "").strip():
+            report.fail("E10", f"DT_Scenario:{i}: {row.get('Id')} 진급(Rank)·훈장(Medal) 둘 다 비어 있음")
+    # D-44 소속 부대 — 2행, 엠블럼 참조, ASCII. 문구의 부대 이름은 토큰으로만
+    factions = tables.get("DT_ScenarioFaction", [])
+    if len(factions) != 2:
+        report.fail("E10", f"DT_ScenarioFaction: 2행(우리·라이벌)이어야 함 — {len(factions)}행")
+    for i, row in enumerate(factions, start=2):
+        if row.get("Squadron", "") not in squads:
+            report.fail("E10", f"DT_ScenarioFaction:{i}: {row.get('Id')} Squadron '{row.get('Squadron')}' 가 DT_Squadron 에 없음")
+        if not (row.get("Unit", "").isascii() and row.get("Callsign", "").isascii()):
+            report.fail("E10", f"DT_ScenarioFaction:{i}: {row.get('Id')} Unit·Callsign 은 ASCII")
+    cast_factions = {"ALLY", "RIVAL", "ALLY_HQ", "RIVAL_HQ", "SERAK", "NONE"}
+    tokens = {"{PLAYER}", "{ALLY}", "{RIVAL}", "{ALLY_CS}", "{RIVAL_CS}", "{ALLY_NATION}", "{RIVAL_NATION}", "{ALLY_BIRD}", "{RIVAL_BIRD}"}
+    for i, row in enumerate(tables.get("DT_ScenarioCast", []), start=2):
+        if row.get("Faction", "") not in cast_factions:
+            report.fail("E10", f"DT_ScenarioCast:{i}: {row.get('Id')} Faction '{row.get('Faction')}' 모름 ({', '.join(sorted(cast_factions))})")
+        if row.get("Faction") in ("ALLY", "RIVAL") and row.get("Squadron", ""):
+            report.fail("E10", f"DT_ScenarioCast:{i}: {row.get('Id')} ALLY·RIVAL 인물의 Squadron 은 비움 (DT_ScenarioFaction 이 정함)")
+    def check_text(where, text):
+        if "HAWK" in text or "EAGLE" in text:
+            report.fail("E10", f"{where}: 부대 이름을 직접 씀 — {{ALLY}}·{{RIVAL}} 토큰을 쓰십시오 (D-44)")
+        for t in re.findall(r"\{[A-Z_]+\}", text):
+            if t not in tokens:
+                report.fail("E10", f"{where}: 모르는 토큰 {t}")
+    for i, row in enumerate(lines, start=2):
+        check_text(f"DT_ScenarioLine:{i}: {row.get('Id')}", row.get("Text", ""))
+    for i, row in enumerate(tables.get("DT_ScenarioCast", []), start=2):
+        check_text(f"DT_ScenarioCast:{i}: {row.get('Id')} Title", row.get("Title", ""))
+    for i, row in enumerate(missions, start=2):
+        for col in ("Summary", "Title", "ActTitle", "EnemyName"):
+            check_text(f"DT_Scenario:{i}: {row.get('Id')} {col}", row.get(col, ""))
+
     briefed = set()
     for i, row in enumerate(lines, start=2):
         lid = row.get("Id", "")

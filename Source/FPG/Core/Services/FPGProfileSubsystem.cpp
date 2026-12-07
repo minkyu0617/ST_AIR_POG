@@ -56,6 +56,7 @@ void UFPGProfileSubsystem::Migrate(UFPGProfileSave& InOut) const
 	// v3 → v4: 기체 도장 (D-38). 기본 도장이 곧 이전 모습입니다.
 	if (InOut.PaintId.IsNone()) { InOut.PaintId = TEXT("PAINT_DEFAULT"); }
 	// v4 → v5: 시나리오 기록 (D-42). 빈 기록 = 첫 미션만 열림 — 이전 사용자도 처음부터 시작합니다.
+	// v5 → v6: 시나리오 소속 부대 (D-44). None = 시나리오에 처음 들어갈 때 고르게 함.
 }
 
 bool UFPGProfileSubsystem::Save()
@@ -163,6 +164,22 @@ FName UFPGProfileSubsystem::GetPaint() const
 void UFPGProfileSubsystem::SetPaint(FName PaintId)
 {
 	if (Profile && IsPaintUnlocked(PaintId)) { Profile->PaintId = PaintId; }
+}
+
+FName UFPGProfileSubsystem::GetScenarioFaction() const
+{
+	const UFPGDataRegistry* Reg = RegistryOf(this);
+	return Profile && Reg && Reg->FindScenarioFaction(Profile->ScenarioFaction) ? Profile->ScenarioFaction : NAME_None;
+}
+
+void UFPGProfileSubsystem::SetScenarioFaction(FName FactionId)
+{
+	const UFPGDataRegistry* Reg = RegistryOf(this);
+	if (Profile && Reg && Reg->FindScenarioFaction(FactionId))
+	{
+		Profile->ScenarioFaction = FactionId;
+		Save();
+	}
 }
 
 // ─────────────────────────────────────────────────────────────

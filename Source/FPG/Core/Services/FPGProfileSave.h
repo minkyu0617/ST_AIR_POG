@@ -76,7 +76,7 @@ class FPG_API UFPGProfileSave : public USaveGame
 	GENERATED_BODY()
 
 public:
-	static constexpr int32 CurrentVersion = 5;
+	static constexpr int32 CurrentVersion = 6;
 
 	/** 반드시 첫 필드 (docs/17 §17.9). */
 	UPROPERTY() int32 SaveVersion = CurrentVersion;
@@ -124,4 +124,7 @@ public:
 	UPROPERTY() TMap<FName, FFPGScenarioRecord> ScenarioRecords;
 	/** 시나리오 화면을 다시 열 때 고르고 있던 미션. */
 	UPROPERTY() FName LastScenarioMission;
+
+	// ── v6: 시나리오 소속 부대 (D-44) — DT_ScenarioFaction 행 ID(HAWKS·EAGLES). None = 아직 안 고름 → 시나리오 첫 화면에서 고르게 함 ──
+	UPROPERTY() FName ScenarioFaction;
 };

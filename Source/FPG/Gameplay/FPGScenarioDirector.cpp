@@ -97,11 +97,21 @@ bool AFPGScenarioDirector::StartMission(AFPGAircraftPawn* InPlayer, FName InMiss
 	MapId = Map ? Map->GetMapId().ToString() : TEXT("NOMAP");
 	ResolveBases();
 
-	// 플레이어 — HAWKS 1번기
+	// 소속 부대 (D-44) — 프로필에서 고른 부대. 자동 테스트는 `-FPGScenarioFaction=EAGLES` 로 바꿀 수 있음
+	{
+		const UFPGProfileSubsystem* Prof = UFPGProfileSubsystem::Get(this);
+		FName Chosen = Prof ? Prof->GetScenarioFaction() : NAME_None;
+		FString Arg;
+		if (FParse::Value(FCommandLine::Get(), TEXT("FPGScenarioFaction="), Arg)) { Chosen = FName(*Arg); }
+		Factions = FPGScenario::ResolveFactions(*Reg, Chosen);
+		UE_LOG(LogFPGScenario, Display, TEXT("시나리오 소속 %s · 라이벌 %s"), Factions.Ally ? *Factions.Ally->Unit : TEXT("?"), Factions.Rival ? *Factions.Rival->Unit : TEXT("?"));
+	}
+
+	// 플레이어 — 고른 부대의 잭
 	InPlayer->Tags.AddUnique(TEXT("PLAYER"));
 	{
 		const FFPGScenarioCastRow* Me = Reg->FindScenarioCast(TEXT("CAST_PLAYER"));
-		const FName Squad = Me ? Me->Squadron : FName(TEXT("SQ_HAWK"));
+		const FName Squad = Me ? FPGScenario::CastSquadron(*Me, Factions) : (Factions.Ally ? Factions.Ally->Squadron : FName(TEXT("SQ_HAWK")));
 		const FFPGSquadronPresetRow* SqRow = Reg->FindSquadronPreset(Squad);
 		InPlayer->SetInsignia(FPGEmblem::FromPreset(Squad, Reg).ToCode(), Row->AllyTeam, SqRow ? SqRow->Tag : FString(TEXT("HAWK")));
 	}
@@ -127,6 +137,7 @@ bool AFPGScenarioDirector::StartMission(AFPGAircraftPawn* InPlayer, FName InMiss
 		*MapId, *Row->Objective.ToString(), Lives, EnemiesTotal, Actors.Num() - 1);
 	ReportLines.Add(FString::Printf(TEXT("미션 %s「%s」 맵 %s · 목표 %s · 목숨 %d · 적 총 %d · 윙맨 %d"), *MissionId.ToString(), *Row->Title, *MapId,
 		*Row->Objective.ToString(), Lives, EnemiesTotal, Actors.Num() - 1));
+	ReportLines.Add(FString::Printf(TEXT("  소속 %s · 라이벌 %s (D-44)"), Factions.Ally ? *Factions.Ally->Unit : TEXT("?"), Factions.Rival ? *Factions.Rival->Unit : TEXT("?")));
 
 	BeginIntro();
 	return true;
@@ -195,8 +206,9 @@ AFPGAircraftPawn* AFPGScenarioDirector::SpawnAircraft(const FString& Name, FName
 	Pawn->ConfigureAsBot(Name, Reg ? Reg->GetTeamColor(Team) : FLinearColor::White);
 	UGameplayStatics::FinishSpawningActor(Pawn, Xf);
 
-	// 이름 있는 조종사는 짝 기체 (DT_Pilot.PairAircraft) — 지정이 있으면 지정 우선
+	// 기체 — 미션 지정 → 인물 지정(DT_ScenarioCast.Aircraft) → 조종사 짝 기체(DT_Pilot.PairAircraft)
 	FName Air = AircraftId;
+	if (Air.IsNone() && Cast) { Air = Cast->Aircraft; }
 	if (Air.IsNone() && Cast && Reg)
 	{
 		if (const FFPGPilotRow* Pilot = Reg->FindPilot(Cast->PilotId)) { Air = Pilot->PairAircraft; }
@@ -205,10 +217,11 @@ AFPGAircraftPawn* AFPGScenarioDirector::SpawnAircraft(const FString& Name, FName
 	Pawn->ChangeAircraft(Air);
 
 	FString Code, Tag;
-	if (Cast && !Cast->Squadron.IsNone() && Reg)
+	const FName Squad = Cast ? FPGScenario::CastSquadron(*Cast, Factions) : NAME_None;
+	if (!Squad.IsNone() && Reg)
 	{
-		Code = FPGEmblem::FromPreset(Cast->Squadron, Reg).ToCode();
-		if (const FFPGSquadronPresetRow* Sq = Reg->FindSquadronPreset(Cast->Squadron)) { Tag = Sq->Tag; }
+		Code = FPGEmblem::FromPreset(Squad, Reg).ToCode();
+		if (const FFPGSquadronPresetRow* Sq = Reg->FindSquadronPreset(Squad)) { Tag = Sq->Tag; }
 	}
 	Pawn->SetInsignia(Code, Team, Tag);
 	if (!Paint.IsNone()) { Pawn->SetPaint(Paint); }
@@ -224,17 +237,14 @@ void AFPGScenarioDirector::SpawnWingmen()
 {
 	const FFPGScenarioRow* Row = GetMission();
 	const UFPGDataRegistry* Reg = FPGItems::Registry(this);
-	const UFPGProfileSubsystem* Prof = UFPGProfileSubsystem::Get(this);
 	AFPGAircraftPawn* P = Player.Get();
 	if (!Row || !Reg || !P) { return; }
 
-	// 플레이어가 고른 조종사가 윙맨 명단에 있으면 그 자리는 플레이어 (같은 사람이 둘이 되지 않게)
-	const FName MyPilot = Prof && Prof->GetProfile() ? Prof->GetProfile()->PilotId : NAME_None;
+	// 시나리오의 플레이어는 늘 주인공 잭(CAST_PLAYER) — 고른 조종사 모델과 상관없이 윙맨 명단을 그대로 씁니다
 	TArray<FName> Wing;
 	for (const FName& C : FPGScenario::ParseIdList(Row->Wingmen))
 	{
-		const FFPGScenarioCastRow* Cast = Reg->FindScenarioCast(C);
-		if (Cast && (MyPilot.IsNone() || Cast->PilotId != MyPilot)) { Wing.Add(C); }
+		if (Reg->FindScenarioCast(C)) { Wing.Add(C); }
 	}
 
 	const FVector Fwd = P->GetActorForwardVector().GetSafeNormal2D();
@@ -296,7 +306,8 @@ void AFPGScenarioDirector::SpawnWave(int32 WaveIndex)
 
 		FName CastId = NAME_None;   // 이름 없는 적 (표적기·후속기·세라크 전투기)
 		FName Aircraft = Air.Num() ? Air[EnemiesSpawned % Air.Num()] : FName(TEXT("AIRCRAFT_FALCON"));
-		FString Name = FString::Printf(TEXT("%s-%d"), Row->EnemyName.IsEmpty() ? TEXT("BANDIT") : *Row->EnemyName, EnemiesSpawned + 1);
+		const FString Prefix = FPGScenario::ApplyFactions(Row->EnemyName, Factions);
+		FString Name = FString::Printf(TEXT("%s-%d"), Prefix.IsEmpty() ? TEXT("BANDIT") : *Prefix, EnemiesSpawned + 1);
 		float Hp = Row->EnemyHpPct;
 		if (bBoss)
 		{
@@ -456,7 +467,7 @@ void AFPGScenarioDirector::BeginCountdown()
 	if (Flow && Row && Sec > 0.f && !bTestMode)
 	{
 		const FText Sub = FText::Format(LOCTEXT("CountdownSub", "{0}막 · {1} — {2}"), FText::AsNumber(Row->Act), FText::FromString(Row->Title),
-			FText::FromString(Row->Summary));
+			FText::FromString(FPGScenario::ApplyFactions(Row->Summary, Factions)));
 		Flow->BeginCountdown(Sec, Sub, [WeakThis = TWeakObjectPtr<AFPGScenarioDirector>(this)]() { if (WeakThis.IsValid()) { WeakThis->Go(); } });
 		return;
 	}
@@ -867,12 +878,13 @@ void AFPGScenarioDirector::Say(FName Trigger, bool bLetterbox, TFunction<void()>
 	{
 		const FFPGScenarioCastRow* Cast = Reg->FindScenarioCast(L->Speaker);
 		FLine& Line = New.AddDefaulted_GetRef();
-		Line.Text = FPGScenario::FormatLine(L->Text, Me);
+		Line.Text = FPGScenario::ApplyFactions(FPGScenario::FormatLine(L->Text, Me), Factions);
 		Line.Color = CastColor(Cast);
 		if (Cast)
 		{
-			Line.Speaker = L->Speaker == TEXT("CAST_PLAYER") && !Me.IsEmpty() ? Me : Cast->Callsign;
-			Line.SpeakerName = Cast->Name.IsEmpty() ? Cast->Title : FString::Printf(TEXT("%s · %s"), *Cast->Name, *Cast->Title);
+			Line.Speaker = Cast->Callsign;  // 시나리오의 플레이어는 늘 잭(LANCER) — 프로필 콜사인을 쓰지 않음 (D-43)
+			const FString Title = FPGScenario::ApplyFactions(Cast->Title, Factions);
+			Line.SpeakerName = Cast->Name.IsEmpty() ? Title : FString::Printf(TEXT("%s · %s"), *Cast->Name, *Title);
 		}
 		// 읽는 시간 — 글자 수에 비례 (자동 테스트는 짧게)
 		Line.Duration = bTestMode ? 0.35f : FMath::Clamp(1.6f + 0.075f * Line.Text.Len(), 2.6f, 7.5f);

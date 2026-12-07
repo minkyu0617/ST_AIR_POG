@@ -1,0 +1,3 @@
+Id,Order,Unit,Callsign,Nation,Bird,Squadron,Color,Summary
+HAWKS,0,HAWKS,HAWK,자유 연합,매,SQ_HAWK,D9534F,"자유 연합 공군 특수부대 — 매 부대. 고르면 1막의 적은 EAGLES 입니다."
+EAGLES,1,EAGLES,EAGLE,북방 동맹,독수리,SQ_EAGLE,4A7FD6,"북방 동맹 공군 특수부대 — 독수리 부대. 고르면 1막의 적은 HAWKS 입니다."
