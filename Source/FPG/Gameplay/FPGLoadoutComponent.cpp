@@ -7,6 +7,7 @@
 #include "Combat/FPGHealthComponent.h"
 #include "Core/Services/FPGDataRegistry.h"
 #include "Flight/FPGAircraftPawn.h"
+#include "Flight/FPGAircraftAudio.h"
 #include "Flight/FlightMovementComponent.h"
 #include "Items/FPGItemVisuals.h"
 
@@ -462,6 +463,7 @@ void UFPGLoadoutComponent::FireGun(const FFPGItemRow& Row)
 	// GUN_PLUS (Vex) — 기총 피해 ×1.3
 	const float GunDmg = Row.Damage * (HasPerk(TEXT("GUN_PLUS")) ? FPGItems::Combat(this, TEXT("GUN_PLUS_DAMAGE_MULT"), 1.3f) : 1.f);
 	if (Hit) { DealDamage(Hit, GunDmg, Me, VulcanId); }
+	if (UFPGAircraftAudioComponent* Sfx = UFPGAircraftAudioComponent::Of(Me)) { Sfx->OnGunFired(); }
 
 	// 예광탄 — 셋 중 하나만 (액터 수 절약)
 	static int32 Counter = 0;
@@ -498,6 +500,8 @@ void UFPGLoadoutComponent::FireProjectile(FName ItemId, const FFPGItemRow& Row)
 			Proj->Launch(Me, Target, ItemId, Row.Damage, Row.ProjectileSpeed + Own, Row.Range, Turn, Fuse, bMissile);
 		}
 	}
+	// 미사일·로켓 포드 — 발사음 한 번 (로켓 8발도 한 번)
+	if (UFPGAircraftAudioComponent* Sfx = UFPGAircraftAudioComponent::Of(Me)) { Sfx->OnMissileFired(); }
 }
 
 void UFPGLoadoutComponent::FireBurstProjectile(FName ItemId, const FFPGItemRow& Row, bool bWarhead)
@@ -523,6 +527,7 @@ void UFPGLoadoutComponent::FireBurstProjectile(FName ItemId, const FFPGItemRow& 
 			LiveWarhead = Proj;
 		}
 	}
+	if (UFPGAircraftAudioComponent* Sfx = UFPGAircraftAudioComponent::Of(Me)) { Sfx->OnMissileFired(); }
 }
 
 void UFPGLoadoutComponent::FireBeam(FName ItemId, const FFPGItemRow& Row, bool bPierce)
@@ -644,6 +649,7 @@ void UFPGLoadoutComponent::UseFlare(const FFPGItemRow& Row)
 	{
 		if (It->GetTarget() == Me) { It->Disperse(); ++Broken; }
 	}
+	if (UFPGAircraftAudioComponent* Sfx = UFPGAircraftAudioComponent::Of(Me)) { Sfx->OnFlare(); }
 	for (int32 i = 0; i < 3; ++i)
 	{
 		AFPGFx::Flash(GetWorld(), Me->GetActorLocation() - Me->GetActorForwardVector() * (1500.f + 900.f * i) + FMath::VRand() * 500.f,

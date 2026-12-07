@@ -19,6 +19,7 @@
 #include "Blueprint/UserWidget.h"
 #include "Components/Button.h"
 #include "Squadron/FPGEmblem.h"
+#include "Core/Audio/FPGSounds.h"
 #include "FPGMenuWidget.generated.h"
 
 class UBorder;
@@ -41,12 +42,17 @@ class FPG_API UFPGMenuButton : public UButton
 
 public:
 	void Bind(TFunction<void()> InOnClick);
+	/** 누를 때 효과음 (docs/18 UI). 기본 확인음 — 뒤로·닫기는 UI_Back, 설정 변경은 UI_Toggle 등. */
+	void SetClickSound(EFPGSfx Sfx) { ClickSfx = Sfx; }
 
 private:
 	UFUNCTION()
 	void HandleClicked();
+	UFUNCTION()
+	void HandleHovered();
 
 	TFunction<void()> OnClickFn;
+	EFPGSfx ClickSfx = EFPGSfx::UI_Click;
 };
 
 /** 홈 화면 배경 — 구름 위 새벽 하늘. 자식이 없고 NativePaint 로만 그립니다. */

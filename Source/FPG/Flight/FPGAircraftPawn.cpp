@@ -37,6 +37,7 @@
 #include "Items/FPGItemVisuals.h"
 #include "Core/Visual/FPGMaterials.h"
 #include "Flight/FPGAircraftBody.h"
+#include "Flight/FPGAircraftAudio.h"
 #include "Squadron/FPGEmblem.h"
 #include "UI/FPGHUD.h"
 #include "UI/FPGLoadingScreen.h"
@@ -115,6 +116,15 @@ void AFPGAircraftPawn::BeginPlay()
 		}
 	}
 	if (BotPilot) { BotPilot->SetEnabled(bIsBot); }
+
+	// 효과음 (docs/18) — 엔진·무기·경보·피격·폭발. 소리만 냅니다 (P3).
+	// `-FPGNoSfx` = 기체 효과음 끄기 (문제 분리용).
+	if (GetNetMode() != NM_DedicatedServer && !UFPGAircraftAudioComponent::Of(this) && !FParse::Param(FCommandLine::Get(), TEXT("FPGNoSfx")))
+	{
+		UFPGAircraftAudioComponent* Sfx = NewObject<UFPGAircraftAudioComponent>(this, TEXT("Sfx"));
+		Sfx->RegisterComponent();
+		AddInstanceComponent(Sfx);
+	}
 
 	// 홈 화면 출격 옵션 — 맵 URL `?FPGPlayAircraft=AIRCRAFT_DART` (AFPGFrontEndGameMode::LaunchMatch).
 	// 서버(GameMode)의 옵션만 봅니다. 기체 ID 는 DT_Aircraft 에 있을 때만 받습니다.

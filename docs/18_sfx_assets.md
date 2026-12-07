@@ -6,7 +6,8 @@ ElevenLabs 효과음 API로 생성·선별한 **효과음 1차 세트(44개)** �
 | 항목 | 내용 |
 |---|---|
 | 작성일 | 2026-12-04 |
-| 원본 위치 | `SourceArt/Audio/SFX/` (WAV 48kHz/16bit, Git LFS) — **아직 Unreal에 임포트하지 않음** |
+| 원본 위치 | `SourceArt/Audio/SFX/` (WAV 48kHz/16bit, Git LFS) |
+| Unreal 에셋 | `/Game/FPG/Audio/SFX/<같은 폴더>/S_FPG_*` — `Tools/import_sfx.ps1` 로 임포트 (2026-12-07, D-41). 게임 연결은 [18.7](#187-게임-연결-d-41) |
 | 생성 도구 | ElevenLabs `eleven_text_to_sound_v2`. 생성 스크립트·스펙·시안은 별도 저장소 `BS_STUDIO/AI_BGM` 의 `tools/sfx_drafts.py`, `tools/sfx_specs/`, `sfx_drafts/` |
 | 선별 방식 | 항목마다 시안 2~3개 → A/B/C 청취 선택 → 탈락 항목은 프롬프트 수정 후 재생성 (5회차) |
 | 라이선스 | ⚠️ **외부 확인 필요** — ElevenLabs 안내상 무료 플랜은 출처 표기 필요, 유료 플랜은 표기 없이 상업 이용 가능. 약관은 수시로 바뀌므로 출시 전 생성 당시 플랜과 현행 약관을 직접 확인 → [FPG.md §9](../FPG.md) |
@@ -199,7 +200,9 @@ ElevenLabs는 최소 0.5초로 생성하므로 짧은 UI 소리는 잘라서 씁
 
 | 항목 | 상태 | 근거 |
 |---|---|---|
-| Unreal 임포트 (`Content/Audio/SFX/...`) + Sound Attenuation·MetaSounds 연결 | ❌ 안 함 | — |
+| Unreal 임포트 + 거리 감쇠·로우패스·근/원거리 크로스페이드 + 게임 연결 | ✅ 2026-12-07 (D-41) — MetaSounds 는 안 씀(코드 감쇠) | 18.7 |
+| 무전 스퀠치 · 고G 호흡(임시) · 오류음 · 창 열기(해치) · 스캔 ①② · 마우스 오버 ②③④ · 슬라이더 ② | 🟡 임포트만, 연결 안 함 (무전·고G 판정·오류 상황이 아직 없음) | 18.7 |
+| 음향 믹스 (사운드 클래스·덕킹·동시 재생 제한) | ❌ 없음 — 볼륨은 재생마다 효과음 설정을 곱함 | [11 §11.5](11_art_audio_direction.md) |
 | 엔진 low·high 레이어 (5단 중 2단) | ❌ 없음 | [11 §11.5](11_art_audio_direction.md) |
 | **풍절음** (속도 비례) | ❌ 없음 | [11 §11.5](11_art_audio_direction.md) 우선순위 5 |
 | 기관포·미사일 외 **아이템 효과음** (아이템 16종) | ❌ 없음 | [06](06_combat_items.md) |
@@ -207,3 +210,28 @@ ElevenLabs는 최소 0.5초로 생성하므로 짧은 UI 소리는 잘라서 씁
 | 조종사 음성 (호흡·고G·피격 반응) | 🟡 캐릭터 결정 후 제작. 지금은 `_Provisional/S_FPG_Pilot_G_Breath_Temp` 임시 | — |
 | UI 화면별 마우스 오버·슬라이더 배정 | 🟡 미결정 | 18.3 |
 | ElevenLabs 상업 이용 조건 | ⚠️ 외부 확인 | [FPG.md §9](../FPG.md) |
+
+## 18.7 게임 연결 (D-41)
+
+코드 위치: 목록·재생 `Source/FPG/Core/Audio/FPGSounds.*` · 기체 소리 `Source/FPG/Flight/FPGAircraftAudio.*`(기체마다 붙는 컴포넌트) · UI 는 `UFPGMenuButton`.
+효과음 볼륨 설정(`SfxVolume`)은 재생할 때마다 곱합니다. 소리만 냅니다 — 판정·자원과 무관 (P3).
+
+| 사건 | 내 기체 (Cockpit 2D) | 다른 기체 (World 3D) | 호출 위치 |
+|---|---|---|---|
+| 엔진 | `Engine_Idle/Cruise/Afterburner_Loop` 를 스로틀·부스트로 섞음 (아이들↔순항 스로틀 0.2~0.7 등전력, 부스트 시 순항 ×0.25 + 애프터버너), 피치 0.92~1.12 | `Jet_Far_Loop` 를 몸에 붙임 (볼륨 0.6~1.0, 스로틀) | `FPGAircraftAudio` 틱 |
+| 부스트 켬 | `Afterburner_Ignite` 1회 | — | 틱 (상승 에지) |
+| 기총 | 첫 발 `Cannon_Burst` → 0.3초 넘게 누르면 버스트 페이드 + `Cannon_Fire_Loop` → 0.2초 발사 없으면 루프 끄고 `Cannon_Spindown` | 첫 발 `Cannon_Burst_World`/`Cannon_Far` 근/원거리 섞기 → 길면 `Cannon_Fire_Loop_World`(근거리 가중치) | `UFPGLoadoutComponent::FireGun` |
+| 미사일·로켓·대형 탄두·근접 폭발탄 | `Missile_Launch` | `Missile_Launch_World` | `FireProjectile` · `FireBurstProjectile` |
+| 플레어 | `Flare_Dispense` | `Flare_Dispense_World` | `UseFlare` |
+| 록온 중 | `Lockon_Tone_Loop` (경보가 울리면 0.35 로 낮춤 — 경고 우선) | — | 틱 |
+| 적이 나를 락온·조준 (`EFPGWarn::Lock·Aim`) | `Missile_Warning_Loop` | — | 틱 |
+| 실속 | `Stall_Warning_Loop` | — | 틱 |
+| 피격 | 18.3 표대로 분기: 기총·레일건·레이저·드론 → `Hit_Bullet` / 미사일·로켓·대형 탄두·기뢰 → `Hit_Missile_Proximity` / 이지스 근접 폭발탄 → `Hit_Flak` / 공격자 없음(지형·잔해) → `Hit_Collision`. 같은 소리 0.15초 안 반복 생략 | — | Health `OnDamaged` |
+| 근접 통과 | — | 250 m 안으로 다가오면 `Flyby_Jet` (기체별 4초 쿨다운), 그때 부스트 중이면 `Sonic_Boom` 도 (아케이드 해석 — 실제 음속 판정 없음) | 틱 |
+| 격추 | `Explosion_Air_Near`/`Far` 근/원거리 섞기 | 같음 | Health `OnDeath` |
+| 탄 폭발 | — | `Explosion_Air_Near`/`Far` — 명중 0.55 · 빗나감 0.3 · 광역 0.8~1.0 · 기뢰 0.7 | `AFPGProjectile::Explode` · `AFPGMine` |
+| UI | 모든 버튼: 마우스 오버 `UI_Hover_MFD`(전 화면 통일, 화면별 배정은 미결정) · 클릭 `UI_Click` / 설정 화살표: 막대 있는 줄(볼륨) `UI_Slider_Tick_Digital`, 나머지 `UI_Toggle` / 뒤로·계속하기 `UI_Back` / 엠블럼 저장 `UI_Save` / 일시정지 열기 `UI_Panel_Open_HUD` / 출격 준비 화면 열기 `UI_Scan_HUD` | — | `UFPGMenuButton` · `UFPGPauseWidget` · `UFPGTeamSelectWidget` |
+
+**World 감쇠** (`FPGSounds::WorldAttenuation`, 18.3 출발점 그대로): 300 m 안 감쇠 없음 → 5 km 에서 −50 dB(NaturalSound), 로우패스 18 kHz(300 m) → 700 Hz(5 km). 근/원거리 크로스페이드 300 m ~ 2.5 km 등전력(cos/sin). 음속 지연·엔진 도플러는 안 씀.
+
+**자동 확인**: `FPG.Audio.SfxCatalog`(코드 목록 ↔ 원본 WAV 1:1) · `FPG.Audio.SfxAssets`(44개 임포트·루프·채널) · `FPG.Audio.SfxMix`(크로스페이드·엔진 믹스·피격 분기·감쇠 값). `run_match.ps1` 보고서 끝에 "효과음 (재생 요청 횟수)" — 엔진·기관포·다른 기체 제트·다른 기체 기관포·폭발이 한 번도 안 울리면 FAIL. 실전 첫 30초 마스터 출력 녹음 `Saved/Audio/FPGMatchAudio.wav`. 명령줄 `-FPGNoSfx` = 기체 효과음 끄기(문제 분리용).
