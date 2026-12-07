@@ -1771,6 +1771,14 @@ UWidget* UFPGMenuWidget::BuildControlsTab()
 		},
 		[this](int32) { if (UFPGProfileSubsystem* P = Profiles()) { P->GetProfile()->Settings.bMinimapNorthUp = !P->GetProfile()->Settings.bMinimapNorthUp; } },
 		nullptr, []() { return LOCTEXT("MinimapNote", "docs/05 §5.3 — 경기 중 HUD 미니맵에 적용됩니다."); }));
+	V->AddChildToVerticalBox(MakeStepperRow(LOCTEXT("C_View", "시점"),
+		[this]()
+		{
+			const UFPGProfileSubsystem* P = Profiles();
+			return P && P->GetProfile()->Settings.bCockpitView ? LOCTEXT("ViewCockpit", "조종석 (1인칭)") : LOCTEXT("ViewChase", "추적 (3인칭)");
+		},
+		[this](int32) { if (UFPGProfileSubsystem* P = Profiles()) { P->GetProfile()->Settings.bCockpitView = !P->GetProfile()->Settings.bCockpitView; } },
+		nullptr, []() { return LOCTEXT("ViewNote", "D-44 — 출격할 때의 시점. 경기 중에는 V (패드: 오른쪽 스틱 누르기) 로 바로 바꿀 수 있습니다."); }));
 	V->AddChildToVerticalBox(MakeStepperRow(LOCTEXT("C_Tutorial", "조작 안내 (튜토리얼)"),
 		[this]()
 		{
@@ -1792,6 +1800,7 @@ UWidget* UFPGMenuWidget::BuildControlsTab()
 		{ LOCTEXT("K_Boost", "부스트"),            Keys.Boost,     Keys.PadBoost },
 		{ LOCTEXT("K_Fire", "무기 · 아이템"),      Keys.Fire,      Keys.PadFire },
 		{ LOCTEXT("K_Item", "아이템 변경"),        Keys.CycleItem, FKey() },
+		{ LOCTEXT("K_View", "시점 전환"),          Keys.ToggleView, Keys.PadToggleView },
 	};
 	for (const FKeyRow& R : Rows)
 	{

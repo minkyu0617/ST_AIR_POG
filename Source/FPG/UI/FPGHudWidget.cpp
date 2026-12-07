@@ -1338,4 +1338,132 @@ void UFPGHudWidget::UpdateItemHud()
 	}
 }
 
+// ─────────────────────────────────────────────────────────────
+// 조종석 틀 (D-44)
+// ─────────────────────────────────────────────────────────────
+
+TSharedRef<SWidget> UFPGCockpitFrameWidget::RebuildWidget()
+{
+	// 그리기만 하는 빈 화면 — 루트 캔버스 하나 (UFPGHudWidget 과 같은 방식)
+	if (WidgetTree && !WidgetTree->RootWidget)
+	{
+		WidgetTree->RootWidget = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("CockpitRoot"));
+	}
+	return Super::RebuildWidget();
+}
+
+void UFPGCockpitFrameWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+	PaintTime += InDeltaTime;
+
+	const APlayerController* PC = GetOwningPlayer();
+	const AFPGAircraftPawn* Me = PC ? Cast<AFPGAircraftPawn>(PC->GetPawn()) : nullptr;
+	const UFPGHudWidget* Hud = HudWidget.Get();
+	bShow = Me && Me->IsCockpitCameraActive()
+		&& PC->GetViewTarget() == Me                 // 아군 화면 보기 등으로 다른 기체를 보는 중이면 숨김
+		&& (!Hud || Hud->IsVisible());
+
+	// 피격 흔들림 — HP 가 줄면 잠깐 (표시만, P3)
+	const UFPGHealthComponent* H = Me ? Me->GetHealth() : nullptr;
+	const float Hp = H ? H->GetCurrentHP() : -1.f;
+	if (LastHp >= 0.f && Hp >= 0.f && Hp < LastHp) { Shake = FMath::Min(1.f, Shake + (LastHp - Hp) / 30.f); }
+	LastHp = Hp;
+	Shake = FMath::Max(0.f, Shake - InDeltaTime * 3.f);
+}
+
+int32 UFPGCockpitFrameWidget::NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry,
+	const FSlateRect& MyCullingRect, FSlateWindowElementList& Out,
+	int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
+{
+	int32 Layer = Super::NativePaint(Args, AllottedGeometry, MyCullingRect, Out, LayerId, InWidgetStyle, bParentEnabled);
+	if (!bShow) { return Layer; }
+
+	const FGeometry& Geo = AllottedGeometry;
+	const FVector2f Size(Geo.GetLocalSize());
+	const float W = Size.X, H = Size.Y;
+	if (W <= 1.f || H <= 1.f) { return Layer; }
+
+	// 피격 흔들림 — 틀 전체를 몇 px 흔듭니다
+	const FVector2f J = Shake > 0.f
+		? FVector2f(FMath::Sin(PaintTime * 61.f), FMath::Cos(PaintTime * 47.f)) * (Shake * 6.f)
+		: FVector2f::ZeroVector;
+
+	const FLinearColor Frame = Hex(TEXT("0B1118"), 0.96f);
+	const FLinearColor FrameEdge = Hex(TEXT("FFFFFF"), 0.10f);
+	const FLinearColor Dash = Hex(TEXT("0A0F16"), 0.94f);
+	const FLinearColor DashLip = Hex(TEXT("3A4654"), 0.90f);
+	const FLinearColor GlassEdge = Hex(TEXT("BFD8EE"), 0.20f);
+	const FLinearColor GlassFill = Hex(TEXT("8FF0C8"), 0.03f);
+
+	// ── 계기판 (글레어 실드) — 아래 20% 안, 가운데가 살짝 솟은 곡선 ──
+	// 위 가장자리 y(x): 가장자리 0.86H → 가운데 0.80H
+	auto DashTop = [&](float X) { const float U = 2.f * X / W - 1.f; return H * (0.80f + 0.06f * U * U); };
+	{
+		++Layer;
+		constexpr int32 Strips = 96;
+		const float StripW = W / Strips;
+		for (int32 i = 0; i < Strips; ++i)
+		{
+			const float X0 = i * StripW;
+			const float Top = FMath::Min(DashTop(X0), DashTop(X0 + StripW));
+			Box(Out, Layer, Geo, FVector2f(X0, Top) + J, FVector2f(StripW + 1.f, H - Top + 8.f), Dash);
+		}
+		++Layer;
+		TArray<FVector2f> Lip;
+		for (int32 i = 0; i <= 48; ++i) { const float X = W * i / 48.f; Lip.Add(FVector2f(X, DashTop(X)) + J); }
+		Poly(Out, Layer, Geo, Lip, DashLip, 3.f);
+		// 계기판 이음선 — 가운데 계기 칸을 나누는 가는 선 두 줄
+		for (const float Fx : { 0.36f, 0.64f })
+		{
+			const float X = W * Fx;
+			Line(Out, Layer, Geo, FVector2f(X, DashTop(X) + 6.f) + J, FVector2f(X, H) + J, FrameEdge, 1.5f);
+		}
+	}
+
+	// ── 앞유리 틀 — 좌우 기둥(화면 20% 밖) + 위쪽 아치 ──
+	{
+		++Layer;
+		const float PillarW = FMath::Max(14.f, W * 0.012f);
+		for (const int32 Side : { -1, 1 })
+		{
+			const float BaseX = Side < 0 ? W * 0.07f : W * 0.93f;
+			const float TopX  = Side < 0 ? W * 0.185f : W * 0.815f;
+			const FVector2f A(BaseX, DashTop(BaseX) + 4.f), B(TopX, -4.f);
+			Line(Out, Layer, Geo, A + J, B + J, Frame, PillarW);
+			// 안쪽 가장자리 반사광
+			const FVector2f In(Side < 0 ? PillarW * 0.5f : -PillarW * 0.5f, 0.f);
+			Line(Out, Layer + 1, Geo, A + In + J, B + In + J, FrameEdge, 1.5f);
+		}
+		// 위쪽 아치 — 가운데가 위 4% 까지만 내려옴
+		TArray<FVector2f> Arch;
+		for (int32 i = 0; i <= 32; ++i)
+		{
+			const float U = i / 32.f;
+			const float X = FMath::Lerp(W * 0.185f, W * 0.815f, U);
+			const float Y = H * 0.04f * FMath::Sin(PI * U) - 4.f;
+			Arch.Add(FVector2f(X, Y) + J);
+		}
+		Poly(Out, Layer, Geo, Arch, Frame, PillarW * 0.8f);
+		++Layer;
+	}
+
+	// ── HUD 유리 (컴바이너) — 거의 투명한 판 + 테두리, 계기판 위 받침대 두 개 ──
+	{
+		++Layer;
+		const FVector2f C = Size * 0.5f;
+		const FVector2f GlassMin = C + FVector2f(-W * 0.11f, -H * 0.18f);
+		const FVector2f GlassMax = C + FVector2f(W * 0.11f, H * 0.14f);
+		Box(Out, Layer, Geo, GlassMin + J, GlassMax - GlassMin, GlassFill);
+		Poly(Out, Layer + 1, Geo, { GlassMin + J, FVector2f(GlassMax.X, GlassMin.Y) + J, GlassMax + J, FVector2f(GlassMin.X, GlassMax.Y) + J, GlassMin + J }, GlassEdge, 2.f);
+		for (const float Sx : { -1.f, 1.f })
+		{
+			const float X = C.X + Sx * W * 0.075f;
+			Line(Out, Layer, Geo, FVector2f(X, GlassMax.Y) + J, FVector2f(X, DashTop(X) + 2.f) + J, Frame, 6.f);
+		}
+		Layer += 2;
+	}
+	return Layer;
+}
+
 #undef LOCTEXT_NAMESPACE

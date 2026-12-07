@@ -276,6 +276,7 @@ UWidget* UFPGPauseWidget::BuildSettings()
 	};
 	Toggle(LOCTEXT("S_Blur", "모션 블러"), &FFPGUserSettings::bMotionBlur, LOCTEXT("On", "켬"), LOCTEXT("Off", "끔"));
 	Toggle(LOCTEXT("S_Minimap", "미니맵 방향"), &FFPGUserSettings::bMinimapNorthUp, LOCTEXT("NorthUp", "북쪽 고정"), LOCTEXT("HeadingUp", "기수 정렬"));
+	Toggle(LOCTEXT("S_View", "시점"), &FFPGUserSettings::bCockpitView, LOCTEXT("ViewCockpit", "조종석 (1인칭)"), LOCTEXT("ViewChase", "추적 (3인칭)"));
 
 	UTextBlock* Note = MakeText(T, LOCTEXT("SettingsNote", "그래픽 품질·해상도는 홈 화면 → 환경 설정에서 바꿉니다."), Font(20.f), InkSub());
 	Note->SetAutoWrapText(true);
@@ -299,6 +300,7 @@ UWidget* UFPGPauseWidget::BuildControls()
 		{ LOCTEXT("K_Item", "아이템 변경"),   Keys.CycleItem.GetDisplayName(false) },
 		{ LOCTEXT("K_Shop", "무기점 구매"),   LOCTEXT("KeyShop", "1 ~ 4") },
 		{ LOCTEXT("K_Offer", "기체 제안 수락"), EKeys::F.GetDisplayName(false) },
+		{ LOCTEXT("K_View", "시점 전환 (조종석 ↔ 추적)"), Keys.ToggleView.GetDisplayName(false) },
 	};
 	for (const FRow& R : Rows)
 	{
@@ -340,6 +342,11 @@ void UFPGPauseWidget::SaveSettings()
 	if (const AFPGHUD* Hud = PC ? Cast<AFPGHUD>(PC->GetHUD()) : nullptr)
 	{
 		if (UFPGHudWidget* W = Hud->GetHudWidget()) { W->SetMinimapNorthUp(P->GetProfile()->Settings.bMinimapNorthUp); }
+	}
+	// 시점 (D-44) — 일시정지 설정에서 바꾸면 바로 적용
+	if (AFPGAircraftPawn* Me = PC ? Cast<AFPGAircraftPawn>(PC->GetPawn()) : nullptr)
+	{
+		if (Me->IsCockpitView() != P->GetProfile()->Settings.bCockpitView) { Me->SetCockpitView(P->GetProfile()->Settings.bCockpitView); }
 	}
 }
 

@@ -117,6 +117,21 @@ public:
 	void SetPreMatchHold(bool bInHold) { bPreMatchHold = bInHold; }
 	bool IsInPreMatchHold() const { return bPreMatchHold; }
 
+	/**
+	 * 시점 모드 (D-44) — false = 추적(3인칭, 내 기체가 보임) · true = 조종석(1인칭).
+	 * 화면 표시 전용 (P3). 조종석에서는 내 화면에서만 내 기체를 숨기고(bOwnerNoSee) 조종석 카메라로 봅니다.
+	 * 다른 사람·관전 화면에는 영향이 없습니다. 격추된 동안은 폭발이 보이도록 추적 시점으로 잠시 돌아갑니다.
+	 */
+	void SetCockpitView(bool bOn);
+	bool IsCockpitView() const { return bCockpitView; }
+	/** 실제로 조종석 카메라를 쓰는 중인가 (조종석 모드 && 살아 있음). HUD 가 조종석 틀을 그릴지 정합니다. */
+	bool IsCockpitCameraActive() const { return bCockpitCamActive; }
+	/** 시점 전환 키(기본 V · 패드 오른쪽 스틱 누르기) — 프로필에 저장합니다. */
+	void ToggleViewMode();
+	/** 콘솔 `FPGSetView cockpit` / `chase` — 개발용. 명령줄 `-FPGView=Cockpit` 로도 시작 시 켭니다. */
+	UFUNCTION(Exec)
+	void FPGSetView(const FString& Mode);
+
 	/** 마지막 프레임의 입력 플래그 (EFPGInputFlags) — 튜토리얼이 "해 봤는지" 확인하는 데 씁니다. */
 	uint8 GetLastInputFlags() const { return LastInputFlags; }
 
@@ -165,6 +180,10 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, Category = "FPG")
 	TObjectPtr<UCameraComponent> Camera;
+
+	/** 조종석 카메라 (D-44) — 조종사 눈높이. 시점 모드에 따라 Camera 와 번갈아 켭니다. */
+	UPROPERTY(VisibleAnywhere, Category = "FPG")
+	TObjectPtr<UCameraComponent> CockpitCamera;
 
 	UPROPERTY(VisibleAnywhere, Category = "FPG")
 	TObjectPtr<UFlightMovementComponent> Movement;
@@ -275,6 +294,16 @@ private:
 
 	bool bIsBot = false;
 	bool bFrozen = false;
+
+	// ── 시점 모드 (D-44) ──
+	bool bCockpitView = false;
+	bool bCockpitCamActive = false;
+	/** 로컬 플레이어가 빙의한 뒤 프로필의 시점 설정을 한 번 읽었는가. */
+	bool bViewModeLoaded = false;
+	/** 조종석 카메라 위치를 기체 모양에 맞추고, 카메라·내 기체 숨김을 현재 상태에 맞춥니다. BuildBody 뒤에도 부릅니다. */
+	void ApplyViewMode();
+	/** 매 틱 — 프로필 읽기 · 전환 키 · 격추 시 추적 시점 복귀. */
+	void TickViewMode();
 	bool bPreMatchHold = false;
 	uint8 LastInputFlags = 0;
 	bool bPrevFire = false;

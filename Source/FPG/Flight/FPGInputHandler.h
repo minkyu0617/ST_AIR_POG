@@ -46,12 +46,16 @@ struct FFPGKeyBindings
 	 */
 	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey CycleItem = EKeys::Q;
 
+	/** 시점 전환 — 추적(3인칭) ↔ 조종석(1인칭). (D-44) */
+	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey ToggleView = EKeys::V;
+
 	/** 게임패드 — Steam Deck 대응 필수. (docs/03 §3.4) */
 	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey PadThrust = EKeys::Gamepad_RightTrigger;
 	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey PadBrake  = EKeys::Gamepad_LeftTrigger;
 	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey PadVector = EKeys::Gamepad_LeftShoulder;
 	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey PadBoost  = EKeys::Gamepad_FaceButton_Bottom;
 	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey PadFire   = EKeys::Gamepad_RightShoulder;
+	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey PadToggleView = EKeys::Gamepad_RightThumbstick;
 };
 
 /**

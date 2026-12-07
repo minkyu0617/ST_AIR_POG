@@ -54,6 +54,7 @@ void UFPGProfileSubsystem::Migrate(UFPGProfileSave& InOut) const
 	if (InOut.PilotId.IsNone()) { InOut.PilotId = TEXT("PILOT_VEGA"); }
 	// v3 → v4: 기체 도장 (D-38). 기본 도장이 곧 이전 모습입니다.
 	if (InOut.PaintId.IsNone()) { InOut.PaintId = TEXT("PAINT_DEFAULT"); }
+	// v4 → v5: 시점 모드 (D-44). 기본값 false(추적 시점)가 곧 이전 모습입니다.
 }
 
 bool UFPGProfileSubsystem::Save()
