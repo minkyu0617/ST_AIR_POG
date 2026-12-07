@@ -2,6 +2,7 @@
 #include "Core/FPGActorIterator.h"
 
 #include "Gameplay/FPGLoadoutComponent.h"
+#include "Core/Audio/FPGSounds.h"
 #include "Flight/FPGAircraftPawn.h"
 #include "Flight/FlightMovementComponent.h"
 #include "Combat/FPGHealthComponent.h"
@@ -253,12 +254,15 @@ void AFPGProjectile::Explode(AActor* Victim)
 		}
 		for (AFPGAircraftPawn* P : Hit) { UFPGLoadoutComponent::DealDamage(P, Damage, Shooter.Get(), ItemId, bFriendlyFire); }
 		const bool bBig = BurstRadius > 50000.f;
+		FPGSounds::PlayNearFar(this, EFPGSfx::Explosion_Air_Near, EFPGSfx::Explosion_Air_Far, C, bBig ? 1.f : 0.8f);
 		AFPGFx::Flash(GetWorld(), C, BurstRadius * 0.5f, FPGItemVisuals::Hex(bBig ? TEXT("FFF1C9") : TEXT("9FE3FF")) * (bBig ? 30.f : 14.f), bBig ? 0.6f : 0.35f);
 		AFPGFx::Burst(GetWorld(), C, BurstRadius * 2.f, FPGItemVisuals::Hex(bBig ? TEXT("FF8A1F") : TEXT("5CC8FF")) * FLinearColor(1, 1, 1, 0.45f), bBig ? 1.6f : 0.6f);
 		Destroy();
 		return;
 	}
 	if (Victim) { UFPGLoadoutComponent::DealDamage(Victim, Damage, Shooter.Get(), ItemId); }
+	// 탄두 폭발 — 격추 폭발(기체 효과음)보다 작게. 빗나가 수명이 다한 탄은 더 작게.
+	FPGSounds::PlayNearFar(this, EFPGSfx::Explosion_Air_Near, EFPGSfx::Explosion_Air_Far, GetActorLocation(), Victim ? 0.55f : 0.3f);
 	AFPGFx::Flash(GetWorld(), GetActorLocation(), Victim ? 1600.f : 900.f, FPGItemVisuals::Hex(TEXT("FFB35C")) * 10.f, 0.35f);
 	Destroy();
 }
@@ -305,6 +309,7 @@ void AFPGMine::Tick(float DeltaSeconds)
 		{
 			UFPGLoadoutComponent::DealDamage(*It, Damage, Dropper.Get(), ItemId);
 			It->ApplySpin(35.f);
+			FPGSounds::PlayNearFar(this, EFPGSfx::Explosion_Air_Near, EFPGSfx::Explosion_Air_Far, GetActorLocation(), 0.7f);
 			AFPGFx::Flash(GetWorld(), GetActorLocation(), 2400.f, FPGItemVisuals::Hex(TEXT("FF4D5E")) * 10.f, 0.4f);
 			Destroy();
 			return;

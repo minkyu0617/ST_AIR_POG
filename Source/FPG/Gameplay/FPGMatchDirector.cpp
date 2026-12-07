@@ -4,6 +4,7 @@
 
 #include "Gameplay/FPGBotPilotComponent.h"
 #include "Gameplay/FPGCoinFeedback.h"
+#include "Core/Audio/FPGSounds.h"
 #include "AudioMixerBlueprintLibrary.h"
 #include "Gameplay/FPGCombatActors.h"
 #include "Gameplay/FPGItemRules.h"
@@ -67,6 +68,7 @@ void AFPGMatchDirector::StartMatch(AFPGAircraftPawn* InPlayer, int32 BotCount, f
 
 	Player = InPlayer;
 	bTestMode = bTest;
+	FPGSounds::ResetPlayCounts();   // 보고서의 효과음 집계는 이 경기만
 	BotsToSpawn = BotCount;
 	InPlayer->Tags.Insert(TEXT("PLAYER"), 0);
 
@@ -304,6 +306,33 @@ void AFPGMatchDirector::EndMatch(const FString& Reason)
 		Extra += FString::Printf(TEXT("  %d위 %-7s [%s] 격추 %d · 격추당함 %d · 남은 목숨 %d · 크레딧 %d · 보유 [%s]%s\n"),
 			Rank++, *UFPGMatchStats::NameOf(P), P ? *P->GetAircraftId().ToString().Replace(TEXT("AIRCRAFT_"), TEXT("")) : TEXT("-"), E.Kills, E.Deaths, FMath::Max(E.Lives, 0), L ? L->GetCredits() : 0, *Items.TrimEnd(),
 			E.bEliminated ? TEXT(" (탈락)") : TEXT(""));
+	}
+
+	// 효과음 재생 집계 (docs/18) — 에셋을 찾아 재생을 요청한 횟수. 소리가 실제로 났는지는 녹음 WAV(Saved/Audio)로 확인.
+	{
+		using namespace FPGSounds;
+		auto Any = [](std::initializer_list<EFPGSfx> L) { int32 N = 0; for (EFPGSfx S : L) { N += PlayCount(S); } return N; };
+		struct FCheck { const TCHAR* Name; int32 N; };
+		const FCheck Checks[] =
+		{
+			{ TEXT("엔진(조종석)"), Any({ EFPGSfx::Engine_Idle_Loop, EFPGSfx::Engine_Cruise_Loop, EFPGSfx::Engine_Afterburner_Loop }) },
+			{ TEXT("기관포(조종석)"), Any({ EFPGSfx::Cannon_Burst }) },
+			{ TEXT("다른 기체 제트"), Any({ EFPGSfx::Jet_Far_Loop }) },
+			{ TEXT("다른 기체 기관포"), Any({ EFPGSfx::Cannon_Burst_World, EFPGSfx::Cannon_Far }) },
+			{ TEXT("폭발"), Any({ EFPGSfx::Explosion_Air_Near, EFPGSfx::Explosion_Air_Far }) },
+		};
+		Extra += TEXT("\n효과음 (재생 요청 횟수)\n");
+		for (const FCheck& C : Checks)
+		{
+			Extra += FString::Printf(TEXT("  %s  %-16s %d\n"), C.N > 0 ? TEXT("PASS") : TEXT("FAIL"), C.Name, C.N);
+		}
+		FString All;
+		for (int32 i = 0; i < Count; ++i)
+		{
+			const EFPGSfx Sfx = static_cast<EFPGSfx>(i);
+			if (PlayCount(Sfx) > 0) { All += FString::Printf(TEXT("%s %d · "), *AssetName(Sfx).Replace(TEXT("S_FPG_"), TEXT("")), PlayCount(Sfx)); }
+		}
+		Extra += TEXT("  전체: ") + All.LeftChop(3) + TEXT("\n");
 	}
 
 	if (UFPGMatchStats* S = UFPGMatchStats::Get(this))

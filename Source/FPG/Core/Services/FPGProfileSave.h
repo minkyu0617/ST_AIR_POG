@@ -33,8 +33,9 @@ struct FFPGUserSettings
 
 	// ── 사운드 (0~1) ──
 	UPROPERTY() float MasterVolume = 0.8f;
-	/** 음악·효과음 사운드 클래스가 아직 없습니다(M2). 값만 저장합니다. */
+	/** 배경 음악이 아직 없습니다(M2). 값만 저장합니다. */
 	UPROPERTY() float MusicVolume = 0.7f;
+	/** 효과음 — FPGSounds 가 재생할 때마다 곱합니다 (사운드 클래스는 M2). */
 	UPROPERTY() float SfxVolume = 0.9f;
 
 	// ── 조작 ── (키 리바인딩은 M2 — FFPGKeyBindings 가 Config 라 그때 여기서 덮어씁니다)

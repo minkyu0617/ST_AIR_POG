@@ -211,11 +211,20 @@ void UFPGMenuButton::Bind(TFunction<void()> InOnClick)
 {
 	OnClickFn = MoveTemp(InOnClick);
 	OnClicked.AddUniqueDynamic(this, &UFPGMenuButton::HandleClicked);
+	OnHovered.AddUniqueDynamic(this, &UFPGMenuButton::HandleHovered);
 }
 
 void UFPGMenuButton::HandleClicked()
 {
+	// 소리를 먼저 — 클릭 처리가 화면을 닫거나 레벨을 옮겨도 소리는 납니다 (UI 음은 일시정지 중에도 재생).
+	FPGSounds::Play2D(this, ClickSfx, 1.f, 1.f, /*bUI=*/true);
 	if (OnClickFn) { OnClickFn(); }
+}
+
+void UFPGMenuButton::HandleHovered()
+{
+	// 마우스 오버 4종 중 화면별 배정은 미결정 (docs/18 §18.3) — 우선 전 화면 계기판 버튼형 하나로 통일.
+	if (GetIsEnabled()) { FPGSounds::Play2D(this, EFPGSfx::UI_Hover_MFD, 1.f, 1.f, /*bUI=*/true); }
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -558,7 +567,10 @@ UWidget* UFPGMenuWidget::MakeStepperRow(const FText& Label, TFunction<FText()> V
 	{
 		UTextBlock* A = MakeText(T, FText::FromString(Glyph), Font(30.f, "Bold"), Ink());
 		A->SetJustification(ETextJustify::Center);
-		return Sized(T, MakeButton(A, [Step, Dir]() { Step(Dir); }, nullptr, nullptr, EButtonKind::Normal, FMargin(0.f, 2.f)), 52.f, 52.f);
+		UFPGMenuButton* B = MakeButton(A, [Step, Dir]() { Step(Dir); }, nullptr, nullptr, EButtonKind::Normal, FMargin(0.f, 2.f));
+		// 막대가 있는 줄(볼륨 등)은 슬라이더 눈금음, 나머지는 설정 변경음 (docs/18 UI)
+		B->SetClickSound(Bar ? EFPGSfx::UI_Slider_Tick_Digital : EFPGSfx::UI_Toggle);
+		return Sized(T, B, 52.f, 52.f);
 	};
 
 	Row->AddChildToHorizontalBox(Arrow(TEXT("‹"), -1))->SetVerticalAlignment(VAlign_Center);
@@ -1511,6 +1523,7 @@ UWidget* UFPGMenuWidget::BuildSquadronTab()
 				Say(Sq->RequestSetEmblem(UFPGSquadronSubsystem::LocalPlayerId, DraftEmblem), LOCTEXT("SqEmblemSaved", "엠블럼을 바꿨습니다."));
 			}
 		}, EButtonKind::Primary, 22.f);
+		SaveEmblem->SetClickSound(EFPGSfx::UI_Save);
 		Editor->AddChildToVerticalBox(ShowIf(SaveEmblem, [Mine]() { return Mine() != nullptr; }))->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
 		R->AddChildToVerticalBox(ShowIf(Editor, CanEdit));
 
@@ -1731,11 +1744,11 @@ UWidget* UFPGMenuWidget::BuildSoundTab()
 				}
 			},
 			[this, Field]() { const UFPGProfileSubsystem* P = Profiles(); return P ? P->GetProfile()->Settings.*Field : 0.f; },
-			bWired ? TFunction<FText()>() : TFunction<FText()>([]() { return LOCTEXT("VolNote", "음악·효과음 분리는 사운드 에셋이 들어오는 M2 에 연결됩니다."); }));
+			bWired ? TFunction<FText()>() : TFunction<FText()>([]() { return LOCTEXT("VolNote", "음악 볼륨은 배경 음악이 들어오는 M2 에 연결됩니다."); }));
 	};
 	V->AddChildToVerticalBox(Volume(LOCTEXT("V_Master", "마스터 볼륨"), &FFPGUserSettings::MasterVolume, true));
 	V->AddChildToVerticalBox(Volume(LOCTEXT("V_Music", "음악"), &FFPGUserSettings::MusicVolume, false));
-	V->AddChildToVerticalBox(Volume(LOCTEXT("V_Sfx", "효과음"), &FFPGUserSettings::SfxVolume, false));
+	V->AddChildToVerticalBox(Volume(LOCTEXT("V_Sfx", "효과음"), &FFPGUserSettings::SfxVolume, true));
 
 	V->AddChildToVerticalBox(WidgetTree->ConstructWidget<USpacer>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	UTextBlock* ResetT = MakeText(WidgetTree, LOCTEXT("ResetFx", "사운드 · 화면 효과 · 조작 기본값으로"), Font(22.f, "Medium"), Ink());
