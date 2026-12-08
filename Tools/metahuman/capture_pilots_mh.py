@@ -231,9 +231,9 @@ class Runner:
                    f" vis={c.is_visible()}]" if isinstance(c, unreal.GroomComponent) else "")
                 for c in comps))
             self.shots = [(name, "face", unreal.Vector(head.x, head.y, head.z - 2), 95, 30, 1024, 1024)]
-            if TURN > 0:   # 가슴 위 상반신을 돌려 가며 — 액터를 돌리고 카메라는 그대로
-                bust = unreal.Vector(head.x, head.y, head.z - 14)
-                self.shots = [(name, f"turn_{k:02d}", bust, 190, 30, 720, 900, 360.0 * k / TURN) for k in range(TURN)]
+            if TURN > 0:   # 전신을 돌려 가며 — 액터를 돌리고 카메라는 그대로 (2026-12-08 4차: 상반신 → 전신, 체형 확인용)
+                mid = unreal.Vector(head.x, head.y, (head.z + 10) / 2.0)
+                self.shots = [(name, f"turn_{k:02d}", mid, 290, 35, 720, 900, 360.0 * k / TURN) for k in range(TURN)]
             elif not FACE_ONLY:
                 self.shots.append((name, "body", unreal.Vector(head.x, head.y, (head.z + 10) / 2.0), 330, 35, 768, 1152))
             self.state = "shoot"
