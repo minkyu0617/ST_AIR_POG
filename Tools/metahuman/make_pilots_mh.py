@@ -68,7 +68,7 @@ SCENARIO = [
     # 실존 배우를 닮게 만들지는 않음 (초상권·퍼블리시티권) — 사용자가 든 배우의 "인상"만 일반적인 특징으로 옮김 (D-45 2차).
     # 잭 (LANCER) — 미국인 25세, 캡틴 아메리카 체격: 넓은 어깨·가슴, 좁은 허리. 각진 턱, 짧은 금발(사용자 요청 3차), 옅은 수염
     dict(cs="LANCER", hair_color=(0.45, 0.35), base="Orlando", height=188,
-         body=dict(across_shoulder=54, chest=120, waist=78, hip=94, muscularity=1.5, fat=-1.0),
+         body=dict(across_shoulder=50, chest=118, waist=79, hip=95, muscularity=0.8, fat=-0.8),
          face=dict(jaw_width=0.4, chin_width=0.25, chin_length=0.1, jaw_angle=0.2, cheek_full=-0.2),
          grooms=dict(Hair="Hair_S_Casual", Beard="Beard_S_Stubble", Mustache=None), suit=(0.025, 0.035, 0.07)),
     # 제인 (HALO) — 27세 교관 센티널. 날씬한 글래머 체형 (가슴·엉덩이 볼륨, 가는 허리). 풀어 내린 긴 갈색 머리(사용자 요청 3차), 단정하고 지적인 인상
@@ -78,7 +78,7 @@ SCENARIO = [
          grooms=dict(Hair="Hair_L_Straight", Beard=None, Mustache=None), suit=(0.06, 0.02, 0.035)),
     # IRONSIDE 존 메이슨 — 52세 부대장, 반백 짧은 머리·짧은 수염, 단단한 체격
     dict(cs="IRONSIDE", hair_color=(0.45, 0.05), base="Jorge", mix=("Bruce", 0.4), height=185,
-         body=dict(across_shoulder=48, chest=112, underbust=102, waist=90, hip=99, high_hip=91, neck_base=46, muscularity=0.6),
+         body=dict(across_shoulder=48, chest=112, underbust=102, waist=90, hip=99, high_hip=91, muscularity=0.6),
          grooms=dict(Hair="Hair_S_BuzzCut", Beard="Beard_S_Stubble", Mustache=None), suit=(0.03, 0.04, 0.05)),
     # DUKE 라이언 브룩스 — 29세 1군 뱅가드, 자신만만, 운동선수 체격
     dict(cs="DUKE", hair_color=(1.0, 0.1), base="Isaiah", mix=("Omari", 0.25), height=183,
@@ -348,9 +348,12 @@ def main():
     only = [s.strip().upper() for s in os.environ.get("FPG_MH_ONLY", "").split(",") if s.strip()]
     skip_cloud = bool(os.environ.get("FPG_MH_SKIP_CLOUD"))
     only_cloud = bool(os.environ.get("FPG_MH_ONLY_CLOUD"))
-    for p in PILOTS:
-        if only and p["cs"] not in only:
-            continue
+    todo = [p for p in PILOTS if not only or p["cs"] in only]
+    # 한 세션에서 여러 명을 만들면 첫 사람만 머리 뒤쪽이 안 그려지는 일이 있었음 (회전해 보면 뒷머리가 잘림,
+    # 2026-12-08 D-45 4차 — LANCER·IRONSIDE 가 각자 첫 순서일 때만 재현, 혼자 만들면 정상) → 첫 사람을 끝에 한 번 더 만듦
+    if len(todo) > 1 and not only_cloud:
+        todo.append(todo[0])
+    for p in todo:
         log(f"=== {p['cs']} (프리셋 {p['base']})")
         if only_cloud:
             ch = unreal.load_asset(f"{ROOT}/MHC_{p['cs']}")
