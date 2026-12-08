@@ -17,12 +17,20 @@
 - `DT_CombatTuning.csv` `SIGNAL_*` 14행, 문서 03·05·09·14·FPG.md, `run_match.ps1`/`run_scenario.ps1 -MapShot`
 
 ## 확인 상태
-- 데이터 검사 통과
-- ⚠️ C++ 빌드는 도중까지(91단계 중 65단계, 오류 없음)만 확인 — 사용량 한도로 중단
-- ⚠️ 자동 경기(팀전·시나리오·우주) 미실행, main 병합·워크트리 삭제 안 함
+- 데이터 검사 통과 (`Tools/validate_data.py`)
+- C++ 빌드 성공 (FPGEditor Win64 Development)
+- 자동 경기 `-MapShot` 3종 통과: 신호 공격·핑·지원 → 지도 열기 → 위험·이동 → 휠 → 닫기, 단계마다 화면 캡처(FPG_MAP_1~5)
+
+  | 시험 | 보이는 신호 | 레이더 표식 | 신호 대응 봇 | 끝 |
+  |---|---|---|---|---|
+  | 팀전 서울 (`run_match.ps1 -Team -MapShot -Map MAP_SEOUL`) | 3 (1인 3개 제한) | 10 | 9명 중 3 → 4초 뒤 1 | 지도 닫힘 |
+  | 팀전 우주 (`-Map MAP_SPACE`) | 3 | 10 | 9명 중 3 → 4초 뒤 1 | 지도 닫힘 |
+  | 시나리오 SC_A1_M1 (`run_scenario.ps1 -MapShot -God`) | 3 | 3 | 1명 중 1 | 임무 PASS (64.4초) |
+
+- 캡처를 보고 고친 것: 지도 좌우 패널·도움말 띠가 반투명이라 아래 비행 HUD(고도 상자·부스트 막대)가 비쳐 겹쳐 보임 → 불투명(0.94)으로
+- ⚠️ 사람이 직접 키보드·마우스로 해 본 적은 없음 (자동 시험은 코드로 신호를 보냄)
+- 병합: `claude/fullmap-m-key` → `main`, 워크트리 삭제
 
 ## 남은 과제
-- [ ] 빌드 완료 확인: `D:\UE_5.8\Engine\Build\BatchFiles\Build.bat FPGEditor Win64 Development -Project=<워크트리>\FPG.uproject`
-- [ ] `run_match.ps1 -Team -MapShot` (서울·MAP_SPACE), `run_scenario.ps1 -Missions SC_A1_M1 -MapShot`
-- [ ] main 병합 → 워크트리 삭제
+- [ ] 직접 해 보고 지도 크기·휠 감도·봇 반응(2명·15초) 조정
 - [ ] Auto-level 보조, 게임패드 지도 커서, 지도 배경 그림, 개인전 레이더 표식
