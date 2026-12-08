@@ -64,14 +64,16 @@ SCENARIO_ROOT = "/Game/FPG/Characters/Scenario"
 SCENARIO = [
     # 2차 (2026-12-07 사용자 피드백 "체형이 이상해"): 배가 나와 보이던 체형을 둘레 값(body)으로 바로잡음.
     # 실존 배우를 닮게 만들지는 않음 (초상권·퍼블리시티권) — 사용자가 든 배우의 "인상"만 일반적인 특징으로 옮김 (D-45 2차).
-    # 잭 (LANCER) — 미국인 25세, 캡틴 아메리카 체격: 넓은 어깨·가슴, 좁은 허리. 각진 턱, 짧은 짙은 금발, 옅은 수염
-    dict(cs="LANCER", hair_color=(0.68, 0.32), base="Orlando", mix=("Bruce", 0.3), height=188,
+    # 잭 (LANCER) — 미국인 25세, 캡틴 아메리카 체격: 넓은 어깨·가슴, 좁은 허리. 각진 턱, 짧은 금발(사용자 요청 3차), 옅은 수염
+    dict(cs="LANCER", hair_color=(0.45, 0.35), base="Orlando", mix=("Bruce", 0.3), height=188,
          body=dict(across_shoulder=46, chest=118, underbust=104, waist=80, hip=98, high_hip=86, bicep=40, neck=42, thigh=60),
+         face=dict(jaw_width=0.9, chin_width=0.5, chin_length=0.3, jaw_angle=0.3, cheek_full=-0.3),
          grooms=dict(Hair="Hair_S_Casual", Beard="Beard_S_Stubble", Mustache=None), suit=(0.025, 0.035, 0.07)),
-    # 제인 (HALO) — 27세 교관 센티널. 날씬한 글래머 체형 (가슴·엉덩이 볼륨, 가는 허리). 갈색 머리, 단정하고 지적인 인상
+    # 제인 (HALO) — 27세 교관 센티널. 날씬한 글래머 체형 (가슴·엉덩이 볼륨, 가는 허리). 풀어 내린 긴 갈색 머리(사용자 요청 3차), 단정하고 지적인 인상
     dict(cs="HALO", hair_color=(0.82, 0.45), base="Jelena", mix=("Celeste", 0.3), height=170, feminine=True,
          body=dict(chest=92, underbust=70, waist=61, hip=99, high_hip=84, thigh=54),
-         grooms=dict(Hair="Hair_S_Updo", Beard=None, Mustache=None), suit=(0.06, 0.02, 0.035)),
+         face=dict(jaw_width=-0.6, chin_width=-0.35, chin_length=0.15, cheekbone=0.2, cheek_full=-0.2),
+         grooms=dict(Hair="Hair_L_Straight", Beard=None, Mustache=None), suit=(0.06, 0.02, 0.035)),
     # IRONSIDE 존 메이슨 — 52세 부대장, 반백 짧은 머리·짧은 수염, 단단한 체격
     dict(cs="IRONSIDE", hair_color=(0.45, 0.05), base="Jorge", mix=("Bruce", 0.4), height=185,
          body=dict(across_shoulder=44, chest=110, underbust=100, waist=90, hip=102, high_hip=94),
@@ -89,22 +91,25 @@ SCENARIO = [
          body=dict(chest=86, waist=64, hip=92),
          grooms=dict(Hair="Hair_S_Pixie", Beard=None, Mustache=None), suit=(0.03, 0.07, 0.035)),
     # GRIMM 빅토르 볼코프 — 55세 라이벌 부대장, 숱 적은 잿빛 머리·턱수염, 마르고 큼
-    dict(cs="GRIMM", hair_color=(0.38, 0.0), base="Walter", mix=("Victor", 0.55), height=191,
+    dict(cs="GRIMM", hair_color=(0.28, 0.0), base="Victor", mix=("Walter", 0.65), height=191,
          body=dict(chest=102, waist=82, hip=96),
-         grooms=dict(Hair="Hair_S_RecedeMessy", Beard="Beard_M_Stubble", Mustache=None), suit=(0.02, 0.02, 0.02)),
+         grooms=dict(Hair="Hair_S_RecedeMessy", Beard="Beard_S_Stubble", Mustache=None), suit=(0.02, 0.02, 0.02)),
     # BELL 아이작 벨 — 61세 중장. 짧은 흰머리·다듬은 흰 수염의 흑인 노신사, 차분하고 위엄 있는 인상
     dict(cs="BELL", hair_color=(0.12, 0.0), base="Dominic", mix=("Lani", 0.25), height=180,
          body=dict(chest=108, underbust=100, waist=92, hip=100, high_hip=96),
+         face=dict(jaw_width=0.5, cheekbone=0.4, cheek_full=0.3),
          grooms=dict(Hair="Hair_S_BuzzCut", Beard="Beard_S_Full", Mustache=None), suit=(0.09, 0.085, 0.07)),
     # 다니엘 하트 (MIRAGE) — 28세 1군 작전 계획 장교. 사용자 방향 "배우 로버트 패티슨 느낌" → 배우를 닮게 하지 않고 일반 특징만:
     #   마르고 큰 키, 각진 턱·광대, 흐트러진 짙은 갈색 머리, 옅은 수염, 어둡고 생각이 많은 인상 (D-48)
     dict(cs="MIRAGE", hair_color=(1.0, 0.12), base="Orlando", mix=("Victor", 0.4), height=185,
          body=dict(across_shoulder=43, chest=98, underbust=90, waist=76, hip=94, high_hip=84, bicep=32),
+         face=dict(cheekbone=0.7, cheek_full=-0.6, jaw_width=0.5, jaw_angle=0.4, chin_width=0.25, chin_fwd=0.2),
          grooms=dict(Hair="Hair_S_Messy", Beard="Beard_S_Stubble", Mustache=None), suit=(0.035, 0.04, 0.08)),
     # 헬라 베르그 (WREN) — 26세 1군 관제 장교. 사용자 방향 "배우 스칼렛 요한슨 느낌" → 일반 특징만:
     #   어깨 길이의 웨이브진 금발, 부드럽고 둥근 얼굴선, 작은 키의 굴곡 있는 체형 (D-48)
     dict(cs="WREN", hair_color=(0.38, 0.4), base="Vivian", mix=("Celeste", 0.3), height=162, feminine=True,
          body=dict(chest=90, underbust=70, waist=63, hip=98, high_hip=84, thigh=55),
+         face=dict(cheek_full=0.6, jaw_width=-0.3, chin_width=-0.15, chin_length=-0.15),
          grooms=dict(Hair="Hair_M_BobMessy", Beard=None, Mustache=None), suit=(0.07, 0.04, 0.08)),
 ]
 SET = os.environ.get("FPG_MH_SET", "").strip().lower()
@@ -171,6 +176,47 @@ def mix_face(ch, p):
     SUB.set_face_model_coefficients(ch, mixed)
     SUB.commit_face_state(ch)
     log(f"  얼굴 {p['base']} + {other} {w:.2f}")
+
+
+# 얼굴 윤곽 깎기 (2026-12-08, D-45 3차) — 메타휴먼 얼굴 기준점(landmark)을 cm 단위로 옮김.
+# 기준점 번호는 probe_face_landmarks.py 로 뽑은 위치(X 좌우·Y 앞·Z 위)를 보고 정함. 왼쪽/오른쪽 짝은 X 부호를 뒤집어 대칭으로 옮김.
+FACE_REGIONS = {
+    # 이름: ([(왼쪽, 오른쪽) 짝 …], [가운데 …])
+    "jaw_width":   ([(66, 44), (104, 103), (98, 99), (83, 82)], []),   # 턱 모서리·턱선 — +면 넓고 각짐
+    "jaw_angle":   ([(66, 44), (100, 101)], []),                        # 턱 모서리 높이 — +면 위로(각이 또렷)
+    "chin_width":  ([(61, 41)], []),                                    # 턱끝 양옆 — +면 넓은 턱끝
+    "chin_length": ([], [7, 102, 60, 11]),                              # 턱끝 — +면 아래로 길게
+    "chin_fwd":    ([], [7, 102, 60]),                                  # 턱끝 — +면 앞으로
+    "cheekbone":   ([(105, 106), (67, 71), (53, 20)], []),              # 광대 — +면 옆으로 도드라짐
+    "cheek_full":  ([(91, 90), (1, 27), (2, 28)], []),                  # 볼살 — +면 둥글고 통통, -면 홀쭉
+}
+
+
+def sculpt_face(ch, p):
+    face = p.get("face")
+    if not face:
+        return
+    idx, deltas = [], []
+    for name, amount in face.items():
+        pairs, centre = FACE_REGIONS[name]
+        a = float(amount)
+        for l, r in pairs:
+            if name in ("jaw_width", "chin_width", "cheekbone", "cheek_full"):
+                dl, dr = unreal.Vector(-a, 0, 0), unreal.Vector(a, 0, 0)
+                if name == "cheek_full":   # 볼살은 앞으로도 조금
+                    dl.y = dr.y = a * 0.5
+                if name == "cheekbone":
+                    dl.y = dr.y = a * 0.3
+            else:   # jaw_angle — 위아래
+                dl = dr = unreal.Vector(0, 0, a)
+            idx += [l, r]
+            deltas += [dl, dr]
+        for c in centre:
+            idx.append(c)
+            deltas.append(unreal.Vector(0, 0, -a) if name == "chin_length" else unreal.Vector(0, a, 0))
+    SUB.translate_face_landmarks(ch, idx, deltas)
+    SUB.commit_face_state(ch)
+    log(f"  얼굴 윤곽 {face}")
 
 
 def eyes(ch, p):
@@ -312,7 +358,7 @@ def main():
             if only_cloud and os.environ.get("FPG_MH_RECOLOR") == "1":
                 set_hair_color(ch, p)
             if not only_cloud:
-                for step in (mix_face, eyes, sculpt_body, wardrobe):
+                for step in (mix_face, sculpt_face, eyes, sculpt_body, wardrobe):
                     try:
                         step(ch, p)
                     except Exception as e:
