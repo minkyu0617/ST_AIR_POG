@@ -506,7 +506,8 @@ void UFPGFullMapWidget::PaintPanels(const FGeometry& Geo, FSlateWindowElementLis
 {
 	const UFPGHudWidget* H = Hud.Get();
 	const AFPGMapBlockout* Map = Blockout.Get();
-	static const FSlateBrush Plate_ = RoundedBrush(Hex(TEXT("061222"), 0.72f), 14.f, Hex(TEXT("FFFFFF"), 0.16f), 1.f);
+	static const FSlateBrush Plate_ = RoundedBrush(Hex(TEXT("061222"), 0.94f), 14.f, Hex(TEXT("FFFFFF"), 0.16f), 1.f);   // 아래 비행 HUD 가 비치지 않게
+	static const FSlateBrush HelpPlate_ = RoundedBrush(Hex(TEXT("061222"), 0.94f), 10.f);
 
 	// ── 제목 ──
 	const FString MapTitle = Map ? FPGUi::MapName(Map->GetMapId()).ToString() : FString(TEXT("—"));
@@ -515,8 +516,12 @@ void UFPGFullMapWidget::PaintPanels(const FGeometry& Geo, FSlateWindowElementLis
 	Text(Out, Layer, Geo, FString::Printf(TEXT("×%.1f"), PxPerCm / FMath::Max(FitPxPerCm, 1e-9)),
 		FVector2f(MapPos.X + MapSide, TopBand - 40.f), Numeric(22.f), InkSub(), 1.f, 0.5f);
 
-	// ── 도움말 ──
-	Text(Out, Layer, Geo, TEXT("우클릭  핑     우클릭 길게 · G 홀드  신호 휠     휠  확대     왼쪽 드래그  이동     M · Esc  닫기"),
+	// ── 도움말 (아래 부스트 막대와 겹치지 않게 어두운 띠 위에) ──
+	{
+		const FVector2f HelpC(Size.X * 0.5f, MapPos.Y + MapSide + 34.f);
+		RoundBox(Out, Layer, Geo, HelpC - FVector2f(FMath::Min(MapSide, Size.X) * 0.5f, 20.f), FVector2f(FMath::Min(MapSide, Size.X), 40.f), HelpPlate_);
+	}
+	Text(Out, Layer + 1, Geo, TEXT("우클릭  핑     우클릭 길게 · G 홀드  신호 휠     휠  확대     왼쪽 드래그  이동     M · Esc  닫기"),
 		FVector2f(Size.X * 0.5f, MapPos.Y + MapSide + 34.f), Font(20.f), InkSub(), 0.5f, 0.5f);
 
 	// ── 축척 막대 (지도 좌하단) ──
