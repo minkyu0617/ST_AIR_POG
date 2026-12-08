@@ -178,7 +178,9 @@ private:
 
 	// ── 벡터 그리기 (NativePaint) ──
 	void PaintAttitude(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
-	void PaintReticle(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+	/** 전투 표시 (D-54, FPGHudCombat.cpp) — 조준점·적기 표시·록온 단계·내 미사일·피격 방향·조준경·발현 띠 */
+	void TickCombat(float DeltaTime);
+	void PaintCombat(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
 	void PaintMinimap(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
 	/** D-51 계기 테이프 — 속도(왼쪽)·고도(오른쪽)·방위(위), 부스트 막대. */
 	void PaintGaugeTapes(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
@@ -289,4 +291,64 @@ private:
 	float SpawnedAt = 0.f;
 	bool bCachedCritical = false;
 	float PaintTime = 0.f;
+
+	// ── 전투 표시 (D-54) — NativeTick 에서 만들고 NativePaint 에서 읽기만 ──
+	struct FCombatPoint
+	{
+		FVector2f Screen = FVector2f::ZeroVector;
+		/** 화면 밖이면 화면 가운데에서 본 방향(단위). */
+		FVector2f Dir = FVector2f(0.f, 1.f);
+		bool bOnScreen = false;
+		float DistM = 0.f;
+	};
+	struct FCombatEnemy { FCombatPoint P; bool bInSolution = false; bool bTracked = false; };
+	struct FCombatMissile { FCombatPoint P; bool bLost = false; float TimeToHit = -1.f; };
+	struct FCombatThreat { FCombatPoint P; bool bMissile = false; int32 Clock = 12; };
+	struct FCombatView
+	{
+		bool bActive = false;
+		FVector2f Boresight = FVector2f::ZeroVector;
+		bool bGun = true;
+		bool bLockWeapon = false;
+		float SeekerRadius = 0.f;
+		TArray<FCombatEnemy> Enemies;
+		// 록온 (D-54)
+		bool bHasCandidate = false;
+		FCombatPoint Lock;
+		float LockProgress = 0.f;
+		bool bLocked = false;
+		float LockedAge = 99.f;
+		float LossAge = 99.f;
+		FCombatPoint Loss;
+		FString LossReason;
+		TArray<FCombatMissile> Missiles;
+		float TimeToHit = -1.f;
+		int32 MissilesLeft = -1;
+		// 나를 노림
+		TArray<FCombatThreat> Threats;
+		float MissileApproach = -1.f;
+		float NearestMissileM = 0.f;
+		float DamageAge = 99.f;
+		FVector2f DamageDir = FVector2f(0.f, -1.f);
+		// 명중
+		float HitAge = 99.f;
+		float KillAge = 99.f;
+		// 조준경
+		bool bAiming = false;
+		float Zoom = 1.f;
+		float ScopeRangeM = -1.f;
+		// 발현 · 상태
+		float ActivationAge = 99.f;
+		FString ActivationText;
+		FLinearColor ActivationColor = FLinearColor::White;
+		bool bNitro = false;
+		bool bShield = false;
+		bool bHealing = false;
+	};
+	FCombatView Combat;
+	float NextLockBeep = 0.f;
+	bool bWasLocked = false;
+	float LockedSince = -100.f;
+	float LastSeenHitAt = -100.f;
+	TArray<float> SlotPopUntil;
 };

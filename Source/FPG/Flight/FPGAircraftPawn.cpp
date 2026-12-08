@@ -39,6 +39,7 @@
 #include "Core/Visual/FPGMaterials.h"
 #include "Flight/FPGAircraftBody.h"
 #include "Flight/FPGAircraftAudio.h"
+#include "UI/FPGHUD.h"
 #include "Squadron/FPGEmblem.h"
 #include "UI/FPGHUD.h"
 #include "UI/FPGLoadingScreen.h"
@@ -804,6 +805,7 @@ void AFPGAircraftPawn::Tick(float DeltaSeconds)
 
 	SimTime += DeltaSeconds;
 	UpdateExhaust(DeltaSeconds);   // 화면 효과만 — 시뮬레이션과 무관 (D-39)
+	UpdateCameraFx(DeltaSeconds);  // 조준경 줌 · 흔들림 (D-54)
 
 	// ── 1. 입력 수집 ─────────────────────────────────────────
 	FFPGMove Move;
@@ -1048,6 +1050,10 @@ void AFPGAircraftPawn::TickItems(uint8& InOutFlags, float DeltaSeconds)
 		Loadout->HandleFireInput(bFire, bFire && !bPrevFire);
 		if (APlayerController* PC = Cast<APlayerController>(GetController()))
 		{
+			// 조준경 (docs/03 C-5, D-54) — 비행 중 우클릭(패드 R3) 누르고 있기. 지도(M)가 열려 있으면 우클릭은 핑.
+			const AFPGHUD* Hud = Cast<AFPGHUD>(PC->GetHUD());
+			const bool bMapOpen = Hud && Hud->IsFullMapOpen();
+			Loadout->SetAiming(bDevForceAim || (!bMapOpen && (PC->IsInputKeyDown(EKeys::RightMouseButton) || PC->IsInputKeyDown(EKeys::Gamepad_RightThumbstick))));
 			if (PC->WasInputKeyJustPressed(KeyBindings.CycleItem) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Top))
 			{
 				Loadout->CycleSelected();
@@ -1379,4 +1385,54 @@ void AFPGAircraftPawn::FPGChangeAircraft(const FString& Id)
 {
 	FString Full = Id.StartsWith(TEXT("AIRCRAFT_")) ? Id : TEXT("AIRCRAFT_") + Id;
 	ChangeAircraft(FName(*Full.ToUpper()));
+}
+
+// ─────────────────────────────────────────────────────────────
+// 카메라 표시 (D-54) — 조준경 줌 · 니트로 시야 · 강한 무기 발사 흔들림. 판정과 무관.
+// ─────────────────────────────────────────────────────────────
+
+void AFPGAircraftPawn::AddCameraKick(float Strength)
+{
+	CameraKick = FMath::Clamp(CameraKick + Strength, 0.f, 1.5f);
+}
+
+void AFPGAircraftPawn::UpdateCameraFx(float DeltaSeconds)
+{
+	if (!Camera) { return; }
+	if (!bCameraBaseSaved)
+	{
+		DefaultFov = Camera->FieldOfView;
+		CameraBaseOffset = Camera->GetRelativeLocation();
+		bCameraBaseSaved = true;
+	}
+
+	float TargetFov = DefaultFov;
+	float Speed = 8.f;
+	const bool bDead = Health && Health->IsDead();
+	if (Loadout && !bDead)
+	{
+		if (Loadout->IsAiming())
+		{
+			TargetFov = FPGItems::Combat(this, TEXT("AIM_FOV_DEG"), 60.f);
+			Speed = 14.f;   // 0.15 초쯤에 확대
+		}
+		else
+		{
+			const FFPGFlightModifiers Buff = Loadout->GetBuffModifiers();
+			if (Buff.MaxSpeedMult > 1.01f || Buff.AccelMult > 1.01f) { TargetFov += 5.f; }   // 니트로·윈드 — 속도감
+		}
+	}
+	Camera->SetFieldOfView(FMath::FInterpTo(Camera->FieldOfView, TargetFov, DeltaSeconds, Speed));
+
+	FVector Shake = FVector::ZeroVector;
+	if (CameraKick > 0.01f)
+	{
+		Shake = FMath::VRand() * 45.f * CameraKick;
+		CameraKick = FMath::FInterpTo(CameraKick, 0.f, DeltaSeconds, 7.f);
+	}
+	else
+	{
+		CameraKick = 0.f;
+	}
+	Camera->SetRelativeLocation(CameraBaseOffset + Shake);
 }

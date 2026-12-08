@@ -612,6 +612,7 @@ void UFPGHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	Super::NativeTick(MyGeometry, InDeltaTime);
 	PaintTime += InDeltaTime;
 	TickSignals(InDeltaTime);
+	TickCombat(InDeltaTime);
 
 	const UFlightMovementComponent* Movement = GetMovement();
 	if (!Movement || !HpBar) { return; }
@@ -780,43 +781,10 @@ int32 UFPGHudWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Allott
 	}
 	PaintRoster(AllottedGeometry, OutDrawElements, Layer);   // 관전 중에도 보이게 — 비행 여부와 무관
 	Layer += 5;
-	PaintReticle(AllottedGeometry, OutDrawElements, ++Layer);
-	Layer += 1;
+	PaintCombat(AllottedGeometry, OutDrawElements, ++Layer);   // 조준점·록온·경고 (D-54)
+	Layer += 8;
 	PaintSignals(AllottedGeometry, OutDrawElements, Layer);
 	return Layer + 8;
-}
-
-void UFPGHudWidget::PaintReticle(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const
-{
-	const FVector2f C = FVector2f(Geo.GetLocalSize()) * 0.5f;
-
-	if (!bLockOn)
-	{
-		const FLinearColor W = Ink();
-		Circle(Out, Layer, Geo, C, 20.f, W, 2.5f);
-		Box(Out, Layer, Geo, C - FVector2f(2.5f, 2.5f), FVector2f(5.f, 5.f), W);
-		Line(Out, Layer, Geo, C + FVector2f(0, -32), C + FVector2f(0, -24), W, 2.5f);
-		Line(Out, Layer, Geo, C + FVector2f(0, 24),  C + FVector2f(0, 32),  W, 2.5f);
-		Line(Out, Layer, Geo, C + FVector2f(-32, 0), C + FVector2f(-24, 0), W, 2.5f);
-		Line(Out, Layer, Geo, C + FVector2f(24, 0),  C + FVector2f(32, 0),  W, 2.5f);
-		return;
-	}
-
-	// 락온 — 모서리 브래킷 160px
-	const FLinearColor L = Lock();
-	const float H = 76.f, K = 30.f;
-	for (int32 Sx = -1; Sx <= 1; Sx += 2)
-	{
-		for (int32 Sy = -1; Sy <= 1; Sy += 2)
-		{
-			const FVector2f Corner = C + FVector2f(Sx * H, Sy * H);
-			Poly(Out, Layer, Geo, { Corner - FVector2f(0, Sy * K), Corner, Corner - FVector2f(Sx * K, 0) }, L, 4.f);
-		}
-	}
-	Circle(Out, Layer, Geo, C, 20.f, L, 2.5f);
-	Box(Out, Layer, Geo, C - FVector2f(3.f, 3.f), FVector2f(6.f, 6.f), L);
-	Text(Out, Layer, Geo, TEXT("LOCK"), C + FVector2f(88.f, -76.f), Numeric(24.f), L);
-	Text(Out, Layer, Geo, FString::Printf(TEXT("%.1f km"), LockDistanceM / 1000.f), C + FVector2f(88.f, -48.f), Numeric(22.f), Ink());
 }
 
 void UFPGHudWidget::PaintAttitude(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const
@@ -1424,7 +1392,7 @@ void UFPGHudWidget::UpdateItemHud()
 		FString Text;
 		FLinearColor Color = Lock();
 		if (EnumHasAnyFlags(W, EFPGWarn::Aim))       { Text = TEXT("⚠ 조준 경고 — 회피하거나 차폐"); Color = HpCritical(); }
-		else if (EnumHasAnyFlags(W, EFPGWarn::Lock)) { Text = TEXT("⚠ 미사일·드론 접근 — 플레어"); Color = Lock(); }
+		else if (EnumHasAnyFlags(W, EFPGWarn::Lock)) { Text = TEXT("⚠ 록온 당함 — 플레어·연막으로 끊기"); Color = Lock(); }
 		else if (EnumHasAnyFlags(W, EFPGWarn::Area)) { Text = TEXT("⚠ EMP 범위 — 400 m 밖으로"); Color = Hex(TEXT("B57BFF")); }
 		else if (L->IsSealed())                      { Text = TEXT("EMP 봉인 — 부스트·아이템 사용 불가"); Color = Hex(TEXT("B57BFF")); }
 		else if (Pawn->GetHealth() && Pawn->GetHealth()->IsShielded()) { Text = TEXT("차폐 필드 — 공격 불가"); Color = Boost(); }

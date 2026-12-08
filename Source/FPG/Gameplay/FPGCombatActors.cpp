@@ -94,34 +94,49 @@ void AFPGFx::Init(int32 Shape, const FLinearColor& Color, bool bInGlass, float L
 	SetLifeSpan(Lifetime + 0.05f);
 }
 
-void AFPGFx::Beam(UWorld* World, const FVector& A, const FVector& B, const FLinearColor& Glow, float Width, float Life)
+AFPGFx* AFPGFx::Beam(UWorld* World, const FVector& A, const FVector& B, const FLinearColor& Glow, float Width, float Life)
 {
-	if (!World) { return; }
+	if (!World) { return nullptr; }
 	const FVector D = B - A;
 	AFPGFx* Fx = World->SpawnActor<AFPGFx>((A + B) * 0.5, D.Rotation());
-	if (!Fx) { return; }
+	if (!Fx) { return nullptr; }
 	Fx->Init(0, Glow, false, Life, false);
 	Fx->BaseScale = FVector(D.Size(), Width, Width) / 100.0;
 	if (Fx->Mesh) { Fx->Mesh->SetRelativeScale3D(Fx->BaseScale); }
+	return Fx;
 }
 
-void AFPGFx::Flash(UWorld* World, const FVector& C, float Diameter, const FLinearColor& Glow, float Life)
+AFPGFx* AFPGFx::Flash(UWorld* World, const FVector& C, float Diameter, const FLinearColor& Glow, float Life)
 {
-	if (!World) { return; }
+	if (!World) { return nullptr; }
 	AFPGFx* Fx = World->SpawnActor<AFPGFx>(C, FRotator::ZeroRotator);
-	if (!Fx) { return; }
+	if (!Fx) { return nullptr; }
 	Fx->Init(1, Glow, false, Life, false);
 	Fx->BaseScale = FVector(Diameter / 100.0);
 	if (Fx->Mesh) { Fx->Mesh->SetRelativeScale3D(Fx->BaseScale); }
+	return Fx;
 }
 
-void AFPGFx::Burst(UWorld* World, const FVector& C, float Diameter, const FLinearColor& Color, float Life)
+AFPGFx* AFPGFx::Burst(UWorld* World, const FVector& C, float Diameter, const FLinearColor& Color, float Life)
 {
-	if (!World) { return; }
+	if (!World) { return nullptr; }
 	AFPGFx* Fx = World->SpawnActor<AFPGFx>(C, FRotator::ZeroRotator);
-	if (!Fx) { return; }
+	if (!Fx) { return nullptr; }
 	Fx->Init(1, Color, true, Life, true);
 	Fx->BaseScale = FVector(Diameter / 100.0);
+	return Fx;
+}
+
+AFPGFx* AFPGFx::Bubble(UWorld* World, const FVector& C, float Diameter, const FLinearColor& Color, float Life)
+{
+	if (!World) { return nullptr; }
+	AFPGFx* Fx = World->SpawnActor<AFPGFx>(C, FRotator::ZeroRotator);
+	if (!Fx) { return nullptr; }
+	Fx->Init(1, Color, true, Life, false);
+	Fx->bHold = true;
+	Fx->BaseScale = FVector(Diameter / 100.0);
+	if (Fx->Mesh) { Fx->Mesh->SetRelativeScale3D(Fx->BaseScale); }
+	return Fx;
 }
 
 void AFPGFx::Tick(float DeltaSeconds)
@@ -130,6 +145,35 @@ void AFPGFx::Tick(float DeltaSeconds)
 	Age += DeltaSeconds;
 	const float T = FMath::Clamp(Age / Lifetime, 0.f, 1.f);
 	if (!Mesh) { return; }
+
+	// 따라다니기 · 날아가기 (D-54)
+	if (FollowActor.IsValid())
+	{
+		SetActorLocation(FollowActor->GetActorLocation() + FollowOffset);
+	}
+	else if (!Drift.IsNearlyZero() || Gravity > 0.f)
+	{
+		Drift.Z -= Gravity * DeltaSeconds;
+		SetActorLocation(GetActorLocation() + Drift * DeltaSeconds);
+	}
+
+	if (bHold)
+	{
+		// 크기 그대로 — 끝 0.3 초(또는 수명의 30%)에만 옅어짐
+		const float FadeStart = FMath::Max(Lifetime - 0.3f, Lifetime * 0.7f);
+		const float F = Age <= FadeStart ? 1.f : FMath::Clamp(1.f - (Age - FadeStart) / FMath::Max(Lifetime - FadeStart, 0.01f), 0.f, 1.f);
+		if (bGlass && Mid)
+		{
+			FLinearColor C = BaseColor;
+			C.A = BaseColor.A * F;
+			Mid->SetVectorParameterValue(TEXT("Color"), C);
+		}
+		else
+		{
+			Mesh->SetRelativeScale3D(BaseScale * FMath::Max(F, 0.05f));
+		}
+		return;
+	}
 
 	if (bGrow)
 	{
@@ -173,6 +217,10 @@ void AFPGProjectile::Launch(AActor* InShooter, AActor* InTarget, FName InItemId,
 	Fuse = InFuseCm;
 	LifeLeft = InRangeCm / Speed;
 	Velocity = GetActorForwardVector() * Speed;
+	bWasGuided = InTarget != nullptr;
+	bMissileTrail = bMissileLook;
+	// 발사 순간 하얀 연기 뭉치 (D-54)
+	if (bMissileLook) { AFPGFx::Burst(GetWorld(), GetActorLocation() - Velocity.GetSafeNormal() * 300.f, 520.f, FLinearColor(0.92f, 0.94f, 0.96f, 0.45f), 0.7f); }
 
 	// 블록아웃 모양 — 흰 동체 + 주황 분사. 실제 크기보다 키워 멀리서도 보이게 합니다.
 	const double Len = bMissileLook ? 520.0 : 300.0;
@@ -185,6 +233,17 @@ void AFPGProjectile::Launch(AActor* InShooter, AActor* InTarget, FName InItemId,
 void AFPGProjectile::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+
+	// 연기 꼬리 (D-54) — 미사일은 흰 연기가 길게, 로켓은 주황 짧게. 화면 효과만.
+	const float NowT = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+	if (NowT >= NextTrail)
+	{
+		const FVector Tail = GetActorLocation() - Velocity.GetSafeNormal() * (bMissileTrail ? 320.f : 180.f);
+		if (bMissileTrail) { AFPGFx::Burst(GetWorld(), Tail, 700.f, FLinearColor(0.9f, 0.92f, 0.95f, 0.38f), 1.1f); }
+		else { AFPGFx::Burst(GetWorld(), Tail, 380.f, FLinearColor(1.f, 0.62f, 0.3f, 0.45f), 0.35f); }
+		NextTrail = NowT + (bMissileTrail ? 0.035f : 0.05f);
+	}
+
 	if (!HasAuthority()) { return; }
 
 	// 유도 — 대상이 플레어 중이면 유도를 잃습니다 (docs/06 D1).
@@ -194,6 +253,7 @@ void AFPGProjectile::Tick(float DeltaSeconds)
 		const UFPGLoadoutComponent* TL = LoadoutOf(T);
 		if (!IsAliveAircraft(T) || (TL && TL->IsFlaring()))
 		{
+			bLostTarget = IsAliveAircraft(T);
 			Target.Reset();
 			T = nullptr;
 		}
@@ -264,6 +324,9 @@ void AFPGProjectile::Explode(AActor* Victim)
 	// 탄두 폭발 — 격추 폭발(기체 효과음)보다 작게. 빗나가 수명이 다한 탄은 더 작게.
 	FPGSounds::PlayNearFar(this, EFPGSfx::Explosion_Air_Near, EFPGSfx::Explosion_Air_Far, GetActorLocation(), Victim ? 0.55f : 0.3f);
 	AFPGFx::Flash(GetWorld(), GetActorLocation(), Victim ? 1600.f : 900.f, FPGItemVisuals::Hex(TEXT("FFB35C")) * 10.f, 0.35f);
+	// 폭발 구 + 연기 (D-54)
+	AFPGFx::Burst(GetWorld(), GetActorLocation(), Victim ? 3200.f : 1800.f, FLinearColor(1.f, 0.55f, 0.18f, 0.55f), 0.5f);
+	AFPGFx::Burst(GetWorld(), GetActorLocation(), Victim ? 4200.f : 2400.f, FLinearColor(0.32f, 0.32f, 0.34f, 0.45f), 1.6f);
 	Destroy();
 }
 
