@@ -1,6 +1,11 @@
 // FPG — 인게임 HUD (docs/09 §9.4).
 //
 // 디자인: Claude Design 캔버스 "FPG HUD 디자인" → 인게임 HUD (2026-11-24).
+// D-51 (2026-12-08) 계기형 HUD 로 정리:
+//   - 속도(왼쪽)·고도(오른쪽) 세로 테이프를 중앙 60% 경계 바로 바깥에, 방위 테이프를 위 가운데에
+//   - 고도가 두 번 나오던 것(왼쪽 위 판 + 미니맵 옆 테이프)을 하나로, 오른쪽 아래 속도 판 제거
+//   - 아래 가운데는 HP 만, 무장 칸은 오른쪽 아래, 키 안내는 출격 10초 뒤 옅게
+//   - 선 색은 계기 민트(FPGHud::Gauge) 하나, 경고 색은 상태에만
 //
 // .uasset(위젯 블루프린트) 없이 C++ 만으로 위젯 트리를 만듭니다.
 //   - 텍스트·패널·게이지  → UMG 위젯 (RebuildWidget 에서 트리 구성)
@@ -147,7 +152,9 @@ private:
 	void PaintAttitude(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
 	void PaintReticle(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
 	void PaintMinimap(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
-	void PaintAltitudeTape(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+	/** D-51 계기 테이프 — 속도(왼쪽)·고도(오른쪽)·방위(위), 부스트 막대. */
+	void PaintGaugeTapes(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+	void PaintHeadingTape(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
 	void PaintCriticalFrame(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
 	void PaintSafeZone(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
 	void PaintSignals(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
@@ -157,20 +164,18 @@ private:
 	virtual void NativeDestruct() override;
 
 	// ── 위젯 참조 ──
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> AltitudeText;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> ClimbText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> DistanceText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> BestText;
 	UPROPERTY(Transient) TObjectPtr<UProgressBar> RecordBar;
 	UPROPERTY(Transient) TObjectPtr<UWidget> DistancePanel;
 	bool bDistancePanelHidden = false;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> SpeedText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> HpStateText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> HpValueText;
 	UPROPERTY(Transient) TObjectPtr<UProgressBar> HpBar;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> HpPenaltyText;
-	UPROPERTY(Transient) TObjectPtr<UProgressBar> BoostBar;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> BoostValueText;
+	/** 키 안내 — 출격 10초 뒤 옅어짐 (D-51). */
+	UPROPERTY(Transient) TObjectPtr<UWidget> PauseHint;
+	UPROPERTY(Transient) TObjectPtr<UWidget> WeaponHint;
 
 	UPROPERTY(Transient) TArray<TObjectPtr<USizeBox>> SlotBoxes;
 	UPROPERTY(Transient) TArray<TObjectPtr<UBorder>> SlotBorders;
@@ -242,6 +247,14 @@ private:
 	float CachedPitchDeg = 0.f;
 	float CachedYawDeg = 0.f;
 	float CachedAltitudeM = 0.f;
+	float CachedClimbMs = 0.f;
+	float CachedSpeedKmh = 0.f;
+	/** 부스트 막대 — 0 준비 · 1 사용 중 · 2 재충전. */
+	int32 CachedBoostState = 0;
+	float CachedBoostRatio = 1.f;
+	float CachedBoostSeconds = 0.f;
+	/** 이 기체로 출격한 시각 (PaintTime) — 키 안내를 옅게 할 때 씁니다. */
+	float SpawnedAt = 0.f;
 	bool bCachedCritical = false;
 	float PaintTime = 0.f;
 };
