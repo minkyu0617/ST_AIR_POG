@@ -66,16 +66,21 @@ SCENARIO = [
     # 4차 (2026-12-08 "볼링핀 같아"): 어깨가 좁고 처지고 엉덩이·허벅지가 넓어 아래가 무거웠음 →
     #   어깨 폭(across_shoulder)을 넓히고 엉덩이(hip·high_hip)를 줄여 어깨 > 엉덩이로. 남자는 근육(muscularity)↑·지방(fat)↓.
     # 실존 배우를 닮게 만들지는 않음 (초상권·퍼블리시티권) — 사용자가 든 배우의 "인상"만 일반적인 특징으로 옮김 (D-45 2차).
-    # 잭 (LANCER) — 미국인 25세, 캡틴 아메리카 체격: 넓은 어깨·가슴, 좁은 허리. 각진 턱, 짧은 금발(사용자 요청 3차), 옅은 수염
-    dict(cs="LANCER", hair_color=(0.45, 0.35), base="Orlando", height=188,
-         body=dict(across_shoulder=50, chest=118, waist=79, hip=95, muscularity=0.8, fat=-0.8),
+    # 잭 (LANCER) — 미국인 25세. 체형은 사용자 참고 사진(4차): 지방이 적은 마른 근육형 — 발달한 가슴·어깨, 가는 허리. 각진 턱, 짧은 금발(사용자 요청 3차), 옅은 수염
+    dict(cs="LANCER", hair_color=(0.55, 0.3), base="Orlando", height=188,
+         body=dict(across_shoulder=48, chest=112, waist=76, hip=92, bicep=37, muscularity=1.0, fat=-1.6),
          face=dict(jaw_width=0.4, chin_width=0.25, chin_length=0.1, jaw_angle=0.2, cheek_full=-0.2),
-         grooms=dict(Hair="Hair_S_Casual", Beard="Beard_S_Stubble", Mustache=None), suit=(0.025, 0.035, 0.07)),
-    # 제인 (HALO) — 27세 교관 센티널. 날씬한 글래머 체형 (가슴·엉덩이 볼륨, 가는 허리). 풀어 내린 긴 갈색 머리(사용자 요청 3차), 단정하고 지적인 인상
-    dict(cs="HALO", hair_color=(0.82, 0.45), base="Vivian", mix=("Jelena", 0.25), height=170, feminine=True,
-         body=dict(across_shoulder=34, chest=90, waist=62, hip=93),
-         face=dict(jaw_width=-0.3, chin_width=-0.2, cheekbone=0.15),
-         grooms=dict(Hair="Hair_L_Straight", Beard=None, Mustache=None), suit=(0.06, 0.02, 0.035)),
+         grooms=dict(Hair="Hair_S_SlickBack", Beard="Beard_S_Stubble", Mustache=None), suit=(0.025, 0.035, 0.07)),
+    # 제인 (HALO) — 27세 교관 센티널. 날씬한 글래머 체형 (가슴·엉덩이 볼륨, 가는 허리), 단정하고 지적인 인상
+    #   5차 (2026-12-08 사용자 참고 사진 — 머리·옷·분위기만 참고, 사진 속 사람을 닮게 하지 않음): 옆으로 넘긴 짧은 흑발 픽시컷,
+    #   흰 피부(프리셋 가장 밝은 쪽 0.20 보다 더 밝게), 검정 크루넥 상의(기본 의상을 검정으로), 차분하고 진지한 인상
+    #   5차-2 (사용자 "헤어·얼굴·체형 모두 이미지처럼"): 숱 많은 픽시컷, 갸름하고 홀쭉한 얼굴·조금 긴 턱끝, 가늘고 마른 체형.
+    #   얼굴은 여전히 일반 특징만 (실존 인물을 닮게 하지 않음)
+    dict(cs="HALO", hair_color=(1.0, 0.08), base="Vivian", mix=("Jelena", 0.25), height=170, feminine=True,
+         body=dict(across_shoulder=35, chest=84, waist=61, hip=88, high_hip=80, thigh=50),
+         face=dict(jaw_width=-0.4, chin_width=-0.25, chin_length=0.1, cheekbone=0.25, cheek_full=-0.3),
+         skin=(0.12, 0.40), eyes_from="Asha",   # 짙은 갈색 눈
+         grooms=dict(Hair="Hair_S_Pixie", Beard=None, Mustache=None), suit=(0.008, 0.008, 0.009)),
     # IRONSIDE 존 메이슨 — 52세 부대장, 반백 짧은 머리·짧은 수염, 단단한 체격
     dict(cs="IRONSIDE", hair_color=(0.45, 0.05), base="Jorge", mix=("Bruce", 0.4), height=185,
          body=dict(across_shoulder=48, chest=112, underbust=102, waist=90, hip=99, high_hip=91, muscularity=0.6),
@@ -85,9 +90,15 @@ SCENARIO = [
          body=dict(across_shoulder=48, chest=108, underbust=96, waist=79, hip=94, high_hip=82, bicep=37, muscularity=0.9, fat=-0.8),
          grooms=dict(Hair="Hair_S_360Waves", Beard="Beard_S_Stubble", Mustache=None), suit=(0.07, 0.05, 0.01)),
     # BOULDER 박도윤 — 30세 한국인, 덩치 큰 헤일스톰 (배보다 어깨·가슴이 큼)
+    #   5차 (2026-12-08 사용자 참고 사진 — 머리·체격·옷·분위기만, 사진 속 사람을 닮게 하지 않음): 짧고 약간 뜬 흑발,
+    #   넓고 둥근 얼굴, 다부진 체격, 콧수염·턱 잔수염, 검정 크루넥. 기본 표정은 밝은 미소 (리깅 뒤 표정 단계에서)
+    #   5차-2 (사용자 "윗머리를 좀 더 길게", "체형도 이미지대로"): 윗머리가 긴 Messy 로, 체형은 사진처럼 통이 큰 장사형 —
+    #   넓은 어깨·두꺼운 목·굵은 팔, 허리선이 거의 없는 두툼한 몸통 (근육 위에 살이 조금)
     dict(cs="BOULDER", hair_color=(1.0, 0.05), base="Bo", mix=("Kelvin", 0.35), height=186,
-         body=dict(across_shoulder=51, chest=122, underbust=112, waist=98, hip=104, high_hip=98, bicep=42, neck=44, muscularity=0.8),
-         grooms=dict(Hair="Hair_S_BuzzCut", Beard=None, Mustache=None), suit=(0.06, 0.045, 0.025)),
+         body=dict(across_shoulder=54, chest=126, underbust=118, waist=106, hip=106, high_hip=102, bicep=45, neck=46,
+                   muscularity=0.8, fat=0.3),
+         face=dict(jaw_width=0.5, cheek_full=0.5, cheekbone=0.3),
+         grooms=dict(Hair="Hair_S_Messy", Beard="Beard_S_Stubble", Mustache="Mustache_S_Stubble"), suit=(0.008, 0.008, 0.009)),
     # PATCH 에밀리 로스 — 26세 정비 담당, 짧은 붉은 머리, 작고 다부짐
     dict(cs="PATCH", hair_color=(0.5, 1.0), base="Celeste", mix=("Vivian", 0.3), height=164, feminine=True,
          body=dict(across_shoulder=32, chest=86, waist=65, hip=90, high_hip=80),
@@ -227,6 +238,22 @@ def eyes(ch, p):
         SUB.commit_eyes_settings(ch, preset(p["eyes_from"]).get_editor_property("eyes_settings"))
 
 
+def skin(ch, p):
+    """피부 톤 (2026-12-08, D-45 5차) — skin=(U, V): 메타휴먼 피부 톤 좌표 0~1. 얼굴 모양·눈·머리는 그대로.
+    프리셋 값으로 본 U 는 밝기 쪽 (낮을수록 밝음): Aera 0.20 · Vivian 0.21 · Jelena 0.21 · Orlando 0.39 · Zuri 0.95.
+    V 는 프리셋마다 0~1 로 흩어져 있어 색감(붉은기·노란기) 축으로 보임 — Vivian 0.42."""
+    if not p.get("skin"):
+        return
+    u, v = p["skin"]
+    ss = ch.get_editor_property("skin_settings")
+    sk = ss.get_editor_property("skin")
+    sk.set_editor_property("u", u)
+    sk.set_editor_property("v", v)
+    ss.set_editor_property("skin", sk)
+    SUB.commit_skin_settings(ch, ss)
+    log(f"  피부 톤 U={u:.3f} V={v:.3f}")
+
+
 def sculpt_body(ch, p):
     cons = {str(c.name).lower().replace(" ", "_"): c for c in SUB.get_body_constraints(ch)}
 
@@ -363,7 +390,7 @@ def main():
             if only_cloud and os.environ.get("FPG_MH_RECOLOR") == "1":
                 set_hair_color(ch, p)
             if not only_cloud:
-                for step in (mix_face, sculpt_face, eyes, sculpt_body, wardrobe):
+                for step in (mix_face, sculpt_face, eyes, skin, sculpt_body, wardrobe):
                     try:
                         step(ch, p)
                     except Exception as e:

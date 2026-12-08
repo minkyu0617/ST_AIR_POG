@@ -160,6 +160,9 @@
 
 ## 5. 다음에 할 일 (우선순위 순)
 
+### 진행 중 (2026-12-08)
+- [ ] 제인(HALO) 머리카락을 사진 기준으로 블렌더에서 직접 만들기, 도윤(BOULDER) 시안 확인 대기 — 중단 상태. 인수인계: [`docs/worklog/2026-12-08_jane_doyun_handoff.md`](docs/worklog/2026-12-08_jane_doyun_handoff.md) (브랜치 `claude/project-thread-383y8w`, main 미병합)
+
 ### 즉시 (2026-12-02 갱신)
 - [x] ~~전투기 10종 디자인 · 3D 모델~~ → 2026-12-05 (D-33). 모델을 바꾸려면 `Tools/blender/make_aircraft.py` 수정 후 `Tools/blender/make_aircraft.ps1` (`-Render` 로 미리보기). 노즐·날개 끝을 옮기면 `FPGAircraftBody.cpp` 의 `FModelFit` 도 갱신
 - [ ] 전투기 표시 이름(HALCYON 등) 문자열 반영 · HAULER 처리 (D-33 미결정)

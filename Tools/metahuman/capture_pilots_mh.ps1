@@ -21,7 +21,8 @@ param(
     [double]$Exposure = 0,
     [switch]$Lineup,
     [switch]$FaceOnly,
-    [int]$Turn = 0,          # >0: 상반신을 한 바퀴 돌려 N장 (FPG_Pilot_<이름>_turn_00.png …) — 턴테이블 (D-45 3차)
+    [int]$Turn = 0,
+    [string]$Pitches = '0',   # -Turn 과 함께: 카메라 높이(도) 목록, 예 '-30,0,30,60' — 위아래 회전 (D-45 4차)          # >0: 상반신을 한 바퀴 돌려 N장 (FPG_Pilot_<이름>_turn_00.png …) — 턴테이블 (D-45 3차)
     [int]$TimeoutSec = 1800
 )
 $ErrorActionPreference = 'Stop'
@@ -39,6 +40,7 @@ function Invoke-Capture([string]$TargetList) {
     $env:FPG_CAP_EV = "$Exposure"
     $env:FPG_CAP_FACEONLY = $(if ($FaceOnly) { '1' } else { '0' })
     $env:FPG_CAP_TURN = "$Turn"
+    $env:FPG_CAP_PITCHES = $Pitches
     $ArgList = @("`"$UProject`"", '/Engine/Maps/Entry', "-ExecCmds=`"py $Script`"", '-LiveCoding=false',
                  '-unattended', '-nosplash', '-log=FPGPilotCapture.log')
     $Proc = Start-Process -FilePath $Exe -ArgumentList $ArgList -PassThru

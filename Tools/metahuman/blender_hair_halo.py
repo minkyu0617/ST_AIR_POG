@@ -1,0 +1,406 @@
+"""
+제인(HALO) 머리카락을 블렌더에서 직접 기르기 (2026-12-08, D-45 5차-3)
+사용자 지시: "메타휴먼에서 적절한 걸 찾아 적용하려하지 말고, 이미지를 기준으로 직접 그려봐."
+참고 사진에서 가져온 것은 머리 모양뿐 (얼굴은 손대지 않음):
+  - 숱 많은 윗머리가 한쪽(캐릭터의 오른쪽)으로 넘어가며 볼륨이 있음, 가르마는 캐릭터 왼쪽
+  - 앞머리가 이마를 사선으로 덮어 눈썹 근처까지
+  - 옆머리는 짧고 귀 뒤로 넘김 (귀가 보임)
+  - 뒷머리·목덜미는 아주 짧게
+사용:
+  blender -b -P Tools/metahuman/blender_hair_halo.py -- <head.fbx> <out_dir> [strands]
+출력: <out_dir>/HALO_hair.abc (언리얼 그룸 가져오기용), HALO_hair.blend, HALO_hair_<view>.png (미리보기)
+좌표: FBX 를 가져온 블렌더 공간 그대로 (언리얼 쪽 되돌림은 import 단계에서 처리)
+"""
+import math
+import os
+import random
+import sys
+
+import bpy
+import bmesh
+from mathutils import Vector, Matrix
+from mathutils.bvhtree import BVHTree
+
+argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+FBX = argv[0]
+OUT = argv[1]
+N_STRANDS = int(argv[2]) if len(argv) > 2 else 30000
+SEG = 18
+os.makedirs(OUT, exist_ok=True)
+rng = random.Random(7)
+
+
+def log(m):
+    print(f"FPG HAIR: {m}", flush=True)
+
+
+# ---------------------------------------------------------------- 머리 가져오기
+bpy.ops.wm.read_factory_settings(use_empty=True)
+bpy.ops.import_scene.fbx(filepath=FBX)
+meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]
+head = max(meshes, key=lambda o: len(o.data.vertices))
+for o in bpy.context.scene.objects:
+    if o is not head and o.type == "MESH" and "lod" in o.name.lower() and o.name != head.name:
+        o.hide_render = True
+# 뼈대 해제·변환 적용 — 월드 좌표로 고정
+for m in list(head.modifiers):
+    head.modifiers.remove(m)
+mw = head.matrix_world.copy()
+head.parent = None
+head.matrix_world = mw
+bpy.context.view_layer.objects.active = head
+for o in bpy.context.scene.objects:
+    o.select_set(o is head)
+bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+for o in [o for o in bpy.context.scene.objects if o is not head]:
+    bpy.data.objects.remove(o, do_unlink=True)
+
+V = [v.co.copy() for v in head.data.vertices]
+zs = [v.z for v in V]
+span = max(zs) - min(zs)
+if span > 5:  # cm 로 들어왔으면 m 로
+    s = 0.01
+    head.data.transform(Matrix.Scale(s, 4))
+    V = [v * s for v in V]
+    zs = [v.z for v in V]
+    log("cm → m 변환")
+top = max(zs)
+log(f"verts {len(V)} span {max(zs)-min(zs):.3f} top {top:.3f}")
+
+# 머리 중심·정면 찾기 — 정수리에서 10cm 아래를 중심 높이로, 코끝 방향을 정면으로
+cr = [v for v in V if v.z > top - 0.10]
+cx = (min(v.x for v in cr) + max(v.x for v in cr)) / 2
+cy = (min(v.y for v in cr) + max(v.y for v in cr)) / 2
+C = Vector((cx, cy, top - 0.10))
+band = [v for v in V if top - 0.175 < v.z < top - 0.125]
+nose = max(band, key=lambda v: (v.x - cx) ** 2 + (v.y - cy) ** 2)
+F = Vector((nose.x - cx, nose.y - cy, 0)).normalized()
+# 축에 맞춤 (MetaHuman 얼굴은 축 정렬)
+F = Vector((round(F.x), round(F.y), 0)) if max(abs(F.x), abs(F.y)) > 0.9 else F
+U = Vector((0, 0, 1))
+R = F.cross(U).normalized()   # 캐릭터의 오른쪽
+log(f"center {tuple(round(c, 3) for c in C)} forward {tuple(round(c, 2) for c in F)}")
+# 머리 반지름 (좌우·앞뒤)
+lv = [((v - C).dot(R), (v - C).dot(F)) for v in V if abs(v.z - C.z) < 0.01]
+RAD_X = max(abs(a) for a, b in lv)
+RAD_Y = max(abs(b) for a, b in lv)
+log(f"radius side {RAD_X:.3f} front/back {RAD_Y:.3f}")
+
+bm = bmesh.new()
+bm.from_mesh(head.data)
+bm.faces.ensure_lookup_table()
+bvh = BVHTree.FromBMesh(bm)
+
+
+def local(p):
+    d = p - C
+    return Vector((d.dot(R), d.dot(F), d.dot(U)))
+
+
+def world(l):
+    return C + R * l.x + F * l.y + U * l.z
+
+
+def lerp(a, b, t):
+    return a + (b - a) * t
+
+
+def smooth(e0, e1, x):
+    t = min(1.0, max(0.0, (x - e0) / (e1 - e0)))
+    return t * t * (3 - 2 * t)
+
+
+def hairline(az):
+    """방위각(도, 0=정면, ±=좌우, 180=뒤)별 머리선 앙각(도) — 이마는 높게, 귀 위는 낮게, 목덜미는 아주 낮게"""
+    a = abs(az)
+    pts = [(0, 27), (35, 24), (60, 16), (80, 9), (100, 6), (120, -6), (150, -30), (180, -42)]
+    for (a0, e0), (a1, e1) in zip(pts, pts[1:]):
+        if a <= a1:
+            return lerp(e0, e1, (a - a0) / (a1 - a0))
+    return pts[-1][1]
+
+
+def angles(l):
+    az = math.degrees(math.atan2(l.x, l.y))
+    el = math.degrees(math.asin(max(-1, min(1, l.z / max(l.length, 1e-6)))))
+    return az, el
+
+
+# ---------------------------------------------------------------- 뿌리 뿌리기
+tris = []
+for f in bm.faces:
+    c = f.calc_center_median()
+    l = local(c)
+    az, el = angles(l)
+    if el < hairline(az) - 2:
+        continue
+    # 귀 제외 — 옆쪽에서 머리 반지름보다 많이 튀어나온 곳
+    if 70 < abs(az) < 125 and el < 25 and math.hypot(l.x, l.y) > RAD_X * 1.12:
+        continue
+    vs = [v.co for v in f.verts]
+    for i in range(1, len(vs) - 1):
+        a, b, cc = vs[0], vs[i], vs[i + 1]
+        area = (b - a).cross(cc - a).length / 2
+        if area > 0:
+            tris.append((a, b, cc, area, f.normal.copy()))
+total = sum(t[3] for t in tris)
+log(f"scalp tris {len(tris)} area {total*1e4:.0f} cm2")
+cum = []
+acc = 0
+for t in tris:
+    acc += t[3]
+    cum.append(acc)
+
+
+def sample_root():
+    import bisect
+    x = rng.random() * total
+    t = tris[bisect.bisect_left(cum, x)]
+    u, v = rng.random(), rng.random()
+    if u + v > 1:
+        u, v = 1 - u, 1 - v
+    p = t[0] + (t[1] - t[0]) * u + (t[2] - t[0]) * v
+    return p, t[4]
+
+
+# ---------------------------------------------------------------- 흐름 (지역별 방향·길이)
+PART_X = -0.022   # 가르마 — 캐릭터 왼쪽으로 2.2cm
+
+
+def design(root_l, az, el):
+    """뿌리 위치 → (흐름 방향(로컬), 길이 m, 들뜸 m)"""
+    front = smooth(-0.02, 0.07, root_l.y)          # 앞쪽일수록 1
+    back = smooth(0.0, -0.08, root_l.y)            # 뒤쪽일수록 1
+    topness = smooth(20, 60, el)                    # 정수리일수록 1
+    side = smooth(50, 95, abs(az)) * (1 - smooth(130, 165, abs(az)))
+    nape = smooth(120, 165, abs(az)) * (1 - topness)
+    right_of_part = smooth(PART_X - 0.006, PART_X + 0.006, root_l.x)
+
+    # 오른쪽으로 넘기는 윗머리 + 앞쪽은 이마로 사선 낙하
+    sweep = Vector((1.0, 0.25 * front - 0.35 * back, 0.15))
+    fringe = Vector((0.55, 0.75, -0.55))
+    top_dir = sweep.lerp(fringe, front * 0.85)
+    # 가르마 왼쪽: 왼쪽 아래 뒤로 (귀 뒤로)
+    left_dir = Vector((-0.7, -0.35 * (1 - front) + 0.25 * front, -0.45))
+    d = left_dir.lerp(top_dir, right_of_part)
+    # 옆머리: 귀 뒤로 넘김 (뒤·아래)
+    sgn = 1 if root_l.x > 0 else -1
+    side_dir = Vector((0.15 * sgn, -0.85, -0.55))
+    d = d.lerp(side_dir, side * (1 - topness * 0.7))
+    # 뒷머리: 아래로 짧게
+    d = d.lerp(Vector((0.1 * sgn, -0.25, -1.0)), max(nape, back * (1 - topness) * 0.8))
+
+    # 길이: 정수리·앞머리 길게, 옆 짧게, 목덜미 아주 짧게
+    length = 0.075 + 0.05 * topness * (0.6 + 0.4 * right_of_part) + 0.035 * front * right_of_part
+    length = lerp(length, 0.055, side * (1 - topness))
+    length = lerp(length, 0.025, nape)
+    # 들뜸(볼륨): 윗머리가 두피에서 떠 있게
+    lift = 0.004 + 0.016 * topness * (0.5 + 0.5 * right_of_part) + 0.006 * front
+    lift = lerp(lift, 0.003, max(side * (1 - topness), nape))
+    return d.normalized(), length * (0.85 + 0.3 * rng.random()), lift
+
+
+def surface_push(p, off):
+    hit = bvh.find_nearest(p)
+    if hit[0] is None:
+        return p
+    q, n = hit[0], hit[1]
+    # 머리 안쪽이면 밖으로
+    if (p - q).dot(n) < off:
+        p = q + n * off
+    return p
+
+
+# ---------------------------------------------------------------- 가닥 기르기 (가이드 + 뭉침)
+N_GUIDE = max(400, N_STRANDS // 40)
+
+
+def grow(p0, n0, flow_l, length, lift, jitter):
+    flow = (R * flow_l.x + F * flow_l.y + U * flow_l.z).normalized()
+    pts = [p0.copy()]
+    p = p0.copy()
+    d = n0.normalized()
+    step = length / (SEG - 1)
+    for i in range(1, SEG):
+        t = i / (SEG - 1)
+        # 처음엔 두피 수직으로 섰다가 흐름 방향으로, 끝으로 갈수록 중력
+        w = smooth(0.0, 0.35, t)
+        target = (n0 * (1 - w) + flow * w).normalized()
+        target = (target + Vector((0, 0, -1)) * (0.25 * t * t)).normalized()
+        d = (d * 0.45 + target * 0.55 + jitter * (0.15 * math.sin(t * 6.0 + jitter.x * 9))).normalized()
+        p = p + d * step
+        # 뿌리 쪽은 두피에 붙고 중간부터 들뜸(볼륨), 끝은 다시 조금 내려앉음
+        off = 0.0015 + lift * smooth(0.05, 0.4, t) * (1 - 0.35 * smooth(0.7, 1.0, t))
+        p = surface_push(p, off)
+        pts.append(p.copy())
+    return pts
+
+
+log("가이드 기르는 중")
+guides = []
+for _ in range(N_GUIDE):
+    p, n = sample_root()
+    l = local(p)
+    az, el = angles(l)
+    flow, length, lift = design(l, az, el)
+    j = Vector((rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-1, 1))) * 0.6
+    guides.append((p, grow(p, n, flow, length, lift, j)))
+gkd = __import__("mathutils").kdtree.KDTree(len(guides))
+for i, (p, _) in enumerate(guides):
+    gkd.insert(p, i)
+gkd.balance()
+
+log("가닥 기르는 중")
+strands = []
+for k in range(N_STRANDS):
+    p, n = sample_root()
+    l = local(p)
+    az, el = angles(l)
+    flow, length, lift = design(l, az, el)
+    j = Vector((rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-1, 1))) * 0.35
+    pts = grow(p, n, flow, length, lift, j)
+    # 가까운 가이드 쪽으로 끝을 모음 (뭉침 — 머리 다발 느낌)
+    gp, gi, gd = gkd.find(p)
+    g = guides[gi][1]
+    if gd < 0.02:
+        clump = 0.35 + 0.25 * rng.random()
+        for i in range(1, SEG):
+            t = i / (SEG - 1)
+            gpt = g[i] + (p - guides[gi][0])
+            pts[i] = pts[i].lerp(g[i] + (pts[i] - g[i]) * 0.4, clump * t * t)
+            pts[i] = surface_push(pts[i], 0.0015)
+    strands.append(pts)
+    if k % 5000 == 0:
+        log(f"  {k}/{N_STRANDS}")
+
+# ---------------------------------------------------------------- 커브 객체 (Curves)
+cd = bpy.data.hair_curves.new("HALO_Hair")
+cd.add_curves([SEG] * len(strands))
+flat = [c for s in strands for v in s for c in v]
+cd.attributes["position"].data.foreach_set("vector", flat)
+try:
+    rad = cd.attributes.new("radius", "FLOAT", "POINT")
+    rv = []
+    for s in strands:
+        for i in range(SEG):
+            t = i / (SEG - 1)
+            rv.append(0.00004 * (1 - 0.7 * t))
+    rad.data.foreach_set("value", rv)
+except Exception as e:
+    log(f"radius skip {e}")
+hair = bpy.data.objects.new("HALO_Hair", cd)
+bpy.context.scene.collection.objects.link(hair)
+log(f"strands {len(strands)}")
+
+# ---------------------------------------------------------------- 재질
+hm = bpy.data.materials.new("HairMat")
+hm.use_nodes = True
+nt = hm.node_tree
+for nd in list(nt.nodes):
+    nt.nodes.remove(nd)
+out = nt.nodes.new("ShaderNodeOutputMaterial")
+try:
+    hb = nt.nodes.new("ShaderNodeBsdfHairPrincipled")
+    hb.parametrization = "MELANIN"
+    hb.inputs["Melanin"].default_value = 0.93
+    hb.inputs["Roughness"].default_value = 0.32
+    hb.inputs["Random Color"].default_value = 0.08
+    nt.links.new(hb.outputs[0], out.inputs["Surface"])
+except Exception as e:
+    log(f"hair bsdf fallback {e}")
+    pb = nt.nodes.new("ShaderNodeBsdfPrincipled")
+    pb.inputs["Base Color"].default_value = (0.012, 0.009, 0.008, 1)
+    pb.inputs["Roughness"].default_value = 0.35
+    nt.links.new(pb.outputs[0], out.inputs["Surface"])
+cd.materials.append(hm)
+
+sm = bpy.data.materials.new("Skin")
+sm.use_nodes = True
+pb = sm.node_tree.nodes.get("Principled BSDF")
+pb.inputs["Base Color"].default_value = (0.78, 0.62, 0.55, 1)
+pb.inputs["Roughness"].default_value = 0.5
+try:
+    pb.inputs["Subsurface Weight"].default_value = 0.15
+except Exception:
+    pass
+head.data.materials.clear()
+head.data.materials.append(sm)
+bpy.ops.object.shade_smooth() if False else None
+for poly in head.data.polygons:
+    poly.use_smooth = True
+
+# ---------------------------------------------------------------- 저장·내보내기
+bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, "HALO_hair.blend"))
+for o in bpy.context.scene.objects:
+    o.select_set(o is hair)
+bpy.context.view_layer.objects.active = hair
+try:
+    bpy.ops.wm.alembic_export(filepath=os.path.join(OUT, "HALO_hair.abc"), selected=True,
+                              start=1, end=1, export_hair=True, export_particles=False)
+    log("abc ok")
+except Exception as e:
+    log(f"abc 실패 {e}")
+
+# ---------------------------------------------------------------- 미리보기 렌더
+sc = bpy.context.scene
+sc.render.engine = "CYCLES"
+sc.cycles.samples = 48
+sc.cycles.use_denoising = True
+try:
+    prefs = bpy.context.preferences.addons["cycles"].preferences
+    for typ in ("OPTIX", "CUDA", "HIP"):
+        try:
+            prefs.compute_device_type = typ
+            prefs.get_devices()
+            if any(d.type == typ for d in prefs.devices):
+                for d in prefs.devices:
+                    d.use = d.type == typ
+                sc.cycles.device = "GPU"
+                log(f"GPU {typ}")
+                break
+        except Exception:
+            continue
+except Exception:
+    pass
+sc.render.resolution_x = 900
+sc.render.resolution_y = 1100
+sc.render.film_transparent = False
+w = bpy.data.worlds.new("W")
+w.use_nodes = True
+w.node_tree.nodes["Background"].inputs[0].default_value = (0.55, 0.57, 0.6, 1)
+w.node_tree.nodes["Background"].inputs[1].default_value = 0.6
+sc.world = w
+
+
+def add_light(name, loc, energy, size):
+    ld = bpy.data.lights.new(name, "AREA")
+    ld.energy = energy
+    ld.size = size
+    lo = bpy.data.objects.new(name, ld)
+    sc.collection.objects.link(lo)
+    lo.location = loc
+    direction = C - lo.location
+    lo.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
+
+
+add_light("Key", world(Vector((0.5, 0.9, 0.5))), 60, 0.6)
+add_light("Fill", world(Vector((-0.8, 0.6, 0.1))), 25, 0.8)
+add_light("Rim", world(Vector((0.0, -0.9, 0.6))), 50, 0.5)
+
+cam_d = bpy.data.cameras.new("Cam")
+cam_d.lens = 85
+cam = bpy.data.objects.new("Cam", cam_d)
+sc.collection.objects.link(cam)
+sc.camera = cam
+aim = world(Vector((0, 0.01, -0.01)))
+views = {"front": (0, 5), "q34": (35, 8), "side": (90, 5), "side_l": (-90, 5), "back": (180, 10), "top": (20, 55)}
+for name, (az, el) in views.items():
+    a, e = math.radians(az), math.radians(el)
+    dist = 0.75
+    l = Vector((math.sin(a) * math.cos(e), math.cos(a) * math.cos(e), math.sin(e))) * dist
+    cam.location = aim + R * l.x + F * l.y + U * l.z
+    cam.rotation_euler = (aim - cam.location).to_track_quat("-Z", "Y").to_euler()
+    sc.render.filepath = os.path.join(OUT, f"HALO_hair_{name}.png")
+    bpy.ops.render.render(write_still=True)
+    log(f"render {name}")
+log("done")

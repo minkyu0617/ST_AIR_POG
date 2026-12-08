@@ -14,6 +14,7 @@
 캐릭터는 MetaHumanCharacterEditorSubsystem.spawn_meta_human_actor 로 띄운 편집 미리보기 액터를 찍습니다
 (빌드된 블루프린트가 아니라 캐릭터 에셋 그대로 — 리깅·텍스처 전후 모두 찍을 수 있음).
 """
+import math
 import os
 import time
 
@@ -31,6 +32,8 @@ EV = float(os.environ.get("FPG_CAP_EV", "0"))
 FACE_ONLY = os.environ.get("FPG_CAP_FACEONLY") == "1"
 SHOOT = float(os.environ.get("FPG_CAP_SHOOT", "8"))   # 샷마다 캡처를 반복하는 초
 TURN = int(os.environ.get("FPG_CAP_TURN", "0") or 0)   # >0 이면 한 바퀴 회전 사진 N장 (턴테이블, 2026-12-08 D-45 3차)
+# 턴테이블을 몇 개의 높이(카메라 앙각, 도)에서 찍을지 — 위아래로도 돌려 보기 (2026-12-08 4차, 사용자 "전투기처럼 세로로도")
+PITCHES = [float(x) for x in os.environ.get("FPG_CAP_PITCHES", "0").split(",") if x.strip()]
 
 
 def log(m):
@@ -53,8 +56,28 @@ def world():
     return unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
 
 
+STAGE = []   # 조명·배경판 (액터, 처음 위치, 처음 회전) — 턴테이블 때 인물 대신 무대를 돌림
+
+
 def spawn(cls, loc, rot=unreal.Rotator(0, 0, 0)):
-    return EAS.spawn_actor_from_class(cls, loc, rot)
+    a = EAS.spawn_actor_from_class(cls, loc, rot)
+    STAGE.append((a, loc, rot))
+    return a
+
+
+def turn_vec(v, yaw):
+    """v 를 원점 둘레로 Z 축 yaw 도만큼 돌림."""
+    r = math.radians(yaw)
+    return unreal.Vector(v.x * math.cos(r) - v.y * math.sin(r), v.x * math.sin(r) + v.y * math.cos(r), v.z)
+
+
+def turn_stage(yaw):
+    """인물을 +yaw 돌린 것과 같게 보이도록 조명·배경판을 -yaw 돌림.
+    인물 액터를 돌리면 잭(LANCER) 등 일부 인물의 뒷머리가 회전 도중 안 그려지는 일이 있어(2026-12-08 4차) 인물은 그대로 둠."""
+    for a, loc, rot in STAGE:
+        if a is None:
+            continue
+        a.set_actor_location_and_rotation(turn_vec(loc, -yaw), unreal.MathLibrary.compose_rotators(rot, unreal.Rotator(0, 0, -yaw)), False, False)
 
 
 def setup_stage():
@@ -85,15 +108,12 @@ def setup_stage():
     sc.set_editor_property("intensity", 0.6)
     sc.recapture_sky()
     plane = unreal.load_asset("/Engine/BasicShapes/Plane.Plane")
-    back = spawn(unreal.StaticMeshActor, unreal.Vector(0, -250, 0), unreal.Rotator(0, 90, 0))   # 뒤 배경 (Y-)
-    back.static_mesh_component.set_static_mesh(plane)
-    back.set_actor_scale3d(unreal.Vector(30, 30, 1))
+    # 뒤 배경판은 뺌 — 옆으로 서 있어 인물 뒤에 세로 줄로 찍혔음 (2026-12-08 4차)
     floor = spawn(unreal.StaticMeshActor, unreal.Vector(0, 0, 0))
     floor.static_mesh_component.set_static_mesh(plane)
     floor.set_actor_scale3d(unreal.Vector(30, 30, 1))
     mat = unreal.load_asset("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")
     if mat:
-        back.static_mesh_component.set_material(0, mat)
         floor.static_mesh_component.set_material(0, mat)
     cap = spawn(unreal.SceneCapture2D, unreal.Vector(0, 300, 160), unreal.Rotator(0, 0, -90))
     cc = cap.capture_component2d
@@ -122,15 +142,18 @@ def head_location(actor):
     return unreal.Vector(o.x, o.y, o.z + e.z - 12)
 
 
-def aim(cap, look_at, dist, fov, w, h):
+def aim(cap, look_at, dist, fov, w, h, pitch=0.0, yaw=0.0):
     """카메라를 겨누고 매 프레임 캡처를 켬. 머리카락(헤어 스트랜드)은 캡처를 몇 프레임 돌려야
     리소스가 올라와 찍힘 — capture_scene() 한 번으로는 수염·머리가 빠짐 (Runner 의 shoot 상태에서 여러 번 호출)."""
     cc = cap.capture_component2d
     rt = unreal.RenderingLibrary.create_render_target2d(world(), w, h, unreal.TextureRenderTargetFormat.RTF_RGBA8_SRGB)
     cc.set_editor_property("texture_target", rt)
     cc.set_editor_property("fov_angle", fov)
-    loc = unreal.Vector(look_at.x, look_at.y + dist, look_at.z)
-    cap.set_actor_location_and_rotation(loc, unreal.Rotator(0, 0, -90), False, False)
+    # pitch: 카메라를 대상 둘레로 위(+)·아래(-)로 옮겨 내려다보거나 올려다봄
+    r = math.radians(pitch)
+    off = turn_vec(unreal.Vector(0, dist * math.cos(r), dist * math.sin(r)), -yaw)
+    loc = unreal.Vector(look_at.x + off.x, look_at.y + off.y, look_at.z + off.z)
+    cap.set_actor_location_and_rotation(loc, unreal.Rotator(0, -pitch, -90 - yaw), False, False)
     return rt
 
 
@@ -213,6 +236,12 @@ class Runner:
             # 머리카락·눈썹·의상은 미리보기 조립을 돌려야 액터에 붙음
             SUB.assemble_for_preview(character=self.ch)
             self.actor.set_actor_location(unreal.Vector(0, 0, 0), False, False)
+            # 전신을 멀리서 찍으면 얼굴 메시가 낮은 LOD 로 바뀌며 뒷머리가 안 그려지는 일이 있었음 (2026-12-08 4차) → LOD0 고정
+            for comp in self.actor.get_components_by_class(unreal.SkinnedMeshComponent):
+                try:
+                    comp.set_forced_lod(1)   # 1 = LOD0
+                except Exception as e:
+                    log(f"forced lod 실패 {comp.get_name()}: {e}")
             log(f"spawned {name} ({self.actor.get_class().get_name()})")
             self.t = now
             self.state = "wait"
@@ -233,7 +262,8 @@ class Runner:
             self.shots = [(name, "face", unreal.Vector(head.x, head.y, head.z - 2), 95, 30, 1024, 1024)]
             if TURN > 0:   # 전신을 돌려 가며 — 액터를 돌리고 카메라는 그대로 (2026-12-08 4차: 상반신 → 전신, 체형 확인용)
                 mid = unreal.Vector(head.x, head.y, (head.z + 10) / 2.0)
-                self.shots = [(name, f"turn_{k:02d}", mid, 290, 35, 720, 900, 360.0 * k / TURN) for k in range(TURN)]
+                self.shots = [(name, f"turn_p{pi}_{k:02d}", mid, 290, 35, 960, 1200, 360.0 * k / TURN, pt)
+                              for pi, pt in enumerate(PITCHES) for k in range(TURN)]
             elif not FACE_ONLY:
                 self.shots.append((name, "body", unreal.Vector(head.x, head.y, (head.z + 10) / 2.0), 330, 35, 768, 1152))
             self.state = "shoot"
@@ -242,9 +272,11 @@ class Runner:
         if self.state == "shoot":
             if self.rt is None:
                 n, kind, at, dist, fov, w, h = self.shots[0][:7]
+                pitch = yaw = 0.0
                 if len(self.shots[0]) > 7:
-                    self.actor.set_actor_rotation(unreal.Rotator(0, 0, self.shots[0][7]), False)
-                self.rt = aim(self.cap, at, dist, fov, w, h)
+                    yaw, pitch = self.shots[0][7], self.shots[0][8]
+                turn_stage(yaw)
+                self.rt = aim(self.cap, at, dist, fov, w, h, pitch, yaw)
                 self.t = now
                 self.frames = 0
                 return
