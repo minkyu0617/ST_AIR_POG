@@ -601,7 +601,8 @@ void UFPGScenarioHudWidget::FeedMinimap(AFPGScenarioDirector* D)
 		K.World = A.Location;
 		K.YawDeg = A.Yaw;
 		K.Color = A.bBoss ? Select() : (A.bAlly ? AllyC : EnemyC);
-		K.Label = A.bAlly ? A.Name.Left(1) : FString();
+		K.Label = A.bAlly ? A.Name : FString();   // 미니맵은 앞글자만, 전체 지도(M)는 이름 전체 (D-50)
+		K.Actor = A.Pawn;
 		K.bClampToEdge = !A.bAlly;   // 적은 멀어도 방향을 보여 줌 (PvE 안내)
 	}
 	{

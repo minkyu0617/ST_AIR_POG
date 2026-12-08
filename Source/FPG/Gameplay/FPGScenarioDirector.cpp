@@ -1075,6 +1075,7 @@ void AFPGScenarioDirector::GetMarks(TArray<FMark>& Out) const
 		K.bAlly = A.bAlly;
 		K.bBoss = A.bBoss;
 		K.Name = A.Name;
+		K.Pawn = const_cast<AFPGAircraftPawn*>(P);
 	}
 }
 

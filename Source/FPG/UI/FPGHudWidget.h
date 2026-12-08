@@ -15,6 +15,7 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "Gameplay/FPGSignals.h"
 #include "FPGHudWidget.generated.h"
 
 class UBorder;
@@ -54,6 +55,8 @@ struct FFPGMinimapMark
 	FString Label;
 	/** 범위 밖이면 테두리에 붙여 방향만 보여 줌 (거점). */
 	bool bClampToEdge = false;
+	/** 표식의 주인 (기체). 전체 지도에서 이 적에 "공격" 신호를 붙일 때 씁니다 (D-50). */
+	TWeakObjectPtr<AActor> Actor;
 };
 
 UCLASS()
@@ -100,7 +103,23 @@ public:
 		MinimapSelf = Self;
 		MinimapRangeM = FMath::Max(RangeM, 100.f);
 		MinimapSelfColor = SelfColor;
+		bMinimapFed = true;
 	}
+
+	// ── 전체 지도(M, D-50)가 같은 레이더 표식을 다시 씁니다 ──
+	const TArray<FFPGMinimapMark>& GetMinimapMarks() const { return MinimapMarks; }
+	FVector GetMinimapSelf() const { return MinimapSelf; }
+	FLinearColor GetMinimapSelfColor() const { return MinimapSelfColor; }
+	float GetHeadingDeg() const { return CachedYawDeg; }
+
+	// ── 팀 신호 (D-50) ──
+	/** 비행 중 신호 휠 (G 홀드). 마우스 움직임으로 방향을 고릅니다 — 비행 조작은 키보드라 마우스가 비어 있습니다. */
+	void BeginSignalWheel();
+	/** 휠을 닫고 고른 신호를 돌려줌. false = 취소. bTap = 짧게 눌렀다 뗌 (기본 핑). */
+	bool EndSignalWheel(EFPGSignal& OutKind);
+	bool IsSignalWheelOpen() const { return bWheelOpen; }
+	/** 신호 알림 한 줄 (보낸 사람 · 종류). 신호 거부 알림도 여기로. */
+	void PushSignalFeed(const FString& Line, const FLinearColor& Color, EFPGSignal Kind);
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
@@ -131,6 +150,11 @@ private:
 	void PaintAltitudeTape(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
 	void PaintCriticalFrame(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
 	void PaintSafeZone(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+	void PaintSignals(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+	void TickSignals(float DeltaTime);
+	void HandleSignal(const FFPGSignal& S);
+	virtual void NativeConstruct() override;
+	virtual void NativeDestruct() override;
 
 	// ── 위젯 참조 ──
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> AltitudeText;
@@ -185,6 +209,25 @@ private:
 	FVector MinimapSelf = FVector::ZeroVector;
 	float MinimapRangeM = 4000.f;
 	FLinearColor MinimapSelfColor = FLinearColor::Transparent;
+	bool bMinimapFed = false;
+
+	// 팀 신호 (D-50)
+	struct FSignalView
+	{
+		FFPGSignal Signal;
+		FVector World = FVector::ZeroVector;
+		/** 화면 위치 (위젯 좌표). bOnScreen=false 면 화면 가장자리 방향 화살표용 방향. */
+		FVector2f Screen = FVector2f::ZeroVector;
+		bool bOnScreen = false;
+		float DistanceM = 0.f;
+	};
+	TArray<FSignalView> SignalViews;
+	struct FFeedLine { FString Text; FLinearColor Color; EFPGSignal Kind; float At; };
+	TArray<FFeedLine> SignalFeed;
+	FDelegateHandle SignalHandle;
+	bool bWheelOpen = false;
+	float WheelOpenedAt = 0.f;
+	FVector2f WheelDelta = FVector2f::ZeroVector;
 	int32 LastCredits = -1;
 	int32 GainAmount = 0;
 	float GainUntil = -1.f;
