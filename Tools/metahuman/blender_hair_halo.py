@@ -26,6 +26,8 @@ FBX = argv[0]
 OUT = os.path.abspath(argv[1])   # 상대 경로면 렌더가 드라이브 루트로 감
 N_STRANDS = int(argv[2]) if len(argv) > 2 else 30000
 SEG = 18
+RADIUS = float(os.environ.get("FPG_HAIR_RADIUS", "0.00011"))   # m — 언리얼에서 0.00007 은 숱이 적어 보였음 (b5)
+STYLE = os.environ.get("FPG_HAIR_STYLE", "bob")   # bob(턱선 단발, 6차) / pixie(짧은 커트, 5차)
 os.makedirs(OUT, exist_ok=True)
 rng = random.Random(7)
 
@@ -134,6 +136,7 @@ for f in bm.faces:
     az, el = angles(l)
     if el < hairline(az) - 2:
         continue
+    # 단발: 이마·관자놀이 머리선 바로 위 뿌리는 뺌 — 볼 옆으로 가는 가닥이 비쳐 보였음 (b4)
     # 귀 제외 — 옆쪽에서 머리 반지름보다 많이 튀어나온 곳
     if 70 < abs(az) < 125 and el < 25 and math.hypot(l.x, l.y) > RAD_X * 1.12:
         continue
@@ -204,6 +207,42 @@ def design(root_l, az, el):
     return d.normalized(), length * (0.85 + 0.3 * rng.random()), lift
 
 
+def design_bob(root_l, az, el):
+    """턱선 단발 + 캐릭터 왼쪽 옆가르마 (2026-12-08 사용자 "헤어스타일이 안어울려. 다르게 해줘.")
+    가르마 오른쪽 숱이 이마 가장자리를 사선으로 덮고 오른쪽으로 떨어짐, 왼쪽은 귀 뒤로 넘김, 끝선은 턱 (앞이 살짝 긴 A라인)."""
+    front = smooth(-0.02, 0.07, root_l.y)
+    back = smooth(0.0, -0.08, root_l.y)
+    topness = smooth(20, 60, el)
+    side = smooth(50, 95, abs(az)) * (1 - smooth(130, 165, abs(az)))
+    part_w = smooth(-0.06, 0.0, root_l.y)
+    rp = lerp(1.0 if root_l.x > PART_X else 0.0, smooth(PART_X - 0.005, PART_X + 0.005, root_l.x), part_w)
+    s = rp * 2 - 1   # 가르마 기준 +1 오른쪽, -1 왼쪽
+    # 뒤쪽은 가르마와 상관없이 자기 쪽으로 떨어짐
+    s = lerp(s, max(-1.0, min(1.0, root_l.x / (RAD_X * 0.5))), back)
+    d = Vector((0.9 * s, -0.25 * back + 0.25 * front * rp, -0.35))
+    # 오른쪽 앞머리: 이마 가장자리를 사선으로
+    d = d.lerp(Vector((1.0, -0.2, -0.05)), front * rp * (1 - topness * 0.5))
+    # 왼쪽 앞머리: 얼굴로 내려오지 않고 옆으로 (b2: 얼굴을 덮었음)
+    d = d.lerp(Vector((-1.0, -0.2, -0.05)), front * (1 - rp) * (1 - topness * 0.5))
+    # 옆·뒤: 아래로
+    d = d.lerp(Vector((0.15 * s, -0.15, -1.0)), max(side, back) * (1 - topness))
+    # 왼쪽 옆머리는 귀 뒤로
+    tuck = 0.0
+    d = d.lerp(Vector((-0.15, -1.0, -0.45)), tuck)
+    end_z = lerp(-0.095, -0.12, smooth(-0.06, 0.06, root_l.y))   # 머리 중심 기준 끝선 높이 (턱)
+    end_z = lerp(end_z, -0.06, tuck)   # 귀 뒤로 넘긴 쪽은 귀 아래까지만
+    length = max(0.05, (root_l.z - end_z) * 1.6 + 0.05 + 0.03 * topness)   # 넉넉히 기르고 끝선에서 자름
+    lift = lerp(0.004, 0.007, topness)
+    END_Z[0] = end_z * (0.98 + 0.04 * rng.random())
+    return d.normalized(), length * (0.95 + 0.1 * rng.random()), lift
+
+
+STYLE = os.environ.get("FPG_HAIR_STYLE", "bob")   # bob(턱선 단발, 6차) / pixie(짧은 커트, 5차)
+if STYLE == "bob":
+    design = design_bob   # noqa: F811
+log(f"style {STYLE}")
+
+
 def surface_push(p, off):
     hit = bvh.find_nearest(p)
     if hit[0] is None:
@@ -231,19 +270,71 @@ def grow(p0, n0, flow_l, length, lift, jitter):
         w = smooth(0.0, 0.35, t)
         target = (n0 * (1 - w) + flow * w).normalized()
         target = (target + Vector((0, 0, -1)) * (0.15 * t * t)).normalized()
+        # 단발: 머리 가장 넓은 곳 아래로는 두피를 떠나 아래로 늘어뜨림 (목·턱에 달라붙지 않게)
+        pl = local(p)
+        hw = smooth(0.07, -0.03, pl.z) if STYLE == "bob" else 0.0   # 단발: 늘어뜨리는 정도 (갑자기 바꾸면 귀 높이에 턱이 생겼음)
+        hang = hw > 0.5
+        if hw > 0:
+            down = Vector((0, 0, -1))
+            # 얼굴 앞으로는 늘어지지 않게 옆으로 비킴 (b1: 앞머리가 얼굴을 커튼처럼 덮었음)
+            if pl.y > 0.02 and abs(pl.x) < RAD_X * 0.8:
+                down = (down + R * (0.8 if pl.x >= 0 else -0.8)).normalized()
+            target = target.lerp(down, hw).normalized()   # b3: 옆으로 퍼지는 성분이 남아 A자로 벌어졌음
         d = (d * 0.45 + target * 0.55 + jitter * (0.15 * math.sin(t * 6.0 + jitter.x * 9))).normalized()
+        if hw > 0:
+            # 관성 없이 곧게 내림 (b2: 관성 때문에 종 모양으로 퍼졌음)
+            d = d.lerp(target, hw).normalized()
+        if STYLE == "bob":
+            # 얼굴 앞(이마 중간 아래)으로 들어오면 옆으로 비킴 (b5: 이마에 가닥이 거미줄처럼 깔렸음)
+            if pl.y > 0.025 and abs(pl.x) < RAD_X * 0.75 and pl.z < 0.055:
+                sx = 1.0 if pl.x >= PART_X else -1.0
+                d = (R * sx + F * -0.5 + U * -0.2).normalized()
         # 두피를 따라 눕힘 — 뿌리 근처 말고는 표면 접선 방향으로만 나아감 (1차 실행에서 날개처럼 뻗었음)
         q, n = bvh.find_nearest(p)[:2]
-        if q is not None and t > 0.12:
+        if q is not None and t > 0.12 and not hang:
             d = (d - n * (d.dot(n) * 0.92)).normalized()
         p = p + d * step
         # 뿌리 쪽은 두피에 붙고 중간부터 들뜸(볼륨), 끝은 다시 조금 내려앉음
         off = 0.0015 + lift * smooth(0.05, 0.4, t) * (1 - 0.35 * smooth(0.7, 1.0, t))
-        q, n = bvh.find_nearest(p)[:2]
-        if q is not None:
-            p = q + n * off   # 안쪽이든 바깥쪽이든 정해진 높이로 붙임
+        if hang:
+            p = surface_push(p, off)   # 늘어진 부분은 안으로만 못 들어가게
+        else:
+            q, n = bvh.find_nearest(p)[:2]
+            if q is not None:
+                p = q + n * off   # 안쪽이든 바깥쪽이든 정해진 높이로 붙임
         pts.append(p.copy())
+    if END_Z[0] is not None:
+        pts = cut_below(pts, END_Z[0])
     return pts
+
+
+END_Z = [None]   # 단발 끝선 높이(머리 중심 기준) — design_bob 이 가닥마다 정함
+
+
+def cut_below(pts, end_z):
+    """끝선 아래를 잘라내고 같은 점 개수로 다시 나눔 (b1: 길이 추정이 길어 어깨까지 내려왔음)"""
+    keep = [pts[0]]
+    for a, b in zip(pts, pts[1:]):
+        za, zb = local(a).z, local(b).z
+        if zb >= end_z:
+            keep.append(b)
+            continue
+        if za > end_z:
+            keep.append(a.lerp(b, (za - end_z) / max(za - zb, 1e-6)))
+        break
+    if len(keep) < 2:
+        keep = [pts[0], pts[0] + (pts[1] - pts[0]) * 0.3]
+    seg = [(b - a).length for a, b in zip(keep, keep[1:])]
+    total = sum(seg) or 1e-6
+    out = []
+    for i in range(SEG):
+        s = total * i / (SEG - 1)
+        k = 0
+        while k < len(seg) - 1 and s > seg[k]:
+            s -= seg[k]
+            k += 1
+        out.append(keep[k].lerp(keep[k + 1], min(1.0, s / max(seg[k], 1e-9))))
+    return out
 
 
 log("가이드 기르는 중")
@@ -300,7 +391,7 @@ try:
     for s in strands:
         for i in range(SEG):
             t = i / (SEG - 1)
-            rv.append(0.00007 * (1 - 0.7 * t))
+            rv.append(RADIUS * (1 - 0.6 * t))
     rad.data.foreach_set("value", rv)
 except Exception as e:
     log(f"radius skip {e}")

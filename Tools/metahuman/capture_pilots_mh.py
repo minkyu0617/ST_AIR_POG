@@ -66,6 +66,10 @@ def apply_custom_groom(actor, name):
     except Exception:
         hair.set_editor_property("groom_asset", g)
     hair.set_visibility(True)
+    try:
+        hair.set_enable_simulation(False)   # 긴 머리가 처지지 않게 (단발 첫 촬영)
+    except Exception as e:
+        log(f"simulation 끄기 실패 {e}")
     # 그룸 기본 재질은 금발로 나옴 → 메타휴먼 머리 재질에 흑발(멜라닌) 값 (5차 첫 촬영)
     base = unreal.load_asset(HAIR_MAT)
     if base:

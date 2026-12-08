@@ -49,10 +49,26 @@ for p in task.imported_object_paths:
             for g in groups:
                 gs = g.get_editor_property("geometry_settings")
                 log(f"  width before {gs.get_editor_property('hair_width')}")
-                gs.set_editor_property("hair_width_override", True) if hasattr(gs, "hair_width_override") else None
-                gs.set_editor_property("hair_width", WIDTH)
+                if WIDTH > 0:   # 0 이면 블렌더에서 넣은 굵기 그대로
+                    for k in ("hair_width_override",):
+                        try:
+                            gs.set_editor_property(k, True)
+                        except Exception as e:
+                            log(f"  {k} 없음 {e}")
+                    gs.set_editor_property("hair_width", WIDTH)
                 g.set_editor_property("geometry_settings", gs)
             a.set_editor_property("hair_groups_rendering", groups)
+            # 물리 시뮬레이션 끔 — 바인딩 없이 켜져 있으면 긴 머리가 뒤로 처짐 (단발 첫 촬영)
+            try:
+                phys = a.get_editor_property("hair_groups_physics")
+                for g in phys:
+                    ss = g.get_editor_property("solver_settings")
+                    log(f"  simulation before {ss.get_editor_property('enable_simulation')}")
+                    ss.set_editor_property("enable_simulation", False)
+                    g.set_editor_property("solver_settings", ss)
+                a.set_editor_property("hair_groups_physics", phys)
+            except Exception as e:
+                log(f"  physics 설정 실패 {e}")
             unreal.EditorAssetLibrary.save_loaded_asset(a)
             log(f"  width {WIDTH}")
         except Exception as e:
