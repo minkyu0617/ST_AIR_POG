@@ -67,8 +67,32 @@ public:
 	bool IsFlaring() const;    // 플레어 — 락온 불가
 	bool IsBlinded() const;    // 연막 통과 — 내가 락온 불가
 	EFPGWarn GetWarnings() const;
-	/** 지금 락온 중인 대상 (선택 슬롯이 유도 무기일 때). HUD 락온 괄호용. */
+	/** 록온 완료된 대상 (선택 슬롯이 유도 무기이고 LOCK_ACQUIRE_SEC 동안 추적을 마쳤을 때). 유도 발사·봇·록온 톤. */
 	AActor* GetLockTarget() const { return LockTarget.Get(); }
+	/** 추적 중인 대상 — 조여드는 중(진행 < 1)이거나 록온 완료. HUD 추적 마름모용. (D-54) */
+	AActor* GetLockCandidate() const { return LockCandidate.Get(); }
+	/** 록온 진행 0..1 — 1 이면 록온 완료. */
+	float GetLockProgress() const { return LockCandidate.IsValid() ? LockProgress : 0.f; }
+	/** 선택 슬롯이 록온을 쓰는 무기인가 (유도 미사일·드론·이지스 …). HUD 탐색 원용. */
+	bool IsLockWeaponSelected() const { return bLockWeaponSelected; }
+	/** 선택 무기의 록온 원뿔 지름(도). */
+	float GetLockConeDeg() const { return LockConeDeg; }
+	/** 마지막으로 록온을 잃은 때 — HUD "놓침" 표시. */
+	struct FLockLoss { float At = -100.f; FVector Where = FVector::ZeroVector; FString Reason; };
+	const FLockLoss& GetLockLoss() const { return LockLoss; }
+
+	/** 조준경 — 비행 중 우클릭 누르고 있기 (docs/03 C-5, D-54). 기총 탄퍼짐 감소. 입력 상태라 서버 판정과 무관. */
+	void SetAiming(bool bOn) { bAiming = bOn; }
+	bool IsAiming() const { return bAiming; }
+	/** 내가 상대에게 피해를 준 마지막 시각 · 격추시킨 마지막 시각 — HUD 명중 X (D-54). */
+	float GetLastHitDealtAt() const { return LastHitDealtAt; }
+	float GetLastKillAt() const { return LastKillAt; }
+	/** 마지막으로 발동한 아이템 (기총 제외) — HUD 발현 띠·슬롯 번쩍 (D-54). */
+	FName GetLastActivatedItem() const { return LastActivatedItem; }
+	float GetLastActivatedAt() const { return LastActivatedAt; }
+	int32 GetLastActivatedSlot() const { return LastActivatedSlot; }
+	/** 수리 팩 회복 중인가 (화면 효과용). */
+	bool IsHealing() const;
 	/** 아이템 버프(니트로 등)의 비행 배율. 손상 배율과 곱해서 씁니다. */
 	FFPGFlightModifiers GetBuffModifiers() const;
 	float GetBuffRemaining() const;
@@ -181,6 +205,24 @@ private:
 	float WarnUntil[3] = { -1.f, -1.f, -1.f };
 
 	TWeakObjectPtr<AActor> LockTarget;
+	/** 록온 추적 (D-54) — 원뿔 안 대상을 LOCK_ACQUIRE_SEC 동안 붙잡으면 LockTarget 이 됩니다. */
+	TWeakObjectPtr<AActor> LockCandidate;
+	float LockProgress = 0.f;
+	float LockMissedFor = 0.f;
+	bool bLockWeaponSelected = false;
+	float LockConeDeg = 30.f;
+	FLockLoss LockLoss;
+	void TickLock(float DeltaTime);
+
+	bool bAiming = false;
+	float LastHitDealtAt = -100.f;
+	float LastKillAt = -100.f;
+	FName LastActivatedItem;
+	float LastActivatedAt = -100.f;
+	int32 LastActivatedSlot = -1;
+	/** 화면 효과 주기 (레이저 충전 빛 · 수리 고리) */
+	float NextChargeFx = 0.f;
+	float NextHealFx = 0.f;
 	TWeakObjectPtr<class AFPGProjectile> LiveWarhead;
 
 	int32 ItemSlotCount = 2;

@@ -23,14 +23,29 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 	/** A→B 빛줄기. Width(cm). */
-	static void Beam(UWorld* World, const FVector& A, const FVector& B, const FLinearColor& Glow, float Width, float Life);
+	static AFPGFx* Beam(UWorld* World, const FVector& A, const FVector& B, const FLinearColor& Glow, float Width, float Life);
 	/** 발광 구 — 터짐·섬광. */
-	static void Flash(UWorld* World, const FVector& C, float Diameter, const FLinearColor& Glow, float Life);
+	static AFPGFx* Flash(UWorld* World, const FVector& C, float Diameter, const FLinearColor& Glow, float Life);
 	/** 반투명 구가 Diameter 까지 커지며 사라짐 — EMP 범위 등. */
-	static void Burst(UWorld* World, const FVector& C, float Diameter, const FLinearColor& Color, float Life);
+	static AFPGFx* Burst(UWorld* World, const FVector& C, float Diameter, const FLinearColor& Color, float Life);
+	/** 크기 그대로 머물다 끝 0.3 초에 옅어지는 반투명 구 — 차폐 필드 (D-54). */
+	static AFPGFx* Bubble(UWorld* World, const FVector& C, float Diameter, const FLinearColor& Color, float Life);
+
+	/** 날아감 (cm/s) + 아래로 떨어짐 (cm/s²) — 예광탄·플레어 (D-54). */
+	void SetDrift(const FVector& InVelocity, float InGravity) { Drift = InVelocity; Gravity = InGravity; }
+	/** 크기를 줄이지 않고 그대로 두다 사라짐. */
+	void SetHold() { bHold = true; }
+	/** 기체를 따라다님 — 충전 빛·수리 고리·차폐 구. Offset 은 월드 기준. */
+	void Follow(AActor* InActor, const FVector& InOffset = FVector::ZeroVector) { FollowActor = InActor; FollowOffset = InOffset; }
 
 private:
 	void Init(int32 Shape, const FLinearColor& Color, bool bGlass, float Life, bool bGrow);
+
+	FVector Drift = FVector::ZeroVector;
+	float Gravity = 0.f;
+	bool bHold = false;
+	TWeakObjectPtr<AActor> FollowActor;
+	FVector FollowOffset = FVector::ZeroVector;
 
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Mesh;
 	UPROPERTY() TObjectPtr<UMaterialInstanceDynamic> Mid;
@@ -57,7 +72,12 @@ public:
 
 	AActor* GetTarget() const { return Target.Get(); }
 	/** 플레어 — 유도를 잃고 직진. */
-	void LoseTarget() { Target.Reset(); }
+	void LoseTarget() { Target.Reset(); bLostTarget = true; }
+	/** HUD (D-54) — 내 미사일 표시 · 명중까지 남은 시간 · 놓침. */
+	AActor* GetShooter() const { return Shooter.Get(); }
+	float GetSpeed() const { return Speed; }
+	bool WasGuided() const { return bWasGuided; }
+	bool HasLostTarget() const { return bLostTarget; }
 
 	/**
 	 * 광역 폭발 (D-40) — 터질 때 반경 안의 기체에 피해. bFriendlyFire = 아군·쏜 사람도 맞음(헤일스톰).
@@ -83,6 +103,11 @@ private:
 	float BurstRadius = 0.f;
 	bool bFriendlyFire = false;
 	bool bExploded = false;
+	bool bWasGuided = false;
+	bool bLostTarget = false;
+	/** 연기 꼬리 (D-54) */
+	bool bMissileTrail = false;
+	float NextTrail = 0.f;
 };
 
 /** 기뢰 — 뒤로 떨어뜨려 공중에 머묾. */

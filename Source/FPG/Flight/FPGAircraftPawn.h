@@ -112,6 +112,8 @@ public:
 
 	/** 시뮬레이션 정지 (아이템 실험실 테스트). 입력·아이템은 계속 처리. */
 	void SetFrozen(bool bInFrozen) { bFrozen = bInFrozen; }
+	/** 촬영용 (-FPGHudShot) — 우클릭 없이 조준경을 켭니다. */
+	void SetDevForceAim(bool b) { bDevForceAim = b; }
 
 	/** 경기 전 대기 (카운트다운) — 비행·발사·아이템 입력을 모두 막습니다. 서버. */
 	void SetPreMatchHold(bool bInHold) { bPreMatchHold = bInHold; }
@@ -124,6 +126,9 @@ public:
 	void ApplySpin(float YawDeg);
 	void ScaleSpeed(float Mult);
 	void ResetBoostCooldown();
+
+	/** 화면 흔들림 (D-54) — 강한 무기 발사. 0~1, 내 조종석 카메라만. 판정과 무관. */
+	void AddCameraKick(float Strength);
 	void TeleportAircraft(const FVector& Location, const FRotator& Rotation);
 	/** 부활 — 위치·HP·아이템 초기화 (크레딧 유지). */
 	void RespawnAt(const FVector& Location, const FRotator& Rotation);
@@ -275,9 +280,17 @@ private:
 
 	bool bIsBot = false;
 	bool bFrozen = false;
+	bool bDevForceAim = false;
 	bool bPreMatchHold = false;
 	uint8 LastInputFlags = 0;
 	bool bPrevFire = false;
+
+	/** 조준경 줌·니트로 시야·발사 흔들림 (D-54) — 카메라 표시만 */
+	void UpdateCameraFx(float DeltaSeconds);
+	float DefaultFov = 95.f;
+	float CameraKick = 0.f;
+	FVector CameraBaseOffset = FVector::ZeroVector;
+	bool bCameraBaseSaved = false;
 
 	/** 아이템·입력 처리 (시뮬레이션 직전). */
 	void TickItems(uint8& InOutFlags, float DeltaSeconds);
