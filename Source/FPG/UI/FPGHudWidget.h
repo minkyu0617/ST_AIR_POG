@@ -64,6 +64,25 @@ struct FFPGMinimapMark
 	TWeakObjectPtr<AActor> Actor;
 };
 
+/** 왼쪽 아군 현황 한 줄 (D-53) — 팀전 팀원·시나리오 윙맨. 값은 읽기만 합니다 (P3). */
+struct FFPGHudMate
+{
+	/** 콜사인/이름 */
+	FString Name;
+	/** 칸 머리 글자 — 팀전 역할 약칭, 없으면 이름 앞글자 */
+	FString Badge;
+	/** 칸 머리 색 — 역할 색, 없으면 팀 색 */
+	FLinearColor BadgeColor = FLinearColor::White;
+	float HpRatio = 1.f;
+	/** 0 정상 · 1 손상 · 2 심각 — 체력 컴포넌트의 손상 단계 그대로 (막대 색, 내 HP 막대와 같은 기준) */
+	uint8 DamageLevel = 0;
+	bool bAlive = true;
+	/** 나와의 거리 (m). 음수면 표시 안 함 */
+	float DistanceM = -1.f;
+	/** 관전 중인 기체 — 테두리 강조 */
+	bool bFocus = false;
+};
+
 UCLASS()
 class FPG_API UFPGHudWidget : public UUserWidget
 {
@@ -111,6 +130,15 @@ public:
 		bMinimapFed = true;
 	}
 
+	/** 왼쪽 아군 현황 (D-53). 팀전·시나리오 HUD 가 매 틱 다시 넣습니다 — 몇 프레임 넘게 안 들어오면 숨깁니다 (멈칫한 프레임에도 깜빡이지 않게 시간 대신 프레임 수). */
+	void SetTeamRoster(TArray<FFPGHudMate>&& InMates)
+	{
+		Roster = MoveTemp(InMates);
+		RosterFedFrame = GFrameCounter;
+	}
+	/** 기체에서 체력·손상 단계·거리(From 기준)를 읽어 채웁니다. 기체가 없으면 격추로. */
+	static void FillMateFromPawn(FFPGHudMate& Mate, const AActor* Pawn, const FVector& From);
+
 	// ── 전체 지도(M, D-50)가 같은 레이더 표식을 다시 씁니다 ──
 	const TArray<FFPGMinimapMark>& GetMinimapMarks() const { return MinimapMarks; }
 	FVector GetMinimapSelf() const { return MinimapSelf; }
@@ -155,6 +183,8 @@ private:
 	/** D-51 계기 테이프 — 속도(왼쪽)·고도(오른쪽)·방위(위), 부스트 막대. */
 	void PaintGaugeTapes(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
 	void PaintHeadingTape(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+	/** D-53 왼쪽 아군 현황 카드 */
+	void PaintRoster(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
 	void PaintCriticalFrame(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
 	void PaintSafeZone(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
 	void PaintSignals(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
@@ -215,6 +245,8 @@ private:
 	float MinimapRangeM = 4000.f;
 	FLinearColor MinimapSelfColor = FLinearColor::Transparent;
 	bool bMinimapFed = false;
+	TArray<FFPGHudMate> Roster;
+	uint64 RosterFedFrame = 0;
 
 	// 팀 신호 (D-50)
 	struct FSignalView
