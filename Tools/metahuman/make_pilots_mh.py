@@ -63,52 +63,54 @@ PILOTS = [
 SCENARIO_ROOT = "/Game/FPG/Characters/Scenario"
 SCENARIO = [
     # 2차 (2026-12-07 사용자 피드백 "체형이 이상해"): 배가 나와 보이던 체형을 둘레 값(body)으로 바로잡음.
+    # 4차 (2026-12-08 "볼링핀 같아"): 어깨가 좁고 처지고 엉덩이·허벅지가 넓어 아래가 무거웠음 →
+    #   어깨 폭(across_shoulder)을 넓히고 엉덩이(hip·high_hip)를 줄여 어깨 > 엉덩이로. 남자는 근육(muscularity)↑·지방(fat)↓.
     # 실존 배우를 닮게 만들지는 않음 (초상권·퍼블리시티권) — 사용자가 든 배우의 "인상"만 일반적인 특징으로 옮김 (D-45 2차).
     # 잭 (LANCER) — 미국인 25세, 캡틴 아메리카 체격: 넓은 어깨·가슴, 좁은 허리. 각진 턱, 짧은 금발(사용자 요청 3차), 옅은 수염
-    dict(cs="LANCER", hair_color=(0.45, 0.35), base="Orlando", mix=("Bruce", 0.3), height=188,
-         body=dict(across_shoulder=46, chest=118, underbust=104, waist=80, hip=98, high_hip=86, bicep=40, neck=42, thigh=60),
-         face=dict(jaw_width=0.9, chin_width=0.5, chin_length=0.3, jaw_angle=0.3, cheek_full=-0.3),
+    dict(cs="LANCER", hair_color=(0.45, 0.35), base="Orlando", height=188,
+         body=dict(across_shoulder=54, chest=120, waist=78, hip=94, muscularity=1.5, fat=-1.0),
+         face=dict(jaw_width=0.4, chin_width=0.25, chin_length=0.1, jaw_angle=0.2, cheek_full=-0.2),
          grooms=dict(Hair="Hair_S_Casual", Beard="Beard_S_Stubble", Mustache=None), suit=(0.025, 0.035, 0.07)),
     # 제인 (HALO) — 27세 교관 센티널. 날씬한 글래머 체형 (가슴·엉덩이 볼륨, 가는 허리). 풀어 내린 긴 갈색 머리(사용자 요청 3차), 단정하고 지적인 인상
-    dict(cs="HALO", hair_color=(0.82, 0.45), base="Jelena", mix=("Celeste", 0.3), height=170, feminine=True,
-         body=dict(chest=92, underbust=70, waist=61, hip=99, high_hip=84, thigh=54),
-         face=dict(jaw_width=-0.6, chin_width=-0.35, chin_length=0.15, cheekbone=0.2, cheek_full=-0.2),
+    dict(cs="HALO", hair_color=(0.82, 0.45), base="Vivian", mix=("Jelena", 0.25), height=170, feminine=True,
+         body=dict(across_shoulder=34, chest=90, waist=62, hip=93),
+         face=dict(jaw_width=-0.3, chin_width=-0.2, cheekbone=0.15),
          grooms=dict(Hair="Hair_L_Straight", Beard=None, Mustache=None), suit=(0.06, 0.02, 0.035)),
     # IRONSIDE 존 메이슨 — 52세 부대장, 반백 짧은 머리·짧은 수염, 단단한 체격
     dict(cs="IRONSIDE", hair_color=(0.45, 0.05), base="Jorge", mix=("Bruce", 0.4), height=185,
-         body=dict(across_shoulder=44, chest=110, underbust=100, waist=90, hip=102, high_hip=94),
+         body=dict(across_shoulder=48, chest=112, underbust=102, waist=90, hip=99, high_hip=91, neck_base=46, muscularity=0.6),
          grooms=dict(Hair="Hair_S_BuzzCut", Beard="Beard_S_Stubble", Mustache=None), suit=(0.03, 0.04, 0.05)),
     # DUKE 라이언 브룩스 — 29세 1군 뱅가드, 자신만만, 운동선수 체격
     dict(cs="DUKE", hair_color=(1.0, 0.1), base="Isaiah", mix=("Omari", 0.25), height=183,
-         body=dict(across_shoulder=44, chest=106, waist=80, hip=98, bicep=36),
+         body=dict(across_shoulder=48, chest=108, underbust=96, waist=79, hip=94, high_hip=82, bicep=37, muscularity=0.9, fat=-0.8),
          grooms=dict(Hair="Hair_S_360Waves", Beard="Beard_S_Stubble", Mustache=None), suit=(0.07, 0.05, 0.01)),
     # BOULDER 박도윤 — 30세 한국인, 덩치 큰 헤일스톰 (배보다 어깨·가슴이 큼)
     dict(cs="BOULDER", hair_color=(1.0, 0.05), base="Bo", mix=("Kelvin", 0.35), height=186,
-         body=dict(across_shoulder=47, chest=120, underbust=110, waist=96, hip=106, high_hip=100, bicep=40, neck=44),
+         body=dict(across_shoulder=51, chest=122, underbust=112, waist=98, hip=104, high_hip=98, bicep=42, neck=44, muscularity=0.8),
          grooms=dict(Hair="Hair_S_BuzzCut", Beard=None, Mustache=None), suit=(0.06, 0.045, 0.025)),
     # PATCH 에밀리 로스 — 26세 정비 담당, 짧은 붉은 머리, 작고 다부짐
     dict(cs="PATCH", hair_color=(0.5, 1.0), base="Celeste", mix=("Vivian", 0.3), height=164, feminine=True,
-         body=dict(chest=86, waist=64, hip=92),
+         body=dict(across_shoulder=32, chest=86, waist=65, hip=90, high_hip=80),
          grooms=dict(Hair="Hair_S_Pixie", Beard=None, Mustache=None), suit=(0.03, 0.07, 0.035)),
     # GRIMM 빅토르 볼코프 — 55세 라이벌 부대장, 숱 적은 잿빛 머리·턱수염, 마르고 큼
     dict(cs="GRIMM", hair_color=(0.28, 0.0), base="Victor", mix=("Walter", 0.65), height=191,
-         body=dict(chest=102, waist=82, hip=96),
+         body=dict(across_shoulder=45, chest=102, waist=84, hip=94, high_hip=86),
          grooms=dict(Hair="Hair_S_RecedeMessy", Beard="Beard_S_Stubble", Mustache=None), suit=(0.02, 0.02, 0.02)),
     # BELL 아이작 벨 — 61세 중장. 짧은 흰머리·다듬은 흰 수염의 흑인 노신사, 차분하고 위엄 있는 인상
     dict(cs="BELL", hair_color=(0.12, 0.0), base="Dominic", mix=("Lani", 0.25), height=180,
-         body=dict(chest=108, underbust=100, waist=92, hip=100, high_hip=96),
+         body=dict(across_shoulder=46, chest=108, underbust=100, waist=92, hip=98, high_hip=93),
          face=dict(jaw_width=0.5, cheekbone=0.4, cheek_full=0.3),
          grooms=dict(Hair="Hair_S_BuzzCut", Beard="Beard_S_Full", Mustache=None), suit=(0.09, 0.085, 0.07)),
     # 다니엘 하트 (MIRAGE) — 28세 1군 작전 계획 장교. 사용자 방향 "배우 로버트 패티슨 느낌" → 배우를 닮게 하지 않고 일반 특징만:
     #   마르고 큰 키, 각진 턱·광대, 흐트러진 짙은 갈색 머리, 옅은 수염, 어둡고 생각이 많은 인상 (D-48)
     dict(cs="MIRAGE", hair_color=(1.0, 0.12), base="Orlando", mix=("Victor", 0.4), height=185,
-         body=dict(across_shoulder=43, chest=98, underbust=90, waist=76, hip=94, high_hip=84, bicep=32),
+         body=dict(across_shoulder=46, chest=100, underbust=90, waist=76, hip=92, high_hip=82, bicep=32, fat=-0.8),
          face=dict(cheekbone=0.7, cheek_full=-0.6, jaw_width=0.5, jaw_angle=0.4, chin_width=0.25, chin_fwd=0.2),
          grooms=dict(Hair="Hair_S_Messy", Beard="Beard_S_Stubble", Mustache=None), suit=(0.035, 0.04, 0.08)),
     # 헬라 베르그 (WREN) — 26세 1군 관제 장교. 사용자 방향 "배우 스칼렛 요한슨 느낌" → 일반 특징만:
     #   어깨 길이의 웨이브진 금발, 부드럽고 둥근 얼굴선, 작은 키의 굴곡 있는 체형 (D-48)
     dict(cs="WREN", hair_color=(0.38, 0.4), base="Vivian", mix=("Celeste", 0.3), height=162, feminine=True,
-         body=dict(chest=90, underbust=70, waist=63, hip=98, high_hip=84, thigh=55),
+         body=dict(across_shoulder=31, chest=90, underbust=70, waist=63, hip=94, high_hip=82, thigh=53),
          face=dict(cheek_full=0.6, jaw_width=-0.3, chin_width=-0.15, chin_length=-0.15),
          grooms=dict(Hair="Hair_M_BobMessy", Beard=None, Mustache=None), suit=(0.07, 0.04, 0.08)),
 ]
