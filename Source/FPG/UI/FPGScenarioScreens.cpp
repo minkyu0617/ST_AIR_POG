@@ -552,7 +552,7 @@ void UFPGScenarioHudWidget::BuildTree()
 		UBorder* Panel = MakePlate(T, H, FMargin(20.f, 12.f), PlateDeep(), 12.f);
 		// 화자 색 테두리 (매 틱)
 		CommsPanel = Panel;
-		Pin(Root, Panel, FVector2D(0.5f, 1.f), FVector2D(0.f, -365.f));   // 무장 칸(아래 가운데) 위
+		Pin(Root, Panel, FVector2D(0.5f, 1.f), FVector2D(0.f, -200.f));   // HP·경고(아래 가운데) 위 — D-51: 무장 칸은 오른쪽 아래로
 		Who->SetColorAndOpacity(Ink());
 	}
 

@@ -255,7 +255,7 @@ void UFPGTeamHudWidget::BuildTree()
 				RolePanel->SetBrush(RoundedBrush(PlateDeep(), 10.f, C * FLinearColor(1, 1, 1, 0.7f), 1.5f));
 			}
 		});
-		Pin(Root, RolePanel, FVector2D(0.f, 0.55f), FVector2D(32.f, 0.f));   // 왼쪽 가운데 — 위쪽은 고도·크레딧·알림 자리
+		Pin(Root, RolePanel, FVector2D(0.f, 0.f), FVector2D(48.f, 30.f));   // 왼쪽 위 — D-51: 왼쪽 가운데는 속도 테이프 자리, 팀전엔 코인 판이 없음
 	}
 
 	// ── 관전 ──
