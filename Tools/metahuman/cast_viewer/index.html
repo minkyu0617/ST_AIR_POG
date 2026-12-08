@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>시나리오 인물 3D 시안</title>
+<meta name="claude:search" content="A turntable viewer for ten scenario character drafts of a flight game. Pick a pilot from the roster and drag the stage left or right to spin the rendered upper body a full 360 degrees, or let it rotate on its own. Dark hangar-style stage with each character's signature colour, name, callsign and short notes.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;800&family=Noto+Sans+KR:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 격납고 브리핑 — 조용하고 단단함
+   IDEA: 조종사 신상 카드가 꽂힌 격납고 조명 무대
+   PICTURE: 무대 위에서 손으로 돌리는 인물 상반신
+   COLOUR and TYPE: 거의 검은 남색 무대, 인물마다 상징색 한 줄 / Barlow Condensed 콜사인 + Noto Sans KR
+   LAYOUT: 왼쪽 명단, 가운데 무대, 오른쪽 신상 — 좁으면 무대·명단·신상 순 */
+:root{color-scheme:dark;--bg:#0b0e14;--panel:#121722;--line:#232b3a;--ink:#e9edf4;--mute:#97a2b5;--acc:#FFC23D}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+header{padding:22px max(4vw,16px) 8px;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline}
+h1{font:800 clamp(28px,4vw,40px)/1.05 "Barlow Condensed",sans-serif;margin:0;letter-spacing:.01em}
+header p{margin:0;color:var(--mute);font-size:14px}
+main{display:grid;grid-template-columns:220px minmax(0,1fr) 300px;gap:18px;padding:12px max(4vw,16px) 32px}
+.roster{display:flex;flex-direction:column;gap:6px}
+.roster button{all:unset;cursor:pointer;display:grid;grid-template-columns:6px 1fr;gap:10px;align-items:center;padding:8px 10px;border-radius:8px;background:var(--panel);border:1px solid var(--line);min-height:44px}
+.roster button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.roster button[aria-pressed=true]{border-color:var(--c);background:color-mix(in srgb,var(--c) 14%,var(--panel))}
+.roster i{width:6px;height:28px;border-radius:3px;background:var(--c)}
+.roster b{font:800 18px/1 "Barlow Condensed",sans-serif;letter-spacing:.03em;display:block}
+.roster span{font-size:13px;color:var(--mute)}
+.stage{position:relative;background:radial-gradient(120% 80% at 50% 10%,#1b2231 0%,#0b0e14 70%);border:1px solid var(--line);border-radius:14px;overflow:hidden;touch-action:pan-y;cursor:grab;user-select:none;aspect-ratio:4/5;max-height:78vh;margin-inline:auto;width:100%}
+.stage:active{cursor:grabbing}
+.stage .spr{position:absolute;inset:0;background-repeat:no-repeat;pointer-events:none}
+.stage .bar{position:absolute;left:0;right:0;top:0;height:5px;background:var(--c,var(--acc))}
+.hint{position:absolute;left:0;right:0;bottom:12px;text-align:center;font-size:13px;color:var(--mute)}
+.load{position:absolute;inset:auto 16px 40px;height:4px;background:#ffffff14;border-radius:2px;overflow:hidden}
+.load div{height:100%;width:0;background:var(--c,var(--acc));transition:width .2s}
+.ctrl{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+.ctrl button{min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:inherit;cursor:pointer}
+.ctrl button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.ctrl input{flex:1 1 180px;accent-color:var(--c,var(--acc))}
+.ctrl output{font-variant-numeric:tabular-nums;color:var(--mute);width:3.5em;text-align:right}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:20px;border-top:5px solid var(--c,var(--acc));align-self:start}
+.card .cs{font:800 44px/1 "Barlow Condensed",sans-serif;color:var(--c);letter-spacing:.02em}
+.card .nm{font-size:22px;font-weight:700;margin:4px 0 12px}
+.card dl{display:grid;grid-template-columns:3.5em 1fr;gap:6px 10px;margin:0 0 14px;font-size:15px}
+.card dt{color:var(--mute)}.card dd{margin:0}
+.card h3{font-size:13px;color:var(--mute);font-weight:400;margin:14px 0 2px}
+.card p{margin:0}
+.note{color:var(--mute);font-size:13px;padding:0 max(4vw,16px) 28px;max-width:900px}
+@media(max-width:980px){main{grid-template-columns:minmax(0,1fr)}.stage{order:-1;max-height:none}.roster{flex-direction:row;overflow-x:auto;scroll-snap-type:x mandatory}.roster button{flex:none;scroll-snap-align:start}}
+@media(prefers-reduced-motion:reduce){.load div{transition:none}}
+</style>
+</head>
+<body>
+<header><h1>시나리오 인물 3D 시안</h1><p>무대를 좌우로 끌면 한 바퀴 돌아갑니다 · 키보드 ← →</p></header>
+<main>
+  <nav class="roster" id="roster" aria-label="인물"></nav>
+  <section>
+    <div class="stage" id="stage" tabindex="0" aria-label="인물 회전 무대 — 좌우로 끌거나 화살표 키">
+      <div class="bar"></div>
+      <div class="spr" id="frame" role="img" aria-label=""></div>
+      <div class="load" id="load"><div></div></div>
+      <div class="hint" id="hint">불러오는 중…</div>
+    </div>
+    <div class="ctrl">
+      <button id="spin" type="button">자동 회전</button>
+      <input id="angle" type="range" min="0" max="23" value="0" aria-label="각도">
+      <output id="deg">0°</output>
+    </div>
+  </section>
+  <aside class="card" id="card"></aside>
+</main>
+<p class="note">메타휴먼 편집 미리보기를 15°마다 찍은 렌더 24장입니다 (리깅·텍스처 전 시안, 옷은 비행복 대용 티셔츠). 실존 인물을 닮게 만든 것이 아니라 인물 설정의 특징을 옮긴 얼굴입니다. 에디터에서 <code>/Game/FPG/Characters/Scenario/MHC_콜사인</code> 을 열면 실제 3D 로 돌려 볼 수 있습니다.</p>
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let cast = [], cur = null, idx = 0, spinT = null, drag = null;
+
+function show(i) {
+  if (!cur || !cur.frames) return;
+  idx = ((i % cur.frames) + cur.frames) % cur.frames;
+  const f = $('frame'), cols = cur.cols, rows = Math.ceil(cur.frames / cols);
+  f.style.backgroundSize = `${cols * 100}% ${rows * 100}%`;
+  f.style.backgroundPosition = `${cols > 1 ? (idx % cols) / (cols - 1) * 100 : 0}% ${rows > 1 ? Math.floor(idx / cols) / (rows - 1) * 100 : 0}%`;
+  $('angle').value = idx;
+  $('deg').textContent = Math.round(idx * 360 / cur.frames) + '°';
+}
+
+function pick(cs) {
+  cur = cast.find(c => c.cs === cs) || cast[0];
+  document.documentElement.style.setProperty('--c', cur.color);
+  for (const b of $('roster').children) b.setAttribute('aria-pressed', b.dataset.cs === cur.cs);
+  $('card').innerHTML = `<div class="cs">${esc(cur.cs)}</div><div class="nm">${esc(cur.name)}</div>
+    <dl><dt>소속</dt><dd>${esc(cur.title)}</dd><dt>나이</dt><dd>${esc(cur.age)}</dd><dt>키</dt><dd>${esc(cur.height)}</dd></dl>
+    <h3>외형</h3><p>${esc(cur.look)}</p><h3>인물</h3><p>${esc(cur.note)}</p>`;
+  $('angle').max = Math.max(0, cur.frames - 1);
+  $('frame').setAttribute('aria-label', cur.cs + ' ' + cur.name);
+  const bar = $('load').firstElementChild, want = cur.cs;
+  $('load').style.display = ''; bar.style.width = '30%'; $('hint').textContent = '불러오는 중…';
+  $('frame').style.backgroundImage = 'none';
+  const im = new Image();
+  im.onload = () => {
+    if (cur.cs !== want) return;
+    $('frame').style.backgroundImage = `url(${cur.cs}.jpg)`;
+    $('load').style.display = 'none'; $('hint').textContent = '← 끌어서 돌리기 →';
+  };
+  im.onerror = () => { if (cur.cs === want) $('hint').textContent = '그림을 불러오지 못했습니다.'; };
+  im.src = `${cur.cs}.jpg`;
+  try { localStorage.setItem('fpgCastViewer', cur.cs); } catch (e) {}
+  show(idx);
+}
+
+const st = $('stage');
+st.addEventListener('pointerdown', e => { drag = { x: e.clientX, i: idx }; st.setPointerCapture(e.pointerId); stop(); });
+st.addEventListener('pointermove', e => {
+  if (!drag || !cur) return;
+  const step = st.clientWidth / cur.frames / 1.2;
+  show(drag.i - Math.round((e.clientX - drag.x) / step));
+});
+st.addEventListener('pointerup', () => drag = null);
+st.addEventListener('pointercancel', () => drag = null);
+st.addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft') { show(idx + 1); e.preventDefault(); }
+  if (e.key === 'ArrowRight') { show(idx - 1); e.preventDefault(); }
+});
+$('angle').addEventListener('input', e => { stop(); show(+e.target.value); });
+function stop() { clearInterval(spinT); spinT = null; $('spin').textContent = '자동 회전'; }
+$('spin').addEventListener('click', () => {
+  if (spinT) return stop();
+  spinT = setInterval(() => show(idx + 1), 110);
+  $('spin').textContent = '멈춤';
+});
+
+fetch('cast.json').then(r => r.json()).then(data => {
+  cast = data.filter(c => c.frames > 0);
+  $('roster').innerHTML = cast.map(c => `<button type="button" data-cs="${esc(c.cs)}" style="--c:${esc(c.color)}" aria-pressed="false"><i></i><div><b>${esc(c.cs)}</b><span>${esc(c.name)}</span></div></button>`).join('');
+  for (const b of $('roster').children) b.addEventListener('click', () => pick(b.dataset.cs));
+  let saved = null; try { saved = localStorage.getItem('fpgCastViewer'); } catch (e) {}
+  pick(saved || cast[0].cs);
+}).catch(() => { $('hint').textContent = '인물 정보를 불러오지 못했습니다.'; });
+}
+</script>
+</body>
+</html>
