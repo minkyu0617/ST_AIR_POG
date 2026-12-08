@@ -40,6 +40,53 @@ def log(m):
     unreal.log(f"FPG CAP: {m}")
 
 
+# 블렌더로 직접 기른 머리카락 그룸 (2026-12-08 D-45 5차, 사용자 "이미지를 기준으로 직접 그려봐")
+# 프리셋 머리를 뺀(Hair=None) 인물의 빈 Hair 그룸 컴포넌트에 넣음. 바인딩 없이 얼굴 메시 기준 정지 촬영용.
+CUSTOM_GROOMS = {"HALO": "/Game/FPG/Characters/Scenario/Hair/HALO_hair"}
+CUSTOM_HAIR_COLOR = {"HALO": (1.0, 0.0)}   # (멜라닌, 붉은기) — make_pilots_mh.py 의 hair_color 와 같은 값
+HAIR_MAT = "/MetaHumanCharacter/Materials/MI_Hair"
+
+
+def apply_custom_groom(actor, name):
+    path = CUSTOM_GROOMS.get(name)
+    if not path or not unreal.EditorAssetLibrary.does_asset_exist(path):
+        return False
+    g = unreal.load_asset(path)
+    comps = actor.get_components_by_class(unreal.GroomComponent)
+    hair = next((c for c in comps if c.get_name() == "Hair"), None)
+    if hair is None:
+        log(f"{name}: Hair 그룸 컴포넌트 없음 {[c.get_name() for c in comps]}")
+        return False
+    try:
+        hair.set_editor_property("binding_asset", None)
+    except Exception as e:
+        log(f"binding 해제 실패 {e}")
+    try:
+        hair.set_groom_asset(g)
+    except Exception:
+        hair.set_editor_property("groom_asset", g)
+    hair.set_visibility(True)
+    # 그룸 기본 재질은 금발로 나옴 → 메타휴먼 머리 재질에 흑발(멜라닌) 값 (5차 첫 촬영)
+    base = unreal.load_asset(HAIR_MAT)
+    if base:
+        names = [str(n) for n in unreal.MaterialEditingLibrary.get_scalar_parameter_names(base)]
+        log(f"hair mat params {names}")
+        mid = hair.create_dynamic_material_instance(0, base)
+        mel, red = CUSTOM_HAIR_COLOR.get(name, (1.0, 0.08))
+        # 기본색만 — 옴브레·하이라이트·부분 염색은 끔 (켜 두면 정수리에 붉은 얼룩이 생겼음)
+        vals = {"hairMelanin": mel, "hairRedness": red, "RedVariation": 0.0,
+                "Ombre": 0.0, "Highlights": 0.0, "Region": 0.0, "WhiteAmount": 0.0,
+                "TRTSaturation": 0.0, "HairRoughness": 0.5}   # 헬멧처럼 번들거려서 거칠기 올림   # 두 번째 반사광이 붉게 물들던 것 (5차 두 번째 촬영)
+        for n, v in vals.items():
+            if n in names:
+                mid.set_scalar_parameter_value(n, v)
+        for i in range(max(1, hair.get_num_materials())):
+            hair.set_material(i, mid)
+    par = hair.get_attach_parent()
+    log(f"{name}: 직접 만든 머리 {path} → {par.get_name() if par else None}, rel {hair.get_relative_transform()}")
+    return True
+
+
 def targets():
     env = os.environ.get("FPG_CAP_LIST", "").strip()
     if env:
@@ -248,9 +295,12 @@ class Runner:
             return
         if self.state == "wait":
             need = WAIT + (WARMUP if self.i == 0 else 0)
+            name, _ = self.items[self.i]
+            if not getattr(self, "groomed", None) == name and now - self.t > min(20.0, need / 2):
+                self.groomed = name   # 조립이 끝난 뒤 한 번만
+                apply_custom_groom(self.actor, name)
             if now - self.t < need:
                 return
-            name, _ = self.items[self.i]
             head = head_location(self.actor)
             log(f"{name} head at {head}")
             comps = self.actor.get_components_by_class(unreal.ActorComponent)

@@ -35,6 +35,13 @@
 			"Enabled": true
 		},
 		{
+			"Name": "AlembicHairImporter",
+			"Enabled": true,
+			"TargetAllowList": [
+				"Editor"
+			]
+		},
+		{
 			"Name": "GeometryScripting",
 			"Enabled": true,
 			"TargetAllowList": [

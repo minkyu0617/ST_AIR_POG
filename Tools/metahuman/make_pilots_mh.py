@@ -80,7 +80,7 @@ SCENARIO = [
          body=dict(across_shoulder=35, chest=84, waist=61, hip=88, high_hip=80, thigh=50),
          face=dict(jaw_width=-0.4, chin_width=-0.25, chin_length=0.1, cheekbone=0.25, cheek_full=-0.3),
          skin=(0.12, 0.40), eyes_from="Asha",   # 짙은 갈색 눈
-         grooms=dict(Hair="Hair_S_Pixie", Beard=None, Mustache=None), suit=(0.008, 0.008, 0.009)),
+         grooms=dict(Hair=None, Beard=None, Mustache=None), suit=(0.008, 0.008, 0.009)),   # 머리카락은 블렌더로 직접 만든 그룸 (5차, blender_hair_halo.py)
     # IRONSIDE 존 메이슨 — 52세 부대장, 반백 짧은 머리·짧은 수염, 단단한 체격
     dict(cs="IRONSIDE", hair_color=(0.45, 0.05), base="Jorge", mix=("Bruce", 0.4), height=185,
          body=dict(across_shoulder=48, chest=112, underbust=102, waist=90, hip=99, high_hip=91, muscularity=0.6),

@@ -23,7 +23,7 @@ from mathutils.bvhtree import BVHTree
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 FBX = argv[0]
-OUT = argv[1]
+OUT = os.path.abspath(argv[1])   # 상대 경로면 렌더가 드라이브 루트로 감
 N_STRANDS = int(argv[2]) if len(argv) > 2 else 30000
 SEG = 18
 os.makedirs(OUT, exist_ok=True)
@@ -174,25 +174,29 @@ def design(root_l, az, el):
     topness = smooth(20, 60, el)                    # 정수리일수록 1
     side = smooth(50, 95, abs(az)) * (1 - smooth(130, 165, abs(az)))
     nape = smooth(120, 165, abs(az)) * (1 - topness)
-    right_of_part = smooth(PART_X - 0.006, PART_X + 0.006, root_l.x)
+    # 가르마는 앞·정수리에만 (2차: 뒤통수까지 세로 줄이 생겼음)
+    part_w = smooth(-0.045, 0.0, root_l.y)
+    right_of_part = lerp(1.0, smooth(PART_X - 0.006, PART_X + 0.006, root_l.x), part_w)
 
-    # 오른쪽으로 넘기는 윗머리 + 앞쪽은 이마로 사선 낙하
-    sweep = Vector((1.0, 0.25 * front - 0.35 * back, 0.15))
-    fringe = Vector((0.55, 0.75, -0.55))
+    # 오른쪽으로 넘기는 윗머리 + 앞쪽은 이마로 사선 낙하 (뒤로 갈수록 옆으로 덜 넘김)
+    sweep = Vector((1.0 - 0.7 * back, 0.25 * front - 0.6 * back, 0.15))
+    fringe = Vector((1.0, 0.3, -0.15))   # 이마를 가로질러 옆으로 (언리얼 첫 촬영: 이마에 가는 가닥이 커튼처럼 늘어짐)
     top_dir = sweep.lerp(fringe, front * 0.85)
     # 가르마 왼쪽: 왼쪽 아래 뒤로 (귀 뒤로)
     left_dir = Vector((-0.7, -0.35 * (1 - front) + 0.25 * front, -0.45))
     d = left_dir.lerp(top_dir, right_of_part)
     # 옆머리: 귀 뒤로 넘김 (뒤·아래)
-    sgn = 1 if root_l.x > 0 else -1
-    side_dir = Vector((0.15 * sgn, -0.85, -0.55))
+    sgn = max(-1.0, min(1.0, root_l.x / (RAD_X * 0.6)))   # 가운데서 0 — 뒤통수 가운데 갈라짐 방지 (3차)
+    side_dir = Vector((0.1 * sgn, -0.9, -0.35))
     d = d.lerp(side_dir, side * (1 - topness * 0.7))
     # 뒷머리: 아래로 짧게
     d = d.lerp(Vector((0.1 * sgn, -0.25, -1.0)), max(nape, back * (1 - topness) * 0.8))
 
-    # 길이: 정수리·앞머리 길게, 옆 짧게, 목덜미 아주 짧게
-    length = 0.075 + 0.05 * topness * (0.6 + 0.4 * right_of_part) + 0.035 * front * right_of_part
-    length = lerp(length, 0.055, side * (1 - topness))
+    # 길이: 정수리 길게(볼륨), 앞머리는 눈썹 근처까지, 옆은 귀 위에서 끝나게 짧게, 목덜미 아주 짧게
+    # (2차: 옆머리가 귀를 덮어 바가지 모양, 앞머리 한 다발이 볼까지 내려왔음)
+    length = 0.07 + 0.04 * topness * (0.6 + 0.4 * right_of_part)
+    length = lerp(length, 0.08, front * (1 - topness))
+    length = lerp(length, 0.035, side * (1 - topness))
     length = lerp(length, 0.025, nape)
     # 들뜸(볼륨): 윗머리가 두피에서 떠 있게
     lift = 0.004 + 0.016 * topness * (0.5 + 0.5 * right_of_part) + 0.006 * front
@@ -226,12 +230,18 @@ def grow(p0, n0, flow_l, length, lift, jitter):
         # 처음엔 두피 수직으로 섰다가 흐름 방향으로, 끝으로 갈수록 중력
         w = smooth(0.0, 0.35, t)
         target = (n0 * (1 - w) + flow * w).normalized()
-        target = (target + Vector((0, 0, -1)) * (0.25 * t * t)).normalized()
+        target = (target + Vector((0, 0, -1)) * (0.15 * t * t)).normalized()
         d = (d * 0.45 + target * 0.55 + jitter * (0.15 * math.sin(t * 6.0 + jitter.x * 9))).normalized()
+        # 두피를 따라 눕힘 — 뿌리 근처 말고는 표면 접선 방향으로만 나아감 (1차 실행에서 날개처럼 뻗었음)
+        q, n = bvh.find_nearest(p)[:2]
+        if q is not None and t > 0.12:
+            d = (d - n * (d.dot(n) * 0.92)).normalized()
         p = p + d * step
         # 뿌리 쪽은 두피에 붙고 중간부터 들뜸(볼륨), 끝은 다시 조금 내려앉음
         off = 0.0015 + lift * smooth(0.05, 0.4, t) * (1 - 0.35 * smooth(0.7, 1.0, t))
-        p = surface_push(p, off)
+        q, n = bvh.find_nearest(p)[:2]
+        if q is not None:
+            p = q + n * off   # 안쪽이든 바깥쪽이든 정해진 높이로 붙임
         pts.append(p.copy())
     return pts
 
@@ -278,13 +288,19 @@ cd = bpy.data.hair_curves.new("HALO_Hair")
 cd.add_curves([SEG] * len(strands))
 flat = [c for s in strands for v in s for c in v]
 cd.attributes["position"].data.foreach_set("vector", flat)
+# 기본(Catmull-Rom)으로 내보내면 언리얼 그룸 가져오기가 "knots 수 초과"로 가닥을 버림 → 꺾은선(POLY)으로
+try:
+    ct = cd.attributes.get("curve_type") or cd.attributes.new("curve_type", "INT8", "CURVE")
+    ct.data.foreach_set("value", [1] * len(strands))   # 1 = POLY
+except Exception as e:
+    log(f"curve_type skip {e}")
 try:
     rad = cd.attributes.new("radius", "FLOAT", "POINT")
     rv = []
     for s in strands:
         for i in range(SEG):
             t = i / (SEG - 1)
-            rv.append(0.00004 * (1 - 0.7 * t))
+            rv.append(0.00007 * (1 - 0.7 * t))
     rad.data.foreach_set("value", rv)
 except Exception as e:
     log(f"radius skip {e}")
@@ -302,7 +318,11 @@ out = nt.nodes.new("ShaderNodeOutputMaterial")
 try:
     hb = nt.nodes.new("ShaderNodeBsdfHairPrincipled")
     hb.parametrization = "MELANIN"
-    hb.inputs["Melanin"].default_value = 0.93
+    hb.inputs["Melanin"].default_value = 1.0
+    try:
+        hb.inputs["Melanin Redness"].default_value = 0.15
+    except Exception:
+        pass
     hb.inputs["Roughness"].default_value = 0.32
     hb.inputs["Random Color"].default_value = 0.08
     nt.links.new(hb.outputs[0], out.inputs["Surface"])
