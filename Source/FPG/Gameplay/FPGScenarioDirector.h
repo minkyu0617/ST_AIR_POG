@@ -112,6 +112,14 @@ public:
 		TWeakObjectPtr<AActor> Pawn;
 	};
 	void GetMarks(TArray<FMark>& Out) const;
+	/** 왼쪽 아군 현황(D-53)용 — 윙맨 (플레이어 제외), 격추된 윙맨도 포함. */
+	struct FAllyView
+	{
+		FString Name;
+		bool bAlive = true;
+		TWeakObjectPtr<AFPGAircraftPawn> Pawn;
+	};
+	void GetAllies(TArray<FAllyView>& Out) const;
 	/** 거점 — bOurs = 우리 쪽(맵 TeamBase 1), 아니면 적 쪽(0). */
 	FVector GetBaseCenter(bool bOurs) const { return Bases[bOurs ? 1 : 0].Center; }
 	/** 방어 거점 체력 0~1 (방어 미션이 아니면 −1). */

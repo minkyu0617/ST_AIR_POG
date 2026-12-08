@@ -1079,6 +1079,16 @@ void AFPGScenarioDirector::GetMarks(TArray<FMark>& Out) const
 	}
 }
 
+void AFPGScenarioDirector::GetAllies(TArray<FAllyView>& Out) const
+{
+	for (int32 i = 1; i < Actors.Num(); ++i)
+	{
+		const FActor& A = Actors[i];
+		if (!A.bAlly) { continue; }
+		Out.Add({ A.Name, A.bAlive && A.Pawn.IsValid(), A.Pawn });
+	}
+}
+
 float AFPGScenarioDirector::GetRespawnIn() const
 {
 	return PlayerRespawnAt > 0.f ? FMath::Max(0.f, PlayerRespawnAt - GetWorld()->GetTimeSeconds()) : -1.f;

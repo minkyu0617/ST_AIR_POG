@@ -624,6 +624,21 @@ void UFPGScenarioHudWidget::FeedMinimap(AFPGScenarioDirector* D)
 		K.bClampToEdge = true;
 	}
 	HudW->SetMinimapMarks(MoveTemp(Marks), Me->GetActorLocation(), 4000.f, AllyC);
+
+	// 왼쪽 아군 현황 (D-53) — 윙맨. 격추된 윙맨도 칸을 남깁니다.
+	TArray<AFPGScenarioDirector::FAllyView> Allies;
+	D->GetAllies(Allies);
+	TArray<FFPGHudMate> Mates;
+	for (const AFPGScenarioDirector::FAllyView& A : Allies)
+	{
+		FFPGHudMate& Mt = Mates.AddDefaulted_GetRef();
+		Mt.Name = A.Name;
+		Mt.Badge = A.Name.Left(1);
+		Mt.BadgeColor = AllyC;
+		Mt.bAlive = A.bAlive;
+		if (A.bAlive) { UFPGHudWidget::FillMateFromPawn(Mt, A.Pawn.Get(), Me->GetActorLocation()); }
+	}
+	HudW->SetTeamRoster(MoveTemp(Mates));
 }
 
 void UFPGScenarioHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)

@@ -367,6 +367,31 @@ void UFPGTeamHudWidget::FeedMinimap(AFPGTeamMatchDirector* D)
 		K.bClampToEdge = true;
 	}
 	HudW->SetMinimapMarks(MoveTemp(Marks), Viewed->GetActorLocation(), 4000.f, D->GetTeamColor(MyTeam));
+
+	// 왼쪽 아군 현황 (D-53) — 나를 뺀 우리 팀, 역할 약칭·색 (역할이 없으면 이름 앞글자·팀 색)
+	const UFPGDataRegistry* Reg = FPGItems::Registry(this);
+	const AFPGAircraftPawn* MyPawn = D->GetMembers().IsValidIndex(D->GetPlayerIndex()) ? D->GetMembers()[D->GetPlayerIndex()].Pawn.Get() : nullptr;
+	const FVector From = Viewed->GetActorLocation();
+	TArray<FFPGHudMate> Mates;
+	for (int32 i = 0; i < D->GetMembers().Num(); ++i)
+	{
+		const AFPGTeamMatchDirector::FMember& Mb = D->GetMembers()[i];
+		if (Mb.Team != MyTeam || i == D->GetPlayerIndex()) { continue; }
+		FFPGHudMate& Mt = Mates.AddDefaulted_GetRef();
+		Mt.Name = Mb.Name;
+		Mt.BadgeColor = D->GetTeamColor(MyTeam);
+		Mt.Badge = Mb.Name.Left(1);
+		if (const FFPGTeamRoleRow* Role = (Reg && !Mb.RoleId.IsNone()) ? Reg->FindTeamRole(Mb.RoleId) : nullptr)
+		{
+			if (!Role->Short.IsEmpty()) { Mt.Badge = Role->Short; }
+			if (!Role->Color.IsEmpty()) { Mt.BadgeColor = Hex(*Role->Color); }
+		}
+		Mt.bAlive = Mb.bAlive;
+		Mt.bFocus = Mb.Pawn.Get() == Viewed && Viewed != MyPawn;
+		if (Mb.bAlive) { UFPGHudWidget::FillMateFromPawn(Mt, Mb.Pawn.Get(), From); }
+		if (Mt.bFocus) { Mt.DistanceM = -1.f; }
+	}
+	HudW->SetTeamRoster(MoveTemp(Mates));
 }
 
 void UFPGTeamHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)

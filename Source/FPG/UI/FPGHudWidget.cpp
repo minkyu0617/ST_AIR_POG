@@ -69,6 +69,12 @@ namespace
 	constexpr float AltTapeStep = 50.f;             // 눈금 50 m, 글자 100 마다
 	constexpr float TapeStepsVisible = 8.f;         // 테이프 높이에 보이는 눈금 칸 수
 
+	// 아군 현황 (D-53) — 왼쪽 가장자리, 속도 테이프 바깥
+	constexpr float RosterCardWidth = 214.f;
+	constexpr float RosterCardHeight = 54.f;
+	constexpr float RosterCardGap = 8.f;
+	constexpr uint64 RosterStaleFrames = 10;
+
 	// 방위 테이프 (위 가운데, 목표판·점수판 아래)
 	constexpr float HeadingTapeWidth = 600.f;
 	constexpr float HeadingTapeSpanDeg = 100.f;
@@ -772,6 +778,8 @@ int32 UFPGHudWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Allott
 		PaintHeadingTape(AllottedGeometry, OutDrawElements, Layer);
 		Layer += 3;
 	}
+	PaintRoster(AllottedGeometry, OutDrawElements, Layer);   // 관전 중에도 보이게 — 비행 여부와 무관
+	Layer += 5;
 	PaintReticle(AllottedGeometry, OutDrawElements, ++Layer);
 	Layer += 1;
 	PaintSignals(AllottedGeometry, OutDrawElements, Layer);
@@ -1115,6 +1123,112 @@ void UFPGHudWidget::PaintGaugeTapes(const FGeometry& Geo, FSlateWindowElementLis
 			const float S = bUp ? -1.f : 1.f;
 			Poly(Out, Layer + 1, Geo, { FVector2f(X, Y - S * 5.f), FVector2f(X + 8.f, Y + S * 6.f), FVector2f(X + 16.f, Y - S * 5.f) }, C, 2.5f);
 			ShadowText(Out, Layer + 1, Geo, FString::Printf(TEXT("%d m/s"), FMath::RoundToInt(FMath::Abs(CachedClimbMs))), FVector2f(X + 26.f, Y), Numeric(20.f), C, 0.f, 0.5f);
+		}
+	}
+}
+
+void UFPGHudWidget::FillMateFromPawn(FFPGHudMate& Mate, const AActor* Pawn, const FVector& From)
+{
+	const AFPGAircraftPawn* P = Cast<AFPGAircraftPawn>(Pawn);
+	const UFPGHealthComponent* Hp = P ? P->GetHealth() : nullptr;
+	if (!P || !Hp || Hp->GetDamageState() == EDamageState::Dead)
+	{
+		Mate.bAlive = false;
+		Mate.HpRatio = 0.f;
+		return;
+	}
+	Mate.HpRatio = Hp->GetHealthRatio();
+	const EDamageState D = Hp->GetDamageState();
+	Mate.DamageLevel = D == EDamageState::Critical ? 2 : (D == EDamageState::Damaged ? 1 : 0);
+	Mate.DistanceM = FVector::Dist(P->GetActorLocation(), From) / 100.f;
+}
+
+void UFPGHudWidget::PaintRoster(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const
+{
+	// 왼쪽 아군 현황 (D-53) — 롤처럼 화면 왼쪽에 팀원 칸을 세로로. 값은 읽기만 합니다 (P3).
+	if (Roster.Num() == 0 || GFrameCounter > RosterFedFrame + RosterStaleFrames) { return; }
+	const FVector2f Size = FVector2f(Geo.GetLocalSize());
+	// 속도 테이프(중앙 60% 경계 바깥) 왼쪽 빈자리 — 좁은 화면에선 카드를 줄입니다
+	const float TapeX = Size.X * 0.2f - GaugeTapeGap - GaugeTapeWidth;
+	const float W = FMath::Clamp(TapeX - 24.f - EdgeMargin, 150.f, RosterCardWidth);
+	const float H = RosterCardHeight;
+	const int32 N = Roster.Num();
+	const float Total = N * H + (N - 1) * RosterCardGap;
+	// 세로 가운데보다 조금 위 — 위 코인/역할 판, 아래 신호 알림(미니맵 위 최대 4줄, 위 끝 ~617px)과 안 겹치게
+	float Y = FMath::Max(260.f, Size.Y * 0.5f - 60.f - Total * 0.5f);
+	const float X = EdgeMargin;
+
+	// 머리글 "아군 3/4" — 왼쪽에 모아 속도 테이프 제목과 떨어지게
+	int32 Alive = 0;
+	for (const FFPGHudMate& M : Roster) { Alive += M.bAlive ? 1 : 0; }
+	const FSlateFontInfo HeadFont = Font(18.f, "Bold");
+	ShadowText(Out, Layer + 1, Geo, TEXT("아군"), FVector2f(X + 2.f, Y - 18.f), HeadFont, Gauge(), 0.f, 0.5f);
+	ShadowText(Out, Layer + 1, Geo, FString::Printf(TEXT("%d/%d"), Alive, N), FVector2f(X + 2.f + MeasureText(TEXT("아군"), HeadFont).X + 10.f, Y - 18.f),
+		Numeric(18.f), GaugeDim(), 0.f, 0.5f);
+
+	const FSlateFontInfo NameFont = Font(18.f, "Bold");
+	const FSlateFontInfo SubFont = Numeric(16.f);
+	for (const FFPGHudMate& M : Roster)
+	{
+		const FVector2f P(X, Y);
+		Y += H + RosterCardGap;
+
+		// 판 — 관전 중인 기체는 선택 색 테두리, 심각 손상은 붉게 깜빡
+		FLinearColor Edge = PlateEdge();
+		float EdgeW = 1.f;
+		if (M.bFocus) { Edge = Select(); EdgeW = 2.f; }
+		else if (M.bAlive && M.DamageLevel >= 2)
+		{
+			Edge = HpCritical();
+			Edge.A = 0.45f + 0.45f * FMath::Abs(FMath::Sin(PaintTime * 5.f));
+			EdgeW = 2.f;
+		}
+		const FSlateBrush Card = RoundedBrush(Hex(TEXT("061222"), M.bAlive ? 0.62f : 0.45f), 8.f, Edge, EdgeW);
+		RoundBox(Out, Layer, Geo, P, FVector2f(W, H), Card);
+
+		// 칸 머리 — 역할 색 네모 + 약칭 (죽으면 회색 + X)
+		const float B = H - 12.f;
+		const FVector2f BP = P + FVector2f(6.f, 6.f);
+		const FLinearColor BC = M.bAlive ? FLinearColor(M.BadgeColor.R, M.BadgeColor.G, M.BadgeColor.B, 0.9f) : Hex(TEXT("4A5462"), 0.8f);
+		RoundBox(Out, Layer + 1, Geo, BP, FVector2f(B, B), RoundedBrush(BC, 6.f));
+		ShadowText(Out, Layer + 2, Geo, M.Badge, BP + FVector2f(B, B) * 0.5f, Font(M.Badge.Len() > 1 ? 15.f : 20.f, "Bold"),
+			M.bAlive ? Ink() : InkSub(), 0.5f, 0.5f);
+		if (!M.bAlive)
+		{
+			const FLinearColor XC = HpCritical();
+			Line(Out, Layer + 4, Geo, BP + FVector2f(8.f, 8.f), BP + FVector2f(B - 8.f, B - 8.f), XC, 3.f);
+			Line(Out, Layer + 4, Geo, BP + FVector2f(B - 8.f, 8.f), BP + FVector2f(8.f, B - 8.f), XC, 3.f);
+		}
+
+		// 이름 + 거리
+		const float Tx = BP.X + B + 10.f;
+		const float Right = P.X + W - 10.f;
+		FString Dist;
+		if (M.bAlive && M.DistanceM >= 0.f)
+		{
+			Dist = M.DistanceM < 1000.f ? FString::Printf(TEXT("%dm"), FMath::RoundToInt(M.DistanceM)) : FString::Printf(TEXT("%.1fkm"), M.DistanceM / 1000.f);
+		}
+		const float DistW = Dist.IsEmpty() ? 0.f : MeasureText(Dist, SubFont).X + 8.f;
+		FString Name = M.Name;
+		while (Name.Len() > 1 && MeasureText(Name, NameFont).X > Right - Tx - DistW) { Name.LeftChopInline(1); }
+		const float NameY = P.Y + 17.f;
+		FLinearColor NameC = M.bAlive ? Ink() : InkSub();
+		if (!M.bAlive) { NameC.A = 0.6f; }
+		ShadowText(Out, Layer + 2, Geo, Name, FVector2f(Tx, NameY), NameFont, NameC, 0.f, 0.5f);
+		if (!Dist.IsEmpty()) { ShadowText(Out, Layer + 2, Geo, Dist, FVector2f(Right, NameY), SubFont, InkSub(), 1.f, 0.5f); }
+
+		// HP 막대 (죽으면 "격추")
+		const FVector2f BarPos(Tx, P.Y + H - 18.f), BarSize(Right - Tx, 8.f);
+		if (M.bAlive)
+		{
+			const FLinearColor Fill = M.DamageLevel >= 2 ? HpCritical() : (M.DamageLevel == 1 ? HpDamaged() : HpHealthy());
+			Box(Out, Layer + 1, Geo, BarPos, BarSize, GaugeBox());
+			Box(Out, Layer + 2, Geo, BarPos, FVector2f(BarSize.X * FMath::Clamp(M.HpRatio, 0.f, 1.f), BarSize.Y), Fill);
+			Frame(Out, Layer + 3, Geo, BarPos, BarSize, Hex(TEXT("FFFFFF"), 0.18f), 1.f);
+		}
+		else
+		{
+			ShadowText(Out, Layer + 2, Geo, TEXT("격추"), FVector2f(Tx, BarPos.Y + 4.f), Font(16.f, "Bold"), Hex(TEXT("FF7A88")), 0.f, 0.5f);
 		}
 	}
 }
