@@ -1,6 +1,11 @@
 #include "UI/FPGHudWidget.h"
 
 #include "UI/FPGHudStyle.h"
+#include "UI/FPGHudPaint.h"
+#include "UI/FPGSignalPaint.h"
+#include "Core/Audio/FPGSounds.h"
+#include "Blueprint/WidgetLayoutLibrary.h"
+#include "GameFramework/PlayerInput.h"
 #include "Combat/FPGHealthComponent.h"
 #include "Flight/FPGAircraftPawn.h"
 #include "Flight/FPGInputHandler.h"
@@ -40,6 +45,7 @@
 #define LOCTEXT_NAMESPACE "FPGHud"
 
 using namespace FPGHud;
+using namespace FPGHudPaint;
 
 namespace
 {
@@ -65,15 +71,6 @@ namespace
 	// 아이템 슬롯
 	constexpr float SlotSize = 120.f;
 	constexpr float SlotSizeSelected = 132.f;
-
-	FSlateBrush RoundedBrush(const FLinearColor& Fill, float Radius,
-		const FLinearColor& Outline = FLinearColor::Transparent, float OutlineWidth = 0.f)
-	{
-		FSlateRoundedBoxBrush Brush(Fill, Radius);
-		Brush.OutlineSettings.Color = FSlateColor(Outline);
-		Brush.OutlineSettings.Width = OutlineWidth;
-		return Brush;
-	}
 
 	UTextBlock* MakeText(UWidgetTree* Tree, const FText& Text, const FSlateFontInfo& Font, const FLinearColor& Color)
 	{
@@ -182,75 +179,6 @@ namespace
 		return FText::Format(LOCTEXT("KmFmt", "{0} km"), FText::AsNumber(Km, &Opt));
 	}
 
-	// ── 페인트 도우미 ──────────────────────────────────────
-	const FSlateBrush* WhiteBrush()
-	{
-		static const FSlateColorBrush Brush(FLinearColor::White);
-		return &Brush;
-	}
-
-	FPaintGeometry PaintAt(const FGeometry& Geo, const FVector2f& Pos, const FVector2f& Size)
-	{
-		return Geo.ToPaintGeometry(Size, FSlateLayoutTransform(Pos));
-	}
-
-	void Line(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geo,
-		const FVector2f& A, const FVector2f& B, const FLinearColor& Color, float Thickness)
-	{
-		TArray<FVector2f> Pts = { A, B };
-		FSlateDrawElement::MakeLines(Out, Layer, Geo.ToPaintGeometry(), MoveTemp(Pts),
-			ESlateDrawEffect::None, Color, true, Thickness);
-	}
-
-	void Poly(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geo,
-		TArray<FVector2f> Pts, const FLinearColor& Color, float Thickness)
-	{
-		FSlateDrawElement::MakeLines(Out, Layer, Geo.ToPaintGeometry(), MoveTemp(Pts),
-			ESlateDrawEffect::None, Color, true, Thickness);
-	}
-
-	void Circle(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geo,
-		const FVector2f& C, float R, const FLinearColor& Color, float Thickness, int32 Segments = 48)
-	{
-		TArray<FVector2f> Pts;
-		Pts.Reserve(Segments + 1);
-		for (int32 i = 0; i <= Segments; ++i)
-		{
-			const float A = 2.f * PI * i / Segments;
-			Pts.Add(C + FVector2f(FMath::Cos(A), FMath::Sin(A)) * R);
-		}
-		Poly(Out, Layer, Geo, MoveTemp(Pts), Color, Thickness);
-	}
-
-	void Box(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geo,
-		const FVector2f& Pos, const FVector2f& Size, const FLinearColor& Color)
-	{
-		FSlateDrawElement::MakeBox(Out, Layer, PaintAt(Geo, Pos, Size), WhiteBrush(), ESlateDrawEffect::None, Color);
-	}
-
-	FVector2f MeasureText(const FString& Str, const FSlateFontInfo& FontInfo)
-	{
-		if (!FSlateApplication::IsInitialized()) { return FVector2f::ZeroVector; }
-		const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-		return FVector2f(Measure->Measure(Str, FontInfo));
-	}
-
-	void Text(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geo, const FString& Str,
-		const FVector2f& Pos, const FSlateFontInfo& FontInfo, const FLinearColor& Color, float AlignX = 0.f, float AlignY = 0.f)
-	{
-		const FVector2f Size = MeasureText(Str, FontInfo);
-		const FVector2f TopLeft = Pos - FVector2f(Size.X * AlignX, Size.Y * AlignY);
-		FSlateDrawElement::MakeText(Out, Layer, PaintAt(Geo, TopLeft, Size + FVector2f(4.f, 4.f)), Str, FontInfo,
-			ESlateDrawEffect::None, Color);
-	}
-
-	/** 화면 좌표(y 아래) 기준 회전. Deg 양수 = 시계 방향. */
-	FVector2f Rotate(const FVector2f& V, float Deg)
-	{
-		const float R = FMath::DegreesToRadians(Deg);
-		const float C = FMath::Cos(R), S = FMath::Sin(R);
-		return FVector2f(V.X * C - V.Y * S, V.X * S + V.Y * C);
-	}
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -717,6 +645,7 @@ void UFPGHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 	PaintTime += InDeltaTime;
+	TickSignals(InDeltaTime);
 
 	const UFlightMovementComponent* Movement = GetMovement();
 	if (!Movement || !AltitudeText) { return; }
@@ -885,7 +814,9 @@ int32 UFPGHudWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Allott
 		Layer += 2;
 	}
 	PaintReticle(AllottedGeometry, OutDrawElements, ++Layer);
-	return Layer + 1;
+	Layer += 1;
+	PaintSignals(AllottedGeometry, OutDrawElements, Layer);
+	return Layer + 8;
 }
 
 void UFPGHudWidget::PaintReticle(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const
@@ -1050,6 +981,17 @@ void UFPGHudWidget::PaintMinimap(const FGeometry& Geo, FSlateWindowElementList& 
 			break;
 		}
 		}
+	}
+
+	// 팀 신호 (D-50) — 범위 밖이면 테두리에 붙여 방향을 보여 줍니다
+	for (const FSignalView& V : SignalViews)
+	{
+		const FVector D = (V.World - MinimapSelf) / 100.f;
+		FVector2f P(float(D.Y), float(-D.X));
+		P *= Usable / MinimapRangeM;
+		if (P.Size() > Usable) { P *= Usable / P.Size(); }
+		const float Left = V.Signal.EndTime - PaintTime;
+		FPGSignalPaint::Marker(Out, Layer + 2, Geo, M + Rotate(P, MapRot), 11.f, V.Signal.Kind, V.Signal.Color, FMath::Clamp(Left, 0.25f, 1.f));
 	}
 
 	const FLinearColor SelfCol = MinimapSelfColor.A > 0.f ? MinimapSelfColor : Ink();
@@ -1335,6 +1277,171 @@ void UFPGHudWidget::UpdateItemHud()
 			ShopLines[0]->SetText(FText::FromString(bFull ? TEXT("수리 완료 — HP 가득") : FString::Printf(TEXT("수리비 %d — 코인 부족"), Dock.RepairCost)));
 			ShopLines[0]->SetColorAndOpacity(FSlateColor(bFull ? Poi() : HpDamaged()));
 		}
+	}
+}
+
+// ─────────────────────────────────────────────────────────────
+// 팀 신호 (D-50) — 화면 마커 · 방향 화살표 · 알림 · 비행 중 신호 휠
+// ─────────────────────────────────────────────────────────────
+
+void UFPGHudWidget::NativeConstruct()
+{
+	Super::NativeConstruct();
+	if (UFPGSignalSubsystem* Sig = UFPGSignalSubsystem::Get(this))
+	{
+		SignalHandle = Sig->OnSignal.AddUObject(this, &UFPGHudWidget::HandleSignal);
+	}
+}
+
+void UFPGHudWidget::NativeDestruct()
+{
+	if (UFPGSignalSubsystem* Sig = UFPGSignalSubsystem::Get(this)) { Sig->OnSignal.Remove(SignalHandle); }
+	SignalHandle.Reset();
+	Super::NativeDestruct();
+}
+
+void UFPGHudWidget::HandleSignal(const FFPGSignal& S)
+{
+	const AFPGAircraftPawn* Me = Cast<AFPGAircraftPawn>(GetOwningPlayerPawn());
+	if (!UFPGSignalSubsystem::IsVisibleTo(S, Me)) { return; }
+	PushSignalFeed(FString::Printf(TEXT("%s: %s"), *S.SenderName, *FPGSignals::Label(S.Kind).ToString()), S.Color, S.Kind);
+	// 짧은 무전 소리 — 기본 핑은 레이더 삑 (docs/05 §5.4 "짧은 SFX")
+	FPGSounds::Play2D(this, S.Kind == EFPGSignal::Ping ? EFPGSfx::UI_Hover_Radar : EFPGSfx::Radio_Squelch, 0.8f);
+}
+
+void UFPGHudWidget::PushSignalFeed(const FString& Line, const FLinearColor& Color, EFPGSignal Kind)
+{
+	SignalFeed.Insert({ Line, Color, Kind, PaintTime }, 0);
+	if (SignalFeed.Num() > 4) { SignalFeed.SetNum(4); }
+}
+
+void UFPGHudWidget::BeginSignalWheel()
+{
+	bWheelOpen = true;
+	WheelOpenedAt = PaintTime;
+	WheelDelta = FVector2f::ZeroVector;
+}
+
+bool UFPGHudWidget::EndSignalWheel(EFPGSignal& OutKind)
+{
+	if (!bWheelOpen) { return false; }
+	bWheelOpen = false;
+	// 짧게 눌렀다 떼면 기본 핑, 휠을 열고 가운데에서 떼면 취소 (LoL 과 같음)
+	if (PaintTime - WheelOpenedAt < 0.22f && WheelDelta.Size() < FPGSignalPaint::WheelDeadZone)
+	{
+		OutKind = EFPGSignal::Ping;
+		return true;
+	}
+	return FPGSignalPaint::Pick(WheelDelta, OutKind);
+}
+
+void UFPGHudWidget::TickSignals(float DeltaTime)
+{
+	SignalViews.Reset();
+	SignalFeed.RemoveAll([this](const FFeedLine& L) { return PaintTime - L.At > 5.f; });
+
+	APlayerController* PC = GetOwningPlayer();
+	const AFPGAircraftPawn* Me = Cast<AFPGAircraftPawn>(GetOwningPlayerPawn());
+	// 팀전·시나리오가 아니면 미니맵에 기준점을 넣어 주는 쪽이 없습니다 — 내 기체 위치를 씁니다.
+	if (!bMinimapFed && Me) { MinimapSelf = Me->GetActorLocation(); }
+
+	if (bWheelOpen && PC)
+	{
+		float Dx = 0.f, Dy = 0.f;
+		PC->GetInputMouseDelta(Dx, Dy);
+		// 마우스 축 감도(DefaultInput.ini 0.07)를 걷어내 픽셀 단위로 — 커서가 숨어 있어도 휠이 손을 따라옵니다
+		const float Sx = PC->PlayerInput ? FMath::Max(PC->PlayerInput->GetMouseSensitivityX(), 0.001f) : 1.f;
+		const float Sy = PC->PlayerInput ? FMath::Max(PC->PlayerInput->GetMouseSensitivityY(), 0.001f) : 1.f;
+		WheelDelta += FVector2f(Dx / Sx, -Dy / Sy);
+		if (WheelDelta.Size() > FPGSignalPaint::WheelRadius) { WheelDelta = WheelDelta.GetSafeNormal() * FPGSignalPaint::WheelRadius; }
+	}
+
+	const UFPGSignalSubsystem* Sig = UFPGSignalSubsystem::Get(this);
+	if (!Sig || !PC || !Me) { return; }
+	TArray<FFPGSignal> Visible;
+	Sig->GetVisibleSignals(Me, Visible);
+	if (Visible.Num() == 0) { return; }
+
+	FVector CamLoc; FRotator CamRot;
+	PC->GetPlayerViewPoint(CamLoc, CamRot);
+	const FVector2f Size = FVector2f(GetCachedGeometry().GetLocalSize());
+	for (const FFPGSignal& S : Visible)
+	{
+		FSignalView& V = SignalViews.AddDefaulted_GetRef();
+		V.Signal = S;
+		V.World = S.GetLocation();
+		V.DistanceM = FVector::Dist(V.World, CamLoc) / 100.f;
+		FVector2D Pos;
+		const FVector Local = CamRot.UnrotateVector(V.World - CamLoc);   // X 앞 · Y 오른쪽 · Z 위
+		if (Local.X > 0.0 && UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(PC, V.World, Pos, false))
+		{
+			V.Screen = FVector2f(Pos);
+			V.bOnScreen = V.Screen.X >= 0.f && V.Screen.Y >= 0.f && V.Screen.X <= Size.X && V.Screen.Y <= Size.Y;
+		}
+		if (!V.bOnScreen)
+		{
+			FVector2f Dir(float(Local.Y), float(-Local.Z));
+			if (Dir.IsNearlyZero()) { Dir = FVector2f(0.f, 1.f); }
+			V.Screen = Dir.GetSafeNormal();
+		}
+	}
+}
+
+void UFPGHudWidget::PaintSignals(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const
+{
+	const FVector2f Size = FVector2f(Geo.GetLocalSize());
+	const FVector2f C = Size * 0.5f;
+
+	for (const FSignalView& V : SignalViews)
+	{
+		const FFPGSignal& S = V.Signal;
+		const float Age = PaintTime - S.StartTime;
+		const float Fade = FMath::Clamp(S.EndTime - PaintTime, 0.f, 1.f);
+		if (Fade <= 0.f) { continue; }
+		FLinearColor Col = S.Color; Col.A *= Fade;
+		const FString Dist = V.DistanceM >= 1000.f ? FString::Printf(TEXT("%.1f km"), V.DistanceM / 1000.f) : FString::Printf(TEXT("%d m"), FMath::RoundToInt(V.DistanceM));
+
+		if (V.bOnScreen)
+		{
+			// 생긴 직후 퍼지는 고리 — 눈이 신호를 찾게
+			if (Age < 1.2f) { Circle(Out, Layer, Geo, V.Screen, 18.f + Age * 50.f, FLinearColor(Col.R, Col.G, Col.B, Col.A * (1.f - Age / 1.2f)), 2.5f, 36); }
+			FPGSignalPaint::Marker(Out, Layer, Geo, V.Screen, 18.f, S.Kind, S.Color, Fade);
+			Text(Out, Layer + 2, Geo, FString::Printf(TEXT("%s · %s"), *S.SenderName, *FPGSignals::Label(S.Kind).ToString()),
+				V.Screen + FVector2f(0.f, 24.f), Font(20.f, "Bold"), Col, 0.5f, 0.f);
+			Text(Out, Layer + 2, Geo, Dist, V.Screen + FVector2f(0.f, 48.f), Numeric(18.f), FLinearColor(1.f, 1.f, 1.f, 0.85f * Fade), 0.5f, 0.f);
+		}
+		else
+		{
+			// 화면 밖 — 가장자리 방향 화살표 (docs/05 §5.4: 3초 동안 또렷하게, 그 뒤엔 흐리게 남김)
+			const FVector2f Half = C - FVector2f(90.f, 90.f);
+			const FVector2f D = V.Screen;
+			const float T = FMath::Min(Half.X / FMath::Max(FMath::Abs(D.X), 1e-3f), Half.Y / FMath::Max(FMath::Abs(D.Y), 1e-3f));
+			const FVector2f P = C + D * T;
+			const float A = Age < 3.f ? 1.f : 0.45f;
+			FLinearColor Ac = Col; Ac.A *= A;
+			FPGSignalPaint::Marker(Out, Layer, Geo, P, 16.f, S.Kind, S.Color, Fade * A);
+			const FVector2f Tip = P + D * 30.f;
+			const FVector2f Side(-D.Y, D.X);
+			Poly(Out, Layer + 2, Geo, { Tip, P + D * 20.f + Side * 8.f, P + D * 20.f - Side * 8.f, Tip }, Ac, 3.f);
+			Text(Out, Layer + 2, Geo, Dist, P - D * 30.f, Numeric(18.f), FLinearColor(1.f, 1.f, 1.f, 0.8f * Fade * A), 0.5f, 0.5f);
+		}
+	}
+
+	// 알림 — 미니맵 위 (좌하단, 중앙 60% 밖)
+	const FVector2f FeedBase(EdgeMargin, Size.Y - EdgeMargin - MinimapSize - 40.f);
+	for (int32 i = 0; i < SignalFeed.Num(); ++i)
+	{
+		const FFeedLine& L = SignalFeed[i];
+		const float A = FMath::Clamp(5.f - (PaintTime - L.At), 0.f, 1.f);
+		const FVector2f At = FeedBase - FVector2f(0.f, 34.f * i);
+		FPGSignalPaint::Marker(Out, Layer + 3, Geo, At + FVector2f(13.f, 0.f), 13.f, L.Kind, L.Color, A);
+		Text(Out, Layer + 4, Geo, L.Text, At + FVector2f(34.f, 0.f), Font(20.f, "Bold"), FLinearColor(L.Color.R, L.Color.G, L.Color.B, A), 0.f, 0.5f);
+	}
+
+	if (bWheelOpen)
+	{
+		const FLinearColor Mine = MinimapSelfColor.A > 0.f ? MinimapSelfColor : Select();
+		FPGSignalPaint::Wheel(Out, Layer + 4, Geo, C, WheelDelta, Mine, (PaintTime - WheelOpenedAt < 0.22f) ? FString(TEXT("여기")) : FString(TEXT("취소")));
 	}
 }
 

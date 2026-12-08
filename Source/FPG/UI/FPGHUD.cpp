@@ -3,6 +3,14 @@
 #include "Blueprint/UserWidget.h"
 #include "GameFramework/PlayerController.h"
 #include "UI/FPGHudWidget.h"
+#include "UI/FPGFullMapWidget.h"
+#include "Gameplay/FPGSignals.h"
+#include "Gameplay/FPGLoadoutComponent.h"
+#include "Flight/FPGAircraftPawn.h"
+#include "Core/Audio/FPGSounds.h"
+#include "Gameplay/FPGItemRules.h"
+#include "Gameplay/FPGBotPilotComponent.h"
+#include "Core/FPGActorIterator.h"
 #include "UI/FPGTeamScreens.h"
 #include "Gameplay/FPGTeamMatchDirector.h"
 #include "Gameplay/FPGScenarioDirector.h"
@@ -67,6 +75,7 @@ void AFPGHUD::BeginPlay()
 
 #if !UE_BUILD_SHIPPING
 	if (FParse::Param(FCommandLine::Get(), TEXT("FPGFlowShot"))) { FPGFlowShot(); }
+	if (FParse::Param(FCommandLine::Get(), TEXT("FPGMapShot"))) { StartMapShot(); }
 #endif
 }
 
@@ -138,6 +147,7 @@ void AFPGHUD::ShowResults()
 {
 	APlayerController* PC = GetOwningPlayerController();
 	if (ResultsWidget || !PC) { return; }
+	CloseFullMap();
 	if (PauseWidget) { PauseWidget->RemoveFromParent(); PauseWidget = nullptr; }
 	if (TutorialWidget) { TutorialWidget->RemoveFromParent(); TutorialWidget = nullptr; }
 	if (HudWidget) { HudWidget->SetVisibility(ESlateVisibility::Collapsed); }
@@ -178,6 +188,7 @@ void AFPGHUD::TogglePauseMenu()
 	const UGameInstance* GI = GetGameInstance();
 	const UFPGLoadingScreenSubsystem* Loading = GI ? GI->GetSubsystem<UFPGLoadingScreenSubsystem>() : nullptr;
 	if (Loading && Loading->IsActive()) { return; }
+	CloseFullMap();
 
 	if (PauseWidget)
 	{
@@ -267,6 +278,7 @@ void AFPGHUD::FPGHome()
 
 void AFPGHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (FullMapWidget) { FullMapWidget->RemoveFromParent(); FullMapWidget = nullptr; }
 	if (HudWidget)
 	{
 		HudWidget->RemoveFromParent();
@@ -373,4 +385,199 @@ void AFPGHUD::DrawHUD()
 		Text.Scale = FVector2D(Scale * 1.2f);
 		Canvas->DrawItem(Text);
 	}
+}
+
+// ─────────────────────────────────────────────────────────────
+// 전체 지도 (M) · 팀 신호 (D-50)
+// ─────────────────────────────────────────────────────────────
+
+bool AFPGHUD::CanOpenOverlay() const
+{
+	const UGameInstance* GI = GetGameInstance();
+	const UFPGLoadingScreenSubsystem* Loading = GI ? GI->GetSubsystem<UFPGLoadingScreenSubsystem>() : nullptr;
+	return HudWidget && !ResultsWidget && !PauseWidget && !(Loading && Loading->IsActive());
+}
+
+void AFPGHUD::ToggleFullMap()
+{
+	if (FullMapWidget) { CloseFullMap(); return; }
+	APlayerController* PC = GetOwningPlayerController();
+	// 다른 화면이 커서를 쓰는 중(팀전 대기 중 아이템 고르기 등)이면 열지 않습니다 — 닫을 때 입력 모드를 빼앗지 않게.
+	if (!PC || !CanOpenOverlay() || PC->ShouldShowMouseCursor()) { return; }
+
+	FullMapWidget = CreateWidget<UFPGFullMapWidget>(PC, UFPGFullMapWidget::StaticClass(), TEXT("FPGFullMap"));
+	if (!FullMapWidget) { return; }
+	FullMapWidget->SetHud(HudWidget);
+	TWeakObjectPtr<AFPGHUD> WeakThis(this);
+	FullMapWidget->OnRequestSignal = [WeakThis](EFPGSignal Kind, const FVector& Loc, AActor* Target) { if (WeakThis.IsValid()) { WeakThis->SendSignal(Kind, Loc, Target); } };
+	FullMapWidget->OnRequestClose = [WeakThis]() { if (WeakThis.IsValid()) { WeakThis->CloseFullMap(); } };
+	FullMapWidget->SetVisibility(ESlateVisibility::Visible);
+	// 팀 HUD(5) 위, 일시정지(50)·결과(60) 아래
+	FullMapWidget->AddToViewport(30);
+	if (HudWidget && HudWidget->IsSignalWheelOpen()) { EFPGSignal Dummy; HudWidget->EndSignalWheel(Dummy); }
+
+	// 게임은 계속 (docs/03 C-4) — 키보드 비행 조작은 그대로 받고, 마우스는 지도가 씁니다.
+	// 포커스를 지도에 주지 않아야 W/S/A/D 가 PlayerInput 으로 갑니다.
+	FInputModeGameAndUI Mode;
+	Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+	Mode.SetHideCursorDuringCapture(false);
+	PC->SetInputMode(Mode);
+	PC->SetShowMouseCursor(true);
+	FPGSounds::Play2D(this, EFPGSfx::UI_Panel_Open_HUD, 0.7f);
+}
+
+void AFPGHUD::CloseFullMap()
+{
+	if (!FullMapWidget) { return; }
+	FullMapWidget->RemoveFromParent();
+	FullMapWidget = nullptr;
+	if (APlayerController* PC = GetOwningPlayerController())
+	{
+		PC->SetInputMode(FInputModeGameOnly());
+		PC->SetShowMouseCursor(false);
+	}
+}
+
+void AFPGHUD::BeginSignal()
+{
+	if (FullMapWidget) { FullMapWidget->BeginKeyWheel(); return; }
+	if (HudWidget && CanOpenOverlay()) { HudWidget->BeginSignalWheel(); }
+}
+
+void AFPGHUD::EndSignal()
+{
+	if (FullMapWidget) { FullMapWidget->EndKeyWheel(); return; }
+	EFPGSignal Kind;
+	if (HudWidget && HudWidget->EndSignalWheel(Kind)) { SignalAtAim(Kind); }
+}
+
+void AFPGHUD::QuickSignal(EFPGSignal Kind)
+{
+	if (FullMapWidget) { FullMapWidget->QuickSignal(Kind); return; }
+	if (CanOpenOverlay()) { SignalAtAim(Kind); }
+}
+
+void AFPGHUD::SignalAtAim(EFPGSignal Kind)
+{
+	APlayerController* PC = GetOwningPlayerController();
+	AFPGAircraftPawn* Me = PC ? Cast<AFPGAircraftPawn>(PC->GetPawn()) : nullptr;
+	if (!PC || !Me) { return; }
+	if (Kind == EFPGSignal::Assist) { SendSignal(Kind, Me->GetActorLocation(), Me); return; }
+
+	FVector CamLoc; FRotator CamRot;
+	PC->GetPlayerViewPoint(CamLoc, CamRot);
+	const FVector Fwd = CamRot.Vector();
+
+	// 조준선 근처(SIGNAL_AIM_CONE_DEG)의 적 — 우리 팀 레이더에 잡힌 적만 (D-40)
+	AActor* Target = nullptr;
+	if (const UFPGLoadoutComponent* L = Me->GetLoadout())
+	{
+		const float Cone = FMath::Cos(FMath::DegreesToRadians(FPGItems::Combat(this, TEXT("SIGNAL_AIM_CONE_DEG"), 8.f)));
+		const float MaxDist = FPGItems::Combat(this, TEXT("SIGNAL_AIM_RANGE_M"), 8000.f) * 100.f;
+		float BestDot = Cone;
+		for (AFPGAircraftPawn* E : L->GetEnemies())
+		{
+			const FVector To = E->GetActorLocation() - CamLoc;
+			const float Dist = To.Size();
+			const float Dot = Dist > 1.f ? float(FVector::DotProduct(To / Dist, Fwd)) : -1.f;
+			if (Dist > MaxDist || Dot < BestDot) { continue; }
+			if (!AFPGTeamMatchDirector::IsVisibleToTeam(this, Me->GetTeam(), E)) { continue; }
+			BestDot = Dot;
+			Target = E;
+		}
+	}
+	const FVector Loc = Target ? Target->GetActorLocation()
+		: CamLoc + Fwd * FPGItems::Combat(this, TEXT("SIGNAL_AIM_DIST_M"), 1500.f) * 100.f;
+	SendSignal(Kind, Loc, Target);
+}
+
+void AFPGHUD::SendSignal(EFPGSignal Kind, const FVector& Location, AActor* Target)
+{
+	APlayerController* PC = GetOwningPlayerController();
+	AFPGAircraftPawn* Me = PC ? Cast<AFPGAircraftPawn>(PC->GetPawn()) : nullptr;
+	UFPGSignalSubsystem* Sig = UFPGSignalSubsystem::Get(this);
+	if (!Me || !Sig) { return; }
+	const EFPGSignalReject R = Sig->RequestSignal(Me, Kind, Location, Target);
+	if (R == EFPGSignalReject::Muted && HudWidget)
+	{
+		HudWidget->PushSignalFeed(FString::Printf(TEXT("신호를 너무 자주 보냈습니다 (%d초)"), FMath::CeilToInt(Sig->GetMutedRemaining(Me))),
+			FLinearColor(FColor::FromHex(TEXT("8A96A8"))), Kind);
+		FPGSounds::Play2D(this, EFPGSfx::UI_Error, 0.6f);
+	}
+}
+
+// ── 개발용 촬영: 팀 신호 · 전체 지도 (`-FPGMapShot`, D-50) ─────────────
+
+void AFPGHUD::StartMapShot()
+{
+	MapShotStep = 0;
+	TWeakObjectPtr<AFPGHUD> WeakThis(this);
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis](float)
+	{
+		return WeakThis.IsValid() && WeakThis->TickMapShot();
+	}), 0.25f);
+}
+
+bool AFPGHUD::TickMapShot()
+{
+	UWorld* World = GetWorld();
+	APlayerController* PC = GetOwningPlayerController();
+	if (!World || !PC || MapShotStep < 0) { return false; }
+	const double Now = FPlatformTime::Seconds();
+	if (Now < MapShotWait) { return true; }
+	auto Wait = [this, Now](double Sec) { MapShotWait = Now + Sec; };
+	auto Shot = [](const TCHAR* Name)
+	{
+		const FString Path = FPaths::Combine(FPaths::ScreenShotDir(), FString::Printf(TEXT("FPG_MAP_%s.png"), Name));
+		FScreenshotRequest::RequestScreenshot(Path, /*bShowUI=*/true, /*bAddFilenameSuffix=*/false);
+		UE_LOG(LogTemp, Display, TEXT("FPGMapShot: %s"), *Path);
+	};
+	auto Report = [this, World](const TCHAR* When)
+	{
+		// 봇 반응 — 지금 "신호 대응" 목표를 따르는 자동 조종 기체 수
+		int32 Responding = 0, Bots = 0;
+		for (TFPGActorIterator<AFPGAircraftPawn> It(World); It; ++It)
+		{
+			const UFPGBotPilotComponent* Bot = It->GetBotPilot();
+			if (!Bot || !Bot->IsEnabled() || It->IsPlayerControlled()) { continue; }
+			++Bots;
+			if (FCString::Strcmp(Bot->GetGoalName(), TEXT("신호 대응")) == 0) { ++Responding; }
+		}
+		TArray<FFPGSignal> Visible;
+		const AFPGAircraftPawn* Me = Cast<AFPGAircraftPawn>(GetOwningPawn());
+		if (const UFPGSignalSubsystem* Sig = UFPGSignalSubsystem::Get(this)) { Sig->GetVisibleSignals(Me, Visible); }
+		int32 Marks = HudWidget ? HudWidget->GetMinimapMarks().Num() : 0;
+		UE_LOG(LogTemp, Display, TEXT("FPGMapShot[%s]: 보이는 신호 %d · 레이더 표식 %d · 봇 %d 중 신호 대응 %d · 내 팀 %d"),
+			When, Visible.Num(), Marks, Bots, Responding, Me ? Me->GetTeam() : -2);
+	};
+
+	// 경기가 실제로 진행 중일 때까지 기다림 (팀전 판 · 시나리오 미션 · 개인전 Playing)
+	bool bLive = false;
+	if (const AFPGTeamMatchDirector* T = AFPGTeamMatchDirector::Get(World)) { bLive = T->GetPhase() == AFPGTeamMatchDirector::EPhase::Round; }
+	else if (const AFPGScenarioDirector* S = AFPGScenarioDirector::Get(World)) { bLive = S->GetStage() == AFPGScenarioDirector::EStage::Playing; }
+	else if (const UFPGMatchFlowSubsystem* Flow = UFPGMatchFlowSubsystem::Get(this)) { bLive = Flow->GetPhase() == EFPGMatchPhase::Playing; }
+
+	switch (MapShotStep)
+	{
+	case 0: if (bLive && PC->GetPawn()) { Wait(6.0); ++MapShotStep; } break;
+	case 1: QuickSignal(EFPGSignal::Attack); Wait(0.7); ++MapShotStep; break;
+	case 2: QuickSignal(EFPGSignal::Ping); Wait(0.7); ++MapShotStep; break;
+	case 3: QuickSignal(EFPGSignal::Assist); Wait(1.2); ++MapShotStep; break;
+	case 4: Report(TEXT("비행")); Shot(TEXT("1_flight_signals")); Wait(0.8); ++MapShotStep; break;
+	case 5: if (HudWidget) { HudWidget->BeginSignalWheel(); } Wait(0.8); ++MapShotStep; break;
+	case 6: Shot(TEXT("2_flight_wheel")); Wait(0.5); ++MapShotStep; break;
+	case 7: { EFPGSignal K; if (HudWidget) { HudWidget->EndSignalWheel(K); } ToggleFullMap(); Wait(1.2); ++MapShotStep; break; }
+	case 8: if (FullMapWidget) { FullMapWidget->QuickSignal(EFPGSignal::Danger); } Wait(0.7); ++MapShotStep; break;
+	case 9: if (FullMapWidget) { FullMapWidget->QuickSignal(EFPGSignal::OnMyWay); } Wait(1.0); ++MapShotStep; break;
+	case 10: Report(TEXT("지도")); Shot(TEXT("3_fullmap")); Wait(0.8); ++MapShotStep; break;
+	case 11: if (FullMapWidget) { FullMapWidget->BeginKeyWheel(); } Wait(0.6); ++MapShotStep; break;
+	case 12: Shot(TEXT("4_fullmap_wheel")); Wait(0.5); ++MapShotStep; break;
+	case 13: if (FullMapWidget) { FullMapWidget->EndKeyWheel(); } CloseFullMap(); Wait(4.0); ++MapShotStep; break;
+	case 14: Report(TEXT("4초 뒤")); Shot(TEXT("5_after")); Wait(0.5); ++MapShotStep; break;
+	default:
+		MapShotStep = -1;
+		UE_LOG(LogTemp, Display, TEXT("FPGMapShot: 끝 (지도 열림=%d)"), IsFullMapOpen() ? 1 : 0);
+		return false;
+	}
+	return true;
 }

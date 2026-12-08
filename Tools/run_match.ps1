@@ -23,6 +23,7 @@ param(
     [int]$MatchTime = 150,
     [switch]$NoLab,
     [switch]$Team,
+    [switch]$MapShot,   # D-50: send team signals + capture full map (FPG_MAP_*.png)
     [int]$RoundTime = 40,
     [int]$RoundsToWin = 2,
     [string]$EngineDir = 'D:\UE_5.8',
@@ -45,6 +46,7 @@ if ($Team) {
     $TArgs = @("`"$UProject`"", "${Level}?game=/Script/FPG.FPGGameModeBase?FPGPlayMode=BattleTeam?FPGPlayMap=$Map", '-game', '-LiveCoding=false',
                '-windowed', '-ResX=1600', '-ResY=900', "-FPGMap=$Map", '-FPGTeamTest', "-FPGRoundTime=$RoundTime",
                "-FPGRoundsToWin=$RoundsToWin", '-nosplash', '-log=FPGTeamTest.log')
+    if ($MapShot) { $TArgs += '-FPGMapShot' }
     $Proc = Start-Process -FilePath $Exe -ArgumentList $TArgs -PassThru
     if (-not $Proc.WaitForExit($TimeoutSec * 1000)) { $Proc.Kill(); Write-Host 'TIMEOUT' -ForegroundColor Red; exit 1 }
     $Shots = @(Get-ChildItem $ShotDir -Filter 'FPG_TEAM_*.png' -ErrorAction SilentlyContinue)
@@ -64,6 +66,7 @@ $Args = @("`"$UProject`"", $Level, '-game', '-LiveCoding=false', '-windowed', '-
           "-FPGMap=$Map", '-FPGMatchTest', "-FPGBots=$Bots", "-FPGMatchTime=$MatchTime",
           '-nosplash', '-log=FPGMatchTest.log')
 if ($NoLab) { $Args += '-FPGNoLab' }
+if ($MapShot) { $Args += '-FPGMapShot' }
 
 $Proc = Start-Process -FilePath $Exe -ArgumentList $Args -PassThru
 if (-not $Proc.WaitForExit($TimeoutSec * 1000)) {

@@ -22,6 +22,7 @@ param(
     [string[]]$Missions = @('SC_A1_M1', 'SC_A1_M2', 'SC_A1_M3', 'SC_A1_M4'),
     [switch]$All,
     [switch]$God,
+    [switch]$MapShot,    # D-50: send team signals + capture full map (FPG_MAP_*.png)
     [switch]$RealTime,   # dialogue/camera blends at real speed + extra cinematic shots (D-46)
     [ValidateSet('', 'HAWKS', 'EAGLES')][string]$Faction = '',
     [string]$EngineDir = 'D:\UE_5.8',
@@ -49,6 +50,7 @@ foreach ($Id in $Missions) {
                '-game', '-LiveCoding=false', '-windowed', '-ResX=1600', '-ResY=900', "-FPGMap=$Map", '-FPGScenarioTest',
                '-nosplash', "-log=$LogName")
     if ($God) { $SArgs += '-FPGScenarioGod' }
+    if ($MapShot) { $SArgs += '-FPGMapShot' }
     if ($RealTime) { $SArgs += '-FPGScenarioRealTime' }
     if ($Faction) { $SArgs += "-FPGScenarioFaction=$Faction" }
     Write-Host "== $Id ($Map) ==" -ForegroundColor Cyan
