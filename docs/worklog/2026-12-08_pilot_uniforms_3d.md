@@ -61,3 +61,15 @@
 - `import_outfit.py`: mats.json 에 `camo` 가 있으면 부모를 `M_FPG_Camo` 로
 - `capture_pilots_mh.py` `FPG_CAP_OUTFIT_ONLY=1` → 사람(몸·얼굴·머리) 숨기고 옷만. `make_outfit.ps1 -Step Capture -OutfitOnly`
 - 결과 `SourceArt/Characters/Outfits/LANCER_HAWKS_outfit_only_v2.png`
+
+## 3차 — 스스로 찾은 어색한 곳 고치기 (12-09)
+- 요청: "스스로 이상하다고 생각한 부분들 먼저 고쳐봐."
+- 부대 색이 언리얼 조명에서 형광처럼 튐 → 어둡게 누른 `teamdk`(HAWKS `#1A3558` / EAGLES `#5E2320`)를 스카프·헬멧 줄·바지 옆줄·모자 띠에. 패치는 그대로 `team`
+- 스카프: 둥근 관 고리 → 목에 세운 납작한 천 띠 + 앞에서 V 로 여민 끝자락
+- 산소마스크: 반구 덩어리 → 코 쪽이 좁은 물방울 단면 컵 + 앞 밸브
+- 조끼: 등판 가로 웨빙 4줄, 생존 키트 주머니, 가슴 무전기 주머니, 앞 주머니 덮개
+- 부츠: 띄움 0.03 → 0.026, 발끝 앞뒤 늘림 0.6 → 0.45 (더 줄이면 발가락이 뚫림)
+- 제복: 라펠을 띠로 얹던 것 → 재킷 면 자체를 깃 재질(공단 광택)로, V 가장자리 점을 곧은 선에 맞춰 톱니 제거 · 재킷 뒷깃(`collar(back_only=)`)으로 흰 셔츠 깃 고리 가림, 셔츠 깃 낮춤 · 넥타이를 곧게 늘어진 한 장(끝 뾰족)으로 · 재킷 뒷자락을 엉덩이에서 수직으로 떨어지게, 사타구니 제외 범위가 뒤 엉덩이까지 뚫던 것 고침 · 바지 허벅지까지 여유
+- `import_outfit.py`: `team*` 키 모두 부대 이름을 붙인 인스턴스
+- 결과 `SourceArt/Characters/Outfits/LANCER_HAWKS_outfit_only_v3.png`
+- 남은 것: 제복 소매 점박이(피부 밖 맞춤 잔여물), 무릎 울퉁불퉁, 부츠가 여전히 앞으로 긴 편, 스키닝 없음

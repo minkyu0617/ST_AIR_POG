@@ -84,7 +84,7 @@ def import_one(stem):
         if spec is None:
             log(f"{stem}: slot {sn} 색 정보 없음")
             continue
-        sm.set_material(i, material(f"{key}_{team}" if key == "team" else key, spec))
+        sm.set_material(i, material(f"{key}_{team}" if key.startswith("team") else key, spec))
     unreal.EditorAssetLibrary.save_loaded_asset(sm)
     b = sm.get_bounding_box()
     log(f"imported {path} slots={len(slots)} bounds min={b.min} max={b.max}")
