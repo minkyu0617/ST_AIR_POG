@@ -42,6 +42,8 @@ def log(m):
 # 액터 원점에 그대로 놓으면 맞음. 메타휴먼 기본 옷(ChaosCloth)은 숨김.
 OUTFIT = os.environ.get("FPG_CAP_OUTFIT", "").strip()
 HIDE_HAIR = os.environ.get("FPG_CAP_HIDEHAIR") == "1"
+# FPG_CAP_OUTFIT_ONLY=1 — 사람은 숨기고 옷만 (사용자 "의상을 바로 입혀보지 말고 의상 따로 렌더링해서 확인", 2026-12-08)
+OUTFIT_ONLY = os.environ.get("FPG_CAP_OUTFIT_ONLY") == "1"
 
 
 def apply_outfit(actor):
@@ -73,6 +75,10 @@ def apply_outfit(actor):
         if unreal.EditorAssetLibrary.does_asset_exist(mp):
             smc.set_material(i, unreal.load_asset(mp))
         log(f"slot {i} {sn}: {cur.get_name() if cur else None} → {mp}")
+    if OUTFIT_ONLY:
+        for c in actor.get_components_by_class(unreal.PrimitiveComponent):
+            c.set_visibility(False, True)
+        log("사람 숨김 — 옷만 촬영")
     log(f"의상 {OUTFIT} 입힘")
 
 

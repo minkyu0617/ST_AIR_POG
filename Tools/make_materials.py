@@ -630,6 +630,51 @@ return lerp(B, c, step(0.5, On));
     finish(m, n)
 
 
+# ── M_FPG_Camo — 디지털(픽셀) 위장 무늬, 조종사 비행복 (D-52, 2026-12-08) ─────────────
+# 텍스처·UV 없이 메시 로컬 좌표(cm)를 CellSize 칸으로 잘라 3D 픽셀을 만들고, 칸 중심에서 잰
+# 두 겹 값 잡음(큰 얼룩 + 잔 얼룩)을 문턱으로 4색에 나눔 → 표면에선 네모 픽셀 얼룩으로 보임.
+# 색 4개·칸 크기·얼룩 크기는 재질 인스턴스 파라미터 (값은 blender_outfit.py CAMO → _mats.json → import_outfit.py).
+def build_camo():
+    n = "M_FPG_Camo"
+    m = new_material(n)
+    c1 = vec(m, "Color", (0.03, 0.035, 0.03, 1), -900, 0)      # 바탕 (가장 넓음)
+    c2 = vec(m, "Color2", (0.05, 0.055, 0.045, 1), -900, 120)
+    c3 = vec(m, "Color3", (0.015, 0.017, 0.016, 1), -900, 240)
+    c4 = vec(m, "Color4", (0.08, 0.085, 0.075, 1), -900, 360)
+    cell = scal(m, "CellSize", 1.4, -900, 480)
+    blob = scal(m, "BlobSize", 9.0, -900, 560)
+    rough = scal(m, "Roughness", 0.85, -900, 640)
+    spec = scal(m, "Specular", 0.3, -900, 720)
+    lp = node(m, unreal.MaterialExpressionLocalPosition, -900, 820)
+    code = """
+#define fpg_h3(q) frac(sin(dot((q), float3(12.9898, 78.233, 37.719))) * 43758.5453)
+float3 c = (floor(P / max(Cell, 0.2)) + 0.5) * max(Cell, 0.2);
+float v[2];
+[unroll] for (int o = 0; o < 2; o++) {
+    float3 x = c / (max(Blob, 1.0) * (o == 0 ? 1.0 : 0.42)) + o * 17.3;
+    float3 i = floor(x); float3 f = frac(x); f = f * f * (3.0 - 2.0 * f);
+    float a = lerp(fpg_h3(i), fpg_h3(i + float3(1, 0, 0)), f.x);
+    float b = lerp(fpg_h3(i + float3(0, 1, 0)), fpg_h3(i + float3(1, 1, 0)), f.x);
+    float d = lerp(fpg_h3(i + float3(0, 0, 1)), fpg_h3(i + float3(1, 0, 1)), f.x);
+    float e = lerp(fpg_h3(i + float3(0, 1, 1)), fpg_h3(i + float3(1, 1, 1)), f.x);
+    v[o] = lerp(lerp(a, b, f.y), lerp(d, e, f.y), f.z);
+}
+float t = v[0] * 0.68 + v[1] * 0.32;
+float3 col = C1;
+col = t > 0.56 ? C2 : col;
+col = t < 0.38 ? C3 : col;
+col = (v[1] > 0.74 && t > 0.45) ? C4 : col;
+#undef fpg_h3
+return col;
+"""
+    base = custom(m, code, [("P", lp, ""), ("Cell", cell, ""), ("Blob", blob, ""),
+                            ("C1", c1, ""), ("C2", c2, ""), ("C3", c3, ""), ("C4", c4, "")], F3, -400, 0)
+    MEL.connect_material_property(base, "", MP.MP_BASE_COLOR)
+    MEL.connect_material_property(rough, "", MP.MP_ROUGHNESS)
+    MEL.connect_material_property(spec, "", MP.MP_SPECULAR)
+    finish(m, n)
+
+
 ONLY = [s.strip().lower() for s in os.environ.get("FPG_MAT_ONLY", "").split(",") if s.strip()]
 
 
@@ -637,7 +682,7 @@ def main():
     if not EAL.does_directory_exist(PATH):
         EAL.make_directory(PATH)
     for build in (build_surface, build_aircraft, build_aircraft_tex, build_glow, build_glass, build_flame, build_water, build_terrain, build_ground, build_building,
-                  build_facade, build_window, build_foliage):
+                  build_facade, build_window, build_foliage, build_camo):
         # FPG_MAT_ONLY=flame,glow — 일부만 다시 만들기 (나머지 .uasset 을 건드리지 않음)
         if ONLY and build.__name__[len("build_"):] not in ONLY:
             continue

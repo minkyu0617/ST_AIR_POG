@@ -53,3 +53,11 @@
 - 고침: `Tools/metahuman/capture_pilots_mh.py` (`FPG_CAP_OUTFIT`·`FPG_CAP_HIDEHAIR`, `apply_outfit`)
 - 에셋: `Content/FPG/Characters/Scenario/Outfits/` · `SourceArt/Characters/Outfits/`
 - 문서: `docs/14_open_questions.md` D-52 · `FPG.md` §1·§5
+
+## 2차 — 어두운 디지털 위장 · 옷만 촬영 (같은 날)
+- 요청: "너무 촌스러워보여. 비행복을 좀 더 어두운 색감으로 해줘. 디지털복으로 해도 괜찮아." · "의상을 바로 입혀보지 말고 의상 따로 렌더링해서 확인할 수 있게 해줘."
+- 새 재질 `M_FPG_Camo` (`Tools/make_materials.py` `build_camo`, `-Only camo`): 메시 로컬 좌표(cm)를 `CellSize`(1.1) 칸으로 잘라 칸 중심에서 큰 얼룩(`BlobSize` 7)+잔 얼룩 값 잡음 → 4색. UV·텍스처 없이 픽셀 위장
+- 색: 비행복 `#2C302A/#3C4136/#191B18/#4A4F42`, G-슈트 한 단계 더 어둡게, 조끼 `#1F2220`, 띠 `#141615`, 장갑 `#2B2622`, 헬멧 `#3A3E40`(건메탈)
+- `import_outfit.py`: mats.json 에 `camo` 가 있으면 부모를 `M_FPG_Camo` 로
+- `capture_pilots_mh.py` `FPG_CAP_OUTFIT_ONLY=1` → 사람(몸·얼굴·머리) 숨기고 옷만. `make_outfit.ps1 -Step Capture -OutfitOnly`
+- 결과 `SourceArt/Characters/Outfits/LANCER_HAWKS_outfit_only_v2.png`

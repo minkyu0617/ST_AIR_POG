@@ -47,28 +47,36 @@ def lin(h):
 
 # 2D 시안과 같은 색 (Main.dc.html · Dress.dc.html)
 TEAM_HEX = {"HAWKS": "#2F7BE0", "EAGLES": "#D9473B"}[TEAM]
+# 디지털 위장 4색 (바탕·밝은 얼룩·어두운 얼룩·잔 얼룩) + 픽셀 크기·얼룩 크기(cm) — 언리얼 M_FPG_Camo
+CAMO = {
+    "suit": (["#2C302A", "#3C4136", "#191B18", "#4A4F42"], 1.1, 7.0),
+    "gsuit": (["#262A24", "#363B31", "#161816", "#43483C"], 1.1, 7.0),
+}
+
 PAL = {
     # 키: (sRGB, 거칠기, 금속도)
-    "suit": ("#8A8F6E", 0.85, 0.0),       # 세이지 비행복
-    "suitdk": ("#5F6449", 0.85, 0.0),
-    "vest": ("#6A6E4E", 0.8, 0.0),        # 서바이벌 조끼
-    "pouch": ("#565A3E", 0.8, 0.0),
-    "gsuit": ("#5A5F48", 0.8, 0.0),
-    "strap": ("#2E3226", 0.7, 0.0),       # 하네스 띠
+    # 비행 시 세트 — 2차(2026-12-08 사용자 "촌스러워보여. 더 어두운 색감, 디지털복도 괜찮아"):
+    # 세이지·올리브 → 어두운 차콜·올리브 계열, 비행복·G-슈트는 디지털 위장(CAMO), 조끼·띠는 무광 검정에 가깝게
+    "suit": ("#30342E", 0.88, 0.0),       # 비행복 (언리얼에선 CAMO 무늬, 이 색은 블렌더 미리보기·바탕)
+    "suitdk": ("#23261F", 0.88, 0.0),
+    "vest": ("#1F2220", 0.82, 0.0),       # 서바이벌 조끼 — 무광 검정 계열
+    "pouch": ("#272A25", 0.82, 0.0),
+    "gsuit": ("#2A2E27", 0.85, 0.0),
+    "strap": ("#141615", 0.75, 0.0),      # 하네스 띠
     "chrome": ("#B8C0C8", 0.25, 1.0),     # 버클·지퍼 손잡이
     "zip": ("#25271F", 0.6, 0.0),
-    "glove": ("#6B4A2E", 0.55, 0.0),      # 갈색 가죽
+    "glove": ("#2B2622", 0.6, 0.0),       # 짙은 가죽 (2차: 밝은 갈색 → 거의 검정)
     "boot": ("#1E1C1A", 0.45, 0.0),
     "sole": ("#111111", 0.9, 0.0),
-    "helmet": ("#C9CCC6", 0.35, 0.0),     # 은백색 셸 (참고 사진)
-    "helmetdk": ("#4A4C3C", 0.6, 0.0),
-    "leather": ("#5A3A22", 0.6, 0.0),     # 고글 끈
+    "helmet": ("#3A3E40", 0.5, 0.0),      # 헬멧 셸 — 2차: 은백 → 무광 건메탈
+    "helmetdk": ("#1E2022", 0.6, 0.0),
+    "leather": ("#2A2420", 0.6, 0.0),     # 고글 끈
     "lens": ("#1C2A33", 0.08, 0.6),
     "mask": ("#3C3F44", 0.5, 0.0),
     "hose": ("#2E3034", 0.6, 0.0),
     "team": (TEAM_HEX, 0.6, 0.0),
-    "tag": ("#6B4A2E", 0.6, 0.0),          # 가죽 명찰
-    "tagtext": ("#F1E3C8", 0.5, 0.0),
+    "tag": ("#1E201D", 0.7, 0.0),          # 명찰 — 2차: 어두운 바탕
+    "tagtext": ("#B9C0B4", 0.6, 0.0),
     "navy": ("#16233F", 0.7, 0.0),         # LAF 기 바탕
     "white": ("#EAF1F8", 0.7, 0.0),
     "red": ("#B5302A", 0.7, 0.0),
@@ -76,7 +84,7 @@ PAL = {
     "patchbk": ("#1C1E22", 0.8, 0.0),
     "jacket": ("#5A6650", 0.55, 0.0),      # 세이지 그린 나일론 재킷
     "rib": ("#1E2024", 0.9, 0.0),          # 니트 깃·소매·밑단
-    "pocket": ("#46503D", 0.6, 0.0),
+    "pocket": ("#22251F", 0.8, 0.0),
     "pen": ("#C8CCD0", 0.3, 1.0),
     # 수여식 제복
     "dress": ("#141C2E", 0.6, 0.0),
@@ -1174,7 +1182,9 @@ bpy.ops.export_scene.fbx(filepath=fbx, use_selection=True, object_types={"MESH"}
                          mesh_smooth_type="FACE", add_leaf_bones=False, bake_anim=False)
 used = sorted({s.material.name[2:] for o in OUT_OBJS for s in o.material_slots if s.material})
 with open(os.path.join(OUT, f"{NAME}_{SET}_{TEAM}_mats.json"), "w", encoding="utf-8") as f:
-    json.dump({f"M_{k}": {"color": lin(PAL[k][0]), "roughness": PAL[k][1], "metallic": PAL[k][2]} for k in used}, f, indent=1)
+    json.dump({f"M_{k}": dict({"color": lin(PAL[k][0]), "roughness": PAL[k][1], "metallic": PAL[k][2]},
+                             **({"camo": [lin(h) for h in CAMO[k][0]], "cell": CAMO[k][1], "blob": CAMO[k][2]} if k in CAMO else {}))
+               for k in used}, f, indent=1)
 log(f"wrote {fbx} objects={len(OUT_OBJS)} mats={used}")
 # 언리얼용: 한 메시로 합쳐 내보냄 (조각마다 스태틱 메시 에셋이 생기지 않게). 재질 슬롯 이름 M_<키> 는 그대로.
 bpy.ops.object.join()

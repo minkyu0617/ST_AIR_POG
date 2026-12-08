@@ -20,6 +20,7 @@ param(
     [string]$EngineDir = 'D:\UE_5.8',
     [string]$Blender = 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe',
     [int]$Turn = 4,
+    [switch]$OutfitOnly,   # 사람을 숨기고 옷만 촬영 (FPG_Pilot_<이름>_<세트>_only_turn_*.png)
     [int]$TimeoutSec = 1800
 )
 $ErrorActionPreference = 'Stop'
@@ -57,7 +58,9 @@ if ($All -or $Step -contains 'Import') {
 if ($All -or $Step -contains 'Capture') {
     foreach ($S in $Sets) {
         # 인물마다·세트마다 에디터를 새로 띄움 (한 세션에서 여러 번 찍으면 머리카락·옷이 빠지는 일이 있었음)
-        $env:FPG_CAP_LIST = "${Name}_$S=$Asset.MHC_$Name"
+        $Tag = $(if ($OutfitOnly) { "${Name}_${S}_only" } else { "${Name}_$S" })
+        $env:FPG_CAP_LIST = "$Tag=$Asset.MHC_$Name"
+        $env:FPG_CAP_OUTFIT_ONLY = $(if ($OutfitOnly) { '1' } else { '0' })
         $env:FPG_CAP_WARMUP = '20'; $env:FPG_CAP_WAIT = '70'; $env:FPG_CAP_EV = '0'; $env:FPG_CAP_FACEONLY = '0'
         $env:FPG_CAP_TURN = "$Turn"; $env:FPG_CAP_PITCHES = '0'
         $env:FPG_CAP_OUTFIT = "/Game/FPG/Characters/Scenario/Outfits/SM_${Name}_${S}_$Team.SM_${Name}_${S}_$Team"
@@ -65,5 +68,5 @@ if ($All -or $Step -contains 'Capture') {
         $env:FPG_CAP_HIDEHAIR = $(if ($S -in @('flight', 'dress')) { '1' } else { '0' })
         Invoke-Editor (Join-Path $PSScriptRoot 'capture_pilots_mh.py') 'FPGOutfitCap.log'
     }
-    Remove-Item Env:FPG_CAP_OUTFIT, Env:FPG_CAP_HIDEHAIR -ErrorAction SilentlyContinue
+    Remove-Item Env:FPG_CAP_OUTFIT, Env:FPG_CAP_HIDEHAIR, Env:FPG_CAP_OUTFIT_ONLY -ErrorAction SilentlyContinue
 }

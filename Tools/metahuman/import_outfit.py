@@ -12,6 +12,7 @@ import unreal
 
 DEST = "/Game/FPG/Characters/Scenario/Outfits"
 BASE = "/Game/FPG/Materials/M_FPG_Surface"
+CAMO_BASE = "/Game/FPG/Materials/M_FPG_Camo"   # 디지털 위장 (mats.json 에 "camo" 가 있는 키)
 WORK = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir()), "OutfitWork")
 AT = unreal.AssetToolsHelpers.get_asset_tools()
 MEL = unreal.MaterialEditingLibrary
@@ -27,9 +28,16 @@ def material(key, spec):
     path = f"{DEST}/Materials/{name}"
     mi = unreal.load_asset(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else \
         AT.create_asset(name, f"{DEST}/Materials", unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
-    MEL.set_material_instance_parent(mi, unreal.load_asset(BASE))
+    camo = spec.get("camo")
+    MEL.set_material_instance_parent(mi, unreal.load_asset(CAMO_BASE if camo else BASE))
     c = spec["color"]
     MEL.set_material_instance_vector_parameter_value(mi, "Color", unreal.LinearColor(c[0], c[1], c[2], 1.0))
+    if camo:
+        for k, cc in enumerate(camo):
+            MEL.set_material_instance_vector_parameter_value(mi, "Color" if k == 0 else f"Color{k + 1}",
+                                                             unreal.LinearColor(cc[0], cc[1], cc[2], 1.0))
+        MEL.set_material_instance_scalar_parameter_value(mi, "CellSize", float(spec.get("cell", 1.4)))
+        MEL.set_material_instance_scalar_parameter_value(mi, "BlobSize", float(spec.get("blob", 9.0)))
     MEL.set_material_instance_scalar_parameter_value(mi, "Roughness", float(spec["roughness"]))
     MEL.set_material_instance_scalar_parameter_value(mi, "Metallic", float(spec["metallic"]))
     MEL.set_material_instance_scalar_parameter_value(mi, "Specular", 0.4)
