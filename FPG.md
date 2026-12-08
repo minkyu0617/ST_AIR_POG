@@ -223,6 +223,7 @@
 
 - [x] ~~우주 맵~~ → 2026-12-05 (D-36). `MAP_SPACE` — 별·성운·링 행성·소행성대(충돌)·난파 중계소, 팀전 거점 `SPC_BASE_RED`(Y −4.6 km)·`SPC_BASE_BLUE`(Y +4.6 km). 코드 `Source/FPG/World/FPGMapSpace.cpp`, 촬영 `.\Tools\capture_maps.ps1 -Maps MAP_SPACE` (10장: 8_nebula·9_star 추가), 콘솔 `FPGLoadMap MAP_SPACE`
 - [ ] 우주 맵 남은 것 (D-36 미결정·한계) — 정거장 충돌 · 성운 비눗방울 느낌(볼류메트릭/파티클) · 불투명 발광이 10 km 너머에서 검게 그려지는 원인 · 출시 모드 · 우주 BGM
+- [ ] **배경음악** (D-52) — 계획서 [22](docs/22_bgm_plan.md) 37곡(1차 18곡). **생성 도구 선택 대기** (Suno 수동 / ElevenLabs 를 AI_BGM 으로 자동). 대장이 2026-12-08 "옷 디자인부터" 로 보류 — 고르기 전엔 크레딧 쓰는 생성 금지
 
 - [x] ~~시나리오 모드 기획 · 뼈대 (3막 12미션, 해금·진행 저장·브리핑/컷신·결과)~~ → 2026-12-07 (D-42). 기획 [19](docs/19_scenario_mode.md), 표 `DT_Scenario`·`DT_ScenarioCast`·`DT_ScenarioLine`, 자동 실행 `.\Tools\run_scenario.ps1`, 정리 [worklog](docs/worklog/2026-12-07_scenario_mode.md)
 - [x] ~~시나리오 미션 수 확인~~ → 2026-12-07 D-43 사용자 구상으로 **Season 3 · 13 Episodes(5·4·4)**. 주인공 잭·제인·1군/2군·진급/훈장, 정리 [worklog](docs/worklog/2026-12-07_scenario_jack.md)
