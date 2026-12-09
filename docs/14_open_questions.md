@@ -462,6 +462,7 @@ UBT가 생성한 `.vsconfig`의 요구 컴포넌트(`Component.Unreal.Ide`, `Com
 | 2026-08-10 | D-04 | `Space` 홀드 중 **자동 스로틀 유지** | [위 D-04](#d-04-space-홀드-중-가속-처리-) |
 | 2026-08-11 | D-14 | 레벨 곡선 = `RequiredXP` 앵커 유지 + 누적 재계산 (총 88,340 XP) | [위 D-14](#d-14-레벨-곡선-산출--requiredxp-vs-cumulativexp-열-충돌-) |
 | 2026-08-12 | D-16 | 비행 속도 단위 100배 오류 발견 → **거리 계열 값 전부 ×100** | [위 D-16](#d-16-비행-속도-단위-100배-오류-) |
+| 2026-12-09 | D-55 | 타이틀 화면 — 키아트 배경(BATTLE·DAWN·SPACE 설정) · 큰 제목/LAF · 부제 띠 · PRESS START · 저작권 줄 (잠정, 방향 선택 대기) | [위 D-55](#d-55-타이틀초기-화면--키아트-배경--큰-제목--부제-띠--press-start--저작권-줄--잠정-적용--배경-방향-선택-대기-2026-12-09) |
 | 2026-12-04 | D-30 | 경기 흐름 전 단계 — 부팅·타이틀·오프라인 방 로비·카운트다운·일시정지·결과/다시 하기·보상(Sky Coin 키 2개)·세이브 v2·튜토리얼 (잠정) | [위 D-30](#d-30-경기-흐름-전-단계--부팅타이틀로비카운트다운일시정지결과보상튜토리얼--잠정-적용--플레이테스트m3-때-재검토) |
 | 2026-12-04 | D-07 | 게임 제목 `Legend of the Air Force` (사용자 결정, 상표 확인 전) — 문자열 테이블 `GAME_TITLE` | [위 D-07](#d-07-게임-제목-확정--사용자-결정--상표-확인-전) |
 | 2026-12-04 | D-28 | 홈 화면(메인 메뉴) — 출격·개인 설정·환경 설정, 프로필 세이브, 홈 → 경기 URL 옵션 (잠정) | [위 D-28](#d-28-홈-화면메인-메뉴--출격개인-설정환경-설정--잠정-적용--진행도m2멀티m3-때-확장) |
@@ -781,6 +782,16 @@ UBT가 생성한 `.vsconfig`의 요구 컴포넌트(`Component.Unreal.Ide`, `Com
 | **한계** | ⚠️ 빌드·자동 촬영(`run_match.ps1 -HudShot`)만 확인, **사람이 직접 해 본 적 없음** · 수치(0.8 초·0.3 초·60°·×0.6)는 감으로 정한 첫 값 · 효과는 전부 엔진 기본 도형 블록아웃(M2 에 나이아가라 이펙트로 교체) · 군집 드론은 여전히 발사 순간 최근접 적 즉시 지정(단계 록온 안 씀) · 패드 진동 없음 · 추적음은 기존 UI 효과음 재사용 |
 | **미결정** | ① 록온 시간 0.8 초가 맞는지(사용자에게 질문 중 — 시각만 바꾸고 즉시 록온 유지 안도 있음) ② 군집 드론도 단계 록온을 쓸지 ③ 조준경 중 선회 감도 낮출지 ④ 전용 효과음(추적 삑·록온 확인·경고) 제작 |
 | **영향 문서** | [03 C-5](03_controls_input_spec.md) · [06 §6.10](06_combat_items.md) · [17](17_data_schema.md) `DT_CombatTuning` · 코드 `Source/FPG/UI/FPGHudCombat.cpp`(신규) · `FPGHudWidget.*` · `Gameplay/FPGLoadoutComponent.*`(TickLock) · `FPGCombatActors.*`(AFPGFx) · `Flight/FPGAircraftPawn.*`(조준 시야각·반동) · 작업 정리 [worklog/2026-12-09_weapon_item_fx](worklog/2026-12-09_weapon_item_fx.md) |
+
+### D-55. 타이틀(초기) 화면 — 키아트 배경 · 큰 제목 · 부제 띠 · PRESS START · 저작권 줄 🟡 **잠정 적용 · 배경 방향 선택 대기** (2026-12-09)
+| | |
+|---|---|
+| **문제** | 사용자 요청(2026-12-09): "초기화면 몇가지 시안 만들어봤어. 이런 구성으로 초기화면 다시 구성해줘" + 시안 4장 (① 도심 상공 공중전 + L.A.F. ② 같은 배경 + LEGEND / OF THE / AIR FORCE + 부제 ③ 새벽 이착륙장 + 엠블럼 + 금속 글자 ④ 우주 이착륙장 + 같은 구성). 기존 타이틀은 홈과 같은 그린 새벽 하늘 + 왼쪽 정렬 제목 + "아무 키나 누르세요" |
+| **결정** | ① **배경은 키아트 그림**(`/Game/FPG/UI/Title/T_FPG_TitleArt_<STYLE>`) — 지금은 **대장 시안 그림에서 글자 자리만 지운 임시 배경**(`Tools/make_title_art.py`: 제목·엠블럼·안내·저작권·워터마크 자리를 주변 색으로 메움 → 1920×1080) ② **방향 3개를 설정으로 고름**: `Config/DefaultGame.ini [FPG.Title] Style = BATTLE / DAWN / SPACE`, 로고 `Logo = FULL`(LEGEND / OF THE / AIR FORCE + 부제 띠) / `SHORT`(약칭 LAF + 전체 제목 띠). 기본 BATTLE·FULL(대장 선택 전 임시) ③ **제목은 여전히 `GAME_TITLE` 하나**에서 — 줄 나눔(가운데 작은 단어 OF THE 를 작은 줄로)과 약칭(큰 단어 머리글자 = LAF)은 코드가 제목에서 계산. 약칭은 D-07 메모대로 점 없는 LAF(시안 ①의 L.A.F. 와 다름) ④ 새 문자열: `TITLE_TAGLINE` "THE ULTIMATE COMBAT FLIGHT SIMULATOR", `TITLE_PRESS_START` "PRESS START TO ENGAGE", `COPYRIGHT_NOTICE` "© 2026 BS STUDIO. ALL RIGHTS RESERVED." ⑤ 연출: 로고·안내 0.8 초 떠오름, 배경 25 초에 4% 천천히 다가옴, PRESS START 2 초 주기 숨쉬기(시안의 "with soft pulse" 는 표시 문구가 아니라 연출 지시로 봄), 전투 시안은 안내 위아래 반짝이 선, 이착륙장 시안은 서리 유리 판 + 엠블럼(날개 달린 별, 코드로 그린 오리지널 도안) ⑥ 촬영 `Tools/capture_title.ps1` (`-FPGTitleShot -FPGTitleStyle= -FPGTitleLogo=`) |
+| **근거** | 시안 4장의 공통 구성을 그대로 따름. 글자를 그림에 굽지 않고 게임이 그려야 제목·언어·저작권 표기를 문자열 테이블 한 곳에서 바꿀 수 있음(D-07·D-13). 시안 속 "AEROCOM STUDIOS"·"2024" 는 이미지 생성기가 넣은 임시 문구로 보고 쓰지 않음 |
+| **한계** | ⚠️ 배경은 **임시** — 시안 원본이 1408×768 이라 1080p 에서 조금 흐리고, 지운 자리(제목 뒤)는 뭉갠 빛으로 메워 제목이 덮음. 이미지 생성기 결과물이라 **전투 시안의 기체가 실존 기체(F-22·F-35)와 닮음** — 출시 키아트로 쓰기 전 라이선스 문제 확인 필요(2026-12-04 메모와 같은 이유). 글꼴은 엔진 기본 Roboto(Black·BoldCondensed·Medium) — 시안의 베벨·크롬 그라데이션 글자는 아직 못 냄(글꼴 머티리얼 필요) |
+| **미결정** | ① **배경 방향**(전투 / 새벽 이착륙장 / 우주) — 대장 선택 대기 ② 로고 FULL vs SHORT(LAF) ③ **저작권 줄의 스튜디오 표기·연도** — "BS STUDIO" 는 저장소 폴더명에서 따온 추정, 대장 확인 필요 ④ 부제 "THE ULTIMATE COMBAT FLIGHT SIMULATOR" 유지 여부(게임은 아케이드라 "SIMULATOR" 가 맞는지) ⑤ 최종 키아트(고해상도·글자 없는 원본) 제작 방법 |
+| **영향 문서** | [09 §9.1](09_ui_ux_flow.md) · 코드 `Source/FPG/UI/FPGTitleWidget.*` · `Modes/FPGFrontEndGameMode.cpp`(-FPGTitleShot) · `Content/Strings/FPGStrings.csv` · `Config/DefaultGame.ini` · `Tools/make_title_art.py` · `import_title_art.ps1` · `capture_title.ps1` · 원본 `SourceArt/UI/TitleMockups`·`TitleArt` · 작업 정리 [worklog/2026-12-09_title_screen](worklog/2026-12-09_title_screen.md) |
 
 ## 설계 검토 시 확인된 원안의 공백 (요약)
 
