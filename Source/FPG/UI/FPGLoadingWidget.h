@@ -110,6 +110,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<class UVerticalBox> SeasonCard;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> SeasonKicker;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> SeasonTitle;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> EpisodeKicker;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> TitleText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> SubtitleText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> StageText;
