@@ -61,13 +61,9 @@ namespace
 	// 미니맵 (좌하단). D-51 — 옆 고도 테이프는 오른쪽 계기 테이프로 옮겼습니다.
 	constexpr float MinimapSize = 260.f;
 
-	// 계기 테이프 (D-51) — 속도(왼쪽)·고도(오른쪽). 중앙 60% 경계 바로 바깥에 붙입니다 (docs/09 §9.4).
-	constexpr float GaugeTapeWidth = 84.f;
-	constexpr float GaugeTapeHeight = 340.f;   // 아래 부스트 줄이 미니맵(위 772px)에 닿지 않게
-	constexpr float GaugeTapeGap = 14.f;            // 60% 경계와 테이프 안쪽 가장자리 사이
-	constexpr float SpeedTapeStep = 50.f;           // 눈금 50 km/h, 글자 100 마다
-	constexpr float AltTapeStep = 50.f;             // 눈금 50 m, 글자 100 마다
-	constexpr float TapeStepsVisible = 8.f;         // 테이프 높이에 보이는 눈금 칸 수
+	// 속도·고도 수치 (D-55) — 상단 가운데 판(비행 거리·점수판·미션 목표) 양옆. 큰 숫자 세로 가운데 y.
+	constexpr float TopReadoutY = 50.f;
+	constexpr float TopReadoutGap = 30.f;   // 가운데 판 가장자리와 숫자 사이
 
 	// 아군 현황 (D-53) — 왼쪽 가장자리, 속도 테이프 바깥
 	constexpr float RosterCardWidth = 214.f;
@@ -504,8 +500,9 @@ void UFPGHudWidget::SetBestRecordKm(float InBestKm)
 	BestKm = InBestKm;
 }
 
-void UFPGHudWidget::SetDistancePanelVisible(bool bVisible)
+void UFPGHudWidget::SetDistancePanelVisible(bool bVisible, float InTopCenterHalfWidth)
 {
+	if (InTopCenterHalfWidth > 0.f) { TopCenterHalfWidth = InTopCenterHalfWidth; }
 	bDistancePanelHidden = !bVisible;
 	if (DistancePanel) { DistancePanel->SetVisibility(bVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed); }
 }
@@ -973,116 +970,74 @@ namespace
 		Poly(Out, Layer, Geo, { Pos, Pos + FVector2f(Size.X, 0.f), Pos + Size, Pos + FVector2f(0.f, Size.Y), Pos }, Color, Thickness);
 	}
 
-	/**
-	 * 세로 계기 테이프 하나 (D-51). bLeft = 화면 왼쪽(눈금이 오른쪽 = 화면 가운데를 향함).
-	 * 현재값 상자는 가운데 쪽으로 뾰족하게 — 눈이 조준점에서 옆으로만 움직이면 읽힙니다.
-	 */
-	void DrawTape(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geo, float X, float Top, bool bLeft,
-		float Value, float Step, const TCHAR* Title, const TCHAR* Unit, bool bKiloLabels, const FLinearColor& Accent)
-	{
-		const float W = GaugeTapeWidth, H = GaugeTapeHeight;
-		const float Cy = Top + H * 0.5f;
-		const float PxPerUnit = H / (Step * TapeStepsVisible);
-		const float Inner = bLeft ? X + W : X;
-		const float Dir = bLeft ? -1.f : 1.f;   // 눈금이 안쪽 가장자리에서 바깥으로 자라는 방향
-
-		Box(Out, Layer, Geo, FVector2f(X, Top), FVector2f(W, H), Hex(TEXT("04101C"), 0.28f));
-		Line(Out, Layer + 1, Geo, FVector2f(Inner, Top), FVector2f(Inner, Top + H), Gauge(), 2.f);
-
-		const int32 First = FMath::CeilToInt((Value - Step * TapeStepsVisible * 0.5f) / Step);
-		const int32 Last = FMath::FloorToInt((Value + Step * TapeStepsVisible * 0.5f) / Step);
-		for (int32 i = FMath::Max(First, 0); i <= Last; ++i)
-		{
-			const float V = i * Step;
-			const float Y = Cy - (V - Value) * PxPerUnit;
-			if (Y < Top + 4.f || Y > Top + H - 4.f || FMath::Abs(Y - Cy) < 26.f) { continue; }
-			const bool bNearBox = FMath::Abs(Y - Cy) < 38.f;   // 현재값 상자에 반쯤 가리는 글자는 생략
-			const bool bMajor = (i % 2 == 0);
-			Line(Out, Layer + 1, Geo, FVector2f(Inner, Y), FVector2f(Inner + Dir * (bMajor ? 18.f : 10.f), Y), bMajor ? Gauge() : GaugeDim(), 2.f);
-			if (bMajor && !bNearBox && Y - 12.f > Top && Y + 12.f < Top + H)
-			{
-				const FString Label = (bKiloLabels && V >= 1000.f) ? FString::Printf(TEXT("%.1fk"), V / 1000.f) : FString::Printf(TEXT("%d"), FMath::RoundToInt(V));
-				ShadowText(Out, Layer + 1, Geo, Label, FVector2f(bLeft ? Inner - 24.f : Inner + 24.f, Y), Numeric(20.f), GaugeDim(), bLeft ? 1.f : 0.f, 0.5f);
-			}
-		}
-
-		// 현재값 상자 — 바깥 끝 ~ 안쪽 가장자리 너머 뾰족한 꼬리
-		const float Outer = bLeft ? X - 14.f : X + W + 14.f;
-		const float Edge = Inner - Dir * 4.f;            // 상자 안쪽 모서리 (가장자리 너머 4px)
-		const float Tip = Inner - Dir * 16.f;            // 꼬리 끝
-		const float BoxL = FMath::Min(Outer, Edge), BoxR = FMath::Max(Outer, Edge);
-		Box(Out, Layer + 3, Geo, FVector2f(BoxL, Cy - 24.f), FVector2f(BoxR - BoxL, 48.f), GaugeBox());
-		Poly(Out, Layer + 4, Geo, { FVector2f(Outer, Cy - 24.f), FVector2f(Edge, Cy - 24.f), FVector2f(Tip, Cy), FVector2f(Edge, Cy + 24.f),
-			FVector2f(Outer, Cy + 24.f), FVector2f(Outer, Cy - 24.f) }, Accent, 2.5f);
-		const FString Now = FText::AsNumber(FMath::RoundToInt(Value)).ToString();
-		ShadowText(Out, Layer + 4, Geo, Now, FVector2f(BoxR - 8.f, Cy), Numeric(30.f), Ink(), 1.f, 0.5f);
-
-		// 제목 · 단위 (테이프 위) — "속도 km/h" / "고도 m", 바깥 가장자리에 맞춤
-		const FSlateFontInfo TitleFont = Font(20.f, "Bold");
-		const FSlateFontInfo UnitFont = Numeric(18.f);
-		const float TitleW = MeasureText(Title, TitleFont).X;
-		const float UnitW = MeasureText(Unit, UnitFont).X;
-		const float Ty = Top - 20.f;
-		if (bLeft)
-		{
-			ShadowText(Out, Layer + 1, Geo, Title, FVector2f(Outer, Ty), TitleFont, Gauge(), 0.f, 0.5f);
-			ShadowText(Out, Layer + 1, Geo, Unit, FVector2f(Outer + TitleW + 8.f, Ty), UnitFont, GaugeDim(), 0.f, 0.5f);
-		}
-		else
-		{
-			ShadowText(Out, Layer + 1, Geo, Unit, FVector2f(Outer, Ty), UnitFont, GaugeDim(), 1.f, 0.5f);
-			ShadowText(Out, Layer + 1, Geo, Title, FVector2f(Outer - UnitW - 8.f, Ty), TitleFont, Gauge(), 1.f, 0.5f);
-		}
-	}
 }
 
 void UFPGHudWidget::PaintGaugeTapes(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const
 {
+	// D-55 — 세로 테이프 대신 상단 비행 거리 판 양옆에 수치만 (대장 예시 이미지, 2026-12-09).
+	//   왼쪽: "속도  648" + 아래 "km/h" · 그 아래 부스트 / 오른쪽: "3,500 m" + 아래 "고도" · 그 아래 승강률
 	const FVector2f Size = FVector2f(Geo.GetLocalSize());
-	const float Top = Size.Y * 0.5f - GaugeTapeHeight * 0.5f;
-	// 중앙 60% 경계(가로 20%·80%) 바로 바깥 (docs/09 §9.4)
-	const float LeftX = Size.X * 0.2f - GaugeTapeGap - GaugeTapeWidth;
-	const float RightX = Size.X * 0.8f + GaugeTapeGap;
+	const float Cx = Size.X * 0.5f;
+	const float Half = FMath::Max(TopCenterHalfWidth, 120.f);
+	const float SpdR = Cx - Half - TopReadoutGap;   // 속도 수치 오른쪽 끝
+	const float AltL = Cx + Half + TopReadoutGap;   // 고도 수치 왼쪽 끝
+	const float NumY = TopReadoutY;                 // 큰 숫자 세로 가운데
+	const float SubY = NumY + 34.f;                 // 단위 · 이름 줄
 
-	// 부스트 중엔 속도 상자를 부스트 색으로, 낮은 고도(150 m 아래)는 고도 상자를 경고 색으로 — 색 + 깜빡임
-	const FLinearColor SpeedAccent = CachedBoostState == 1 ? Boost() : Gauge();
-	FLinearColor AltAccent = Gauge();
+	// 부스트 중엔 속도 숫자를 부스트 색, 낮은 고도(150 m 아래)는 고도 숫자를 경고 색 + 깜빡임
+	const FLinearColor SpeedC = CachedBoostState == 1 ? Boost() : Ink();
+	FLinearColor AltC = Ink();
 	if (CachedAltitudeM < 150.f)
 	{
-		AltAccent = HpCritical();
-		AltAccent.A = 0.6f + 0.4f * FMath::Abs(FMath::Sin(PaintTime * 5.f));
+		AltC = HpCritical();
+		AltC.A = 0.6f + 0.4f * FMath::Abs(FMath::Sin(PaintTime * 5.f));
 	}
-	DrawTape(Out, Layer, Geo, LeftX, Top, true, CachedSpeedKmh, SpeedTapeStep, TEXT("속도"), TEXT("km/h"), false, SpeedAccent);
-	DrawTape(Out, Layer, Geo, RightX, Top, false, CachedAltitudeM, AltTapeStep, TEXT("고도"), TEXT("m"), true, AltAccent);
+	const FSlateFontInfo NumFont = Numeric(52.f);
+	const FSlateFontInfo LabelFont = Font(20.f, "Bold");
+	const FSlateFontInfo UnitFont = Numeric(20.f);
 
-	// ── 속도 테이프 아래: 부스트 ──
+	// ── 속도 ──
+	const FString Spd = FText::AsNumber(FMath::RoundToInt(CachedSpeedKmh)).ToString();
+	const float SpdW = MeasureText(Spd, NumFont).X;
+	ShadowText(Out, Layer + 1, Geo, Spd, FVector2f(SpdR, NumY), NumFont, SpeedC, 1.f, 0.5f);
+	ShadowText(Out, Layer + 1, Geo, TEXT("속도"), FVector2f(SpdR - SpdW - 12.f, NumY - 6.f), LabelFont, Gauge(), 1.f, 0.5f);
+	ShadowText(Out, Layer + 1, Geo, TEXT("km/h"), FVector2f(SpdR, SubY), UnitFont, GaugeDim(), 1.f, 0.5f);
+
+	// ── 고도 ──
+	const FString Alt = FText::AsNumber(FMath::RoundToInt(CachedAltitudeM)).ToString();
+	const float AltW = MeasureText(Alt, NumFont).X;
+	ShadowText(Out, Layer + 1, Geo, Alt, FVector2f(AltL, NumY), NumFont, AltC, 0.f, 0.5f);
+	ShadowText(Out, Layer + 1, Geo, TEXT("m"), FVector2f(AltL + AltW + 8.f, NumY + 8.f), Numeric(24.f), GaugeDim(), 0.f, 0.5f);
+	ShadowText(Out, Layer + 1, Geo, TEXT("고도"), FVector2f(AltL + AltW + 8.f, SubY), LabelFont, Gauge(), 0.f, 0.5f);
+
+	// ── 속도 아래: 부스트 ──
 	{
-		// 테이프보다 바깥으로 넓게 (글자 "부스트 준비" 가 테이프 폭에 안 들어감)
-		const float Y = Top + GaugeTapeHeight + 22.f;
-		const float X0 = LeftX - 56.f;
-		const float BarW = LeftX + GaugeTapeWidth - X0;
+		const float Y = SubY + 30.f;
+		const float BarW = 170.f;   // 팀전 왼쪽 위 역할 판과 안 닿게 좁게 — 키 이름도 이 폭 안에
+		const float X0 = SpdR - BarW;
 		const FString State = CachedBoostState == 0 ? FString(TEXT("준비")) : FString::Printf(TEXT("%.1fs"), CachedBoostSeconds);
-		ShadowText(Out, Layer + 1, Geo, TEXT("부스트"), FVector2f(X0, Y), Font(20.f, "Bold"), Gauge(), 0.f, 0.5f);
-		ShadowText(Out, Layer + 1, Geo, State, FVector2f(X0 + BarW, Y), Numeric(20.f), CachedBoostState == 2 ? InkSub() : Ink(), 1.f, 0.5f);
-		const FVector2f BarPos(X0, Y + 18.f), BarSize(BarW, 8.f);
+		const FSlateFontInfo BoostFont = Font(18.f, "Bold");
+		ShadowText(Out, Layer + 1, Geo, TEXT("부스트"), FVector2f(X0, Y), BoostFont, Gauge(), 0.f, 0.5f);
+		const float KeyX = X0 + MeasureText(TEXT("부스트"), BoostFont).X + 8.f;
+		ShadowText(Out, Layer + 1, Geo, State, FVector2f(SpdR, Y), Numeric(18.f), CachedBoostState == 2 ? InkSub() : Ink(), 1.f, 0.5f);
+		const FVector2f BarPos(X0, Y + 16.f), BarSize(BarW, 6.f);
 		Box(Out, Layer, Geo, BarPos, BarSize, GaugeBox());
 		Box(Out, Layer + 1, Geo, BarPos, FVector2f(BarSize.X * FMath::Clamp(CachedBoostRatio, 0.f, 1.f), BarSize.Y),
 			CachedBoostState == 2 ? Hex(TEXT("8A96A8")) : Boost());
-		Frame(Out, Layer + 2, Geo, BarPos, BarSize, GaugeDim(), 1.f);
 		const FFPGKeyBindings Keys;
-		// 키 이름은 같은 줄 바깥쪽에 — 출격 10초 뒤 다른 키 안내와 함께 옅어짐
+		// 키 이름은 "부스트" 바로 뒤 — 출격 10초 뒤 다른 키 안내와 함께 옅어짐
 		const float HintOp = FMath::Lerp(1.f, HintDimOpacity, FMath::Clamp(PaintTime - SpawnedAt - HintFullSeconds, 0.f, 1.f));
 		FLinearColor KeyC = GaugeDim(); KeyC.A *= HintOp;
-		ShadowText(Out, Layer + 1, Geo, KeyLabel(Keys.Boost).ToString(), FVector2f(X0 - 10.f, Y), Numeric(18.f), KeyC, 1.f, 0.5f);
+		ShadowText(Out, Layer + 1, Geo, KeyLabel(Keys.Boost).ToString(), FVector2f(KeyX, Y), Numeric(16.f), KeyC, 0.f, 0.5f);
 	}
 
-	// ── 고도 테이프 아래: 승강률 ──
+	// ── 고도 아래: 승강률 ──
 	{
-		const float Y = Top + GaugeTapeHeight + 22.f;
-		const float X = RightX;
+		const float Y = SubY + 30.f;
+		const float X = AltL;
 		if (FMath::Abs(CachedClimbMs) < 0.5f)
 		{
-			ShadowText(Out, Layer + 1, Geo, TEXT("수평"), FVector2f(X, Y), Font(20.f, "Medium"), InkSub(), 0.f, 0.5f);
+			ShadowText(Out, Layer + 1, Geo, TEXT("수평"), FVector2f(X, Y), Font(18.f, "Medium"), InkSub(), 0.f, 0.5f);
 		}
 		else
 		{
@@ -1090,7 +1045,7 @@ void UFPGHudWidget::PaintGaugeTapes(const FGeometry& Geo, FSlateWindowElementLis
 			const FLinearColor C = bUp ? Climb() : InkSub();
 			const float S = bUp ? -1.f : 1.f;
 			Poly(Out, Layer + 1, Geo, { FVector2f(X, Y - S * 5.f), FVector2f(X + 8.f, Y + S * 6.f), FVector2f(X + 16.f, Y - S * 5.f) }, C, 2.5f);
-			ShadowText(Out, Layer + 1, Geo, FString::Printf(TEXT("%d m/s"), FMath::RoundToInt(FMath::Abs(CachedClimbMs))), FVector2f(X + 26.f, Y), Numeric(20.f), C, 0.f, 0.5f);
+			ShadowText(Out, Layer + 1, Geo, FString::Printf(TEXT("%d m/s"), FMath::RoundToInt(FMath::Abs(CachedClimbMs))), FVector2f(X + 26.f, Y), Numeric(18.f), C, 0.f, 0.5f);
 		}
 	}
 }
@@ -1116,9 +1071,8 @@ void UFPGHudWidget::PaintRoster(const FGeometry& Geo, FSlateWindowElementList& O
 	// 왼쪽 아군 현황 (D-53) — 롤처럼 화면 왼쪽에 팀원 칸을 세로로. 값은 읽기만 합니다 (P3).
 	if (Roster.Num() == 0 || GFrameCounter > RosterFedFrame + RosterStaleFrames) { return; }
 	const FVector2f Size = FVector2f(Geo.GetLocalSize());
-	// 속도 테이프(중앙 60% 경계 바깥) 왼쪽 빈자리 — 좁은 화면에선 카드를 줄입니다
-	const float TapeX = Size.X * 0.2f - GaugeTapeGap - GaugeTapeWidth;
-	const float W = FMath::Clamp(TapeX - 24.f - EdgeMargin, 150.f, RosterCardWidth);
+	// 중앙 60% 경계 왼쪽 빈자리 — 좁은 화면에선 카드를 줄입니다 (D-55 로 속도 테이프가 위로 올라감)
+	const float W = FMath::Clamp(Size.X * 0.2f - 24.f - EdgeMargin, 150.f, RosterCardWidth);
 	const float H = RosterCardHeight;
 	const int32 N = Roster.Num();
 	const float Total = N * H + (N - 1) * RosterCardGap;

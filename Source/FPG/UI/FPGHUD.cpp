@@ -101,7 +101,7 @@ void AFPGHUD::SetUiFocus(UUserWidget* Focus)
 void AFPGHUD::ShowTeamHud()
 {
 	APlayerController* PC = GetOwningPlayerController();
-	if (HudWidget) { HudWidget->SetDistancePanelVisible(false); }   // 같은 자리에 팀 점수판
+	if (HudWidget) { HudWidget->SetDistancePanelVisible(false, 370.f); }   // 같은 자리에 팀 점수판 (팀 칸 266 ×2 + 가운데 190 ≈ 740px)
 	if (TeamHudWidget || !PC) { return; }
 	TeamHudWidget = CreateWidget<UFPGTeamHudWidget>(PC, UFPGTeamHudWidget::StaticClass(), TEXT("FPGTeamHud"));
 	if (TeamHudWidget) { TeamHudWidget->AddToViewport(5); }
@@ -111,7 +111,7 @@ void AFPGHUD::ShowScenarioHud()
 {
 	APlayerController* PC = GetOwningPlayerController();
 	if (ScenarioHudWidget || !PC) { return; }
-	if (HudWidget) { HudWidget->SetDistancePanelVisible(false); }   // 같은 자리에 미션 목표 판
+	if (HudWidget) { HudWidget->SetDistancePanelVisible(false, 230.f); }   // 같은 자리에 미션 목표 판 (폭 약 456px)
 	ScenarioHudWidget = CreateWidget<UFPGScenarioHudWidget>(PC, UFPGScenarioHudWidget::StaticClass(), TEXT("FPGScenarioHud"));
 	if (ScenarioHudWidget) { ScenarioHudWidget->AddToViewport(5); }
 }
