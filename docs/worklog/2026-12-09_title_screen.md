@@ -1,4 +1,4 @@
-# 2026-12-09 타이틀(초기) 화면 재구성 (D-55)
+# 2026-12-09 타이틀(초기) 화면 재구성 (D-56)
 
 ## 요청
 대장: "초기화면 몇가지 시안 만들어봤어. 이런 구성으로 초기화면 다시 구성해줘." + 시안 4장
@@ -59,4 +59,4 @@
 - `Content/Strings/FPGStrings.csv` · `Config/DefaultGame.ini`
 - `Content/FPG/UI/Title/*.uasset` · `SourceArt/UI/TitleMockups/*.png` · `SourceArt/UI/TitleArt/*.png`
 - `Tools/make_title_art.py` · `Tools/import_title_art.py/.ps1` · `Tools/capture_title.ps1`
-- `docs/14_open_questions.md`(D-55) · `FPG.md`
+- `docs/14_open_questions.md`(D-56) · `FPG.md`

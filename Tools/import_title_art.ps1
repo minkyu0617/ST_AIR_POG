@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  타이틀 배경(SourceArt/UI/TitleArt)을 /Game/FPG/UI/Title 로 임포트합니다 (D-55).
+  타이틀 배경(SourceArt/UI/TitleArt)을 /Game/FPG/UI/Title 로 임포트합니다 (D-56).
 
 .DESCRIPTION
   언리얼 에디터를 커맨드릿으로 띄워 Tools/import_title_art.py 를 실행합니다 (PythonScriptPlugin — 에디터 전용).

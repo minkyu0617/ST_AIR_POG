@@ -1,4 +1,4 @@
-// FPG — 타이틀 화면 (docs/09 §9.1 "타이틀 → 메인 메뉴", D-55 키아트 타이틀).
+// FPG — 타이틀 화면 (docs/09 §9.1 "타이틀 → 메인 메뉴", D-56 키아트 타이틀).
 //
 // 부팅 후 홈 레벨이 처음 열릴 때 한 번만 뜹니다 (UFPGGameFlowSubsystem::bTitleSeen).
 // 경기에서 돌아올 때·로비로 돌아올 때는 건너뜁니다.
@@ -22,9 +22,9 @@
 
 class UImage;
 
-/** 타이틀 화면 배경 방향 (D-55). */
+/** 타이틀 화면 배경 방향 (D-56). */
 enum class EFPGTitleStyle : uint8 { Battle, Dawn, Space };
-/** 타이틀 로고 형태 (D-55). */
+/** 타이틀 로고 형태 (D-56). */
 enum class EFPGTitleLogo : uint8 { Full, Short };
 
 namespace FPGTitle

@@ -178,7 +178,7 @@ void AFPGFrontEndPlayerController::BeginPlay()
 	}
 	else if (FParse::Param(FCommandLine::Get(), TEXT("FPGTitleShot")))
 	{
-		// 타이틀 한 장 (D-55) — 등장 연출·배경 확대가 자리 잡은 뒤 찍고 끝냄. Tools/capture_title.ps1
+		// 타이틀 한 장 (D-56) — 등장 연출·배경 확대가 자리 잡은 뒤 찍고 끝냄. Tools/capture_title.ps1
 		GetWorldTimerManager().SetTimer(ShotTimer, [this]()
 		{
 			const FString Name = FString::Printf(TEXT("FPG_Title_%s_%s.png"),

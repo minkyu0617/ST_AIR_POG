@@ -1,4 +1,4 @@
-"""FPG 타이틀 배경 임포트 — Tools/import_title_art.ps1 이 언리얼 에디터 커맨드릿으로 실행합니다 (D-55).
+"""FPG 타이틀 배경 임포트 — Tools/import_title_art.ps1 이 언리얼 에디터 커맨드릿으로 실행합니다 (D-56).
 
 SourceArt/UI/TitleArt/T_FPG_TitleArt_*.png → /Game/FPG/UI/Title/T_FPG_TitleArt_* (UTexture2D)
 UI 텍스처 설정: 밉 없음 · 스트리밍 안 함 · UI 그룹. 이미 있으면 덮어씁니다 (PNG 가 정본).

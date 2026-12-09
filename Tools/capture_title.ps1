@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  타이틀 화면 촬영 (D-55) — 배경 방향 × 로고 형태 조합마다 게임을 띄워 한 장씩 찍습니다.
+  타이틀 화면 촬영 (D-56) — 배경 방향 × 로고 형태 조합마다 게임을 띄워 한 장씩 찍습니다.
 
 .DESCRIPTION
   -FPGTitleShot -FPGTitleStyle=<BATTLE|DAWN|SPACE> -FPGTitleLogo=<FULL|SHORT>
