@@ -13,7 +13,8 @@ make_aircraft.py 로 만든 기본 형상에
   blender -b --factory-startup -P make_aircraft_real.py -- <출력폴더> [ID,ID] [--glb] [--render]
   python make_aircraft_real.py <출력폴더> [ID,ID] [--glb] [--render]   (bpy 휠)
 결과: <출력폴더>/SM_FPG_AC_<ID>.fbx (×0.7, make_aircraft.py 와 같은 축·단위) · <출력폴더>/Textures/T_FPG_AC_<ID>_*.png
-      --glb 면 웹 3D 뷰어용 <출력폴더>/_web/<ID>.glb, --render 면 _web/_real_<ID>.png
+      --glb 면 웹 3D 뷰어용 <출력폴더>/_web/<ID>.glb, --render 면 _web/_real_<ID>.png,
+      --sheet 면 설계도풍 시트 _web/_sheet_<ID>.png (D-60)
 노즐·날개 끝 값(FPGAircraftBody.cpp FModelFit)은 "FPG fit:" 줄로 출력합니다 — 형상을 바꾸면 그 표도 갱신하십시오.
 게임 쪽 도장 밝기 기준(FPGAircraftBody::BakedColor)은 아래 STYLE_COLORS 와 같아야 합니다.
 make_aircraft.py 를 모듈로 씁니다 (FPG_AIRCRAFT_NO_MAIN=1).
@@ -41,6 +42,15 @@ STYLE_COLORS = {
     "AIRCRAFT_ZENITH": ("C3C7CC", "B5BABF", "C99A3A"), "AIRCRAFT_PHANTOM": ("2E3238", "33373D", "F2A93B"),
     "AIRCRAFT_ARSENAL": ("6B737B", "616970", "F2A93B"), "AIRCRAFT_RAPTOR": ("5E6B78", "56626E", "F2A93B"),
 }
+# ─── v4 마감 (D-60, 2026-12-09 대장 시안): 무광 건메탈 + 촘촘한 패널 라인 + 주황 정비 표식 ───
+# 시안의 톤·마감만 가져옴 (실존 기체 형상·시안 속 문구는 쓰지 않음). 한 기체씩 확인받고 늘림 — V4 에 넣은 기체만 적용.
+# (Body, Wing, Accent) sRGB — FPGAircraftBody.cpp BakedColor 표도 같이 바꿀 것.
+V4 = {
+    "AIRCRAFT_FALCON": ("4B525A", "434950", "2C3035"),   # Accent = 날개·꼬리 끝 짙은 차콜 (팀전엔 팀 색)
+}
+V4_MARK = (0.40, 0.12, 0.035)
+V4_PICK = 0.965                   # 표식 칸 고르는 문턱 (높을수록 드묾)     # 주황 표식 (선형) — 건메탈 대비 밝기 비 q>1.9 라 게임 도장을 바꿔도 남음
+STYLE_COLORS.update(V4)
 FIN_CANT = {"AIRCRAFT_WHISPER": 24, "AIRCRAFT_VEX": 22, "AIRCRAFT_ARSENAL": 20, "AIRCRAFT_RAPTOR": 28}
 
 
@@ -272,16 +282,16 @@ def make_decal(sid, path):
         return None
     f1 = ImageFont.truetype(font, 150)
     f2 = ImageFont.truetype(font, 40)
-    ink = (30, 32, 36, 235)
+    ink = (168, 174, 180, 215) if sid in V4 else (30, 32, 36, 235)   # v4 건메탈 위에는 밝은 저시인성 회색
     d.text((70, 150), f"{num + 1:02d}-{311 + num * 7}", font=f1, fill=ink)
     d.text((76, 330), "SQN 07", font=f2, fill=ink)
-    d.text((76, 390), "NO STEP", font=f2, fill=(150, 30, 30, 220))
+    d.text((76, 390), "NO STEP", font=f2, fill=(214, 112, 46, 230) if sid in V4 else (150, 30, 30, 220))
     im.save(path)
     return path
 
 
 # ─── 절차 셰이더 ───
-def proc_material(name, col, rough, metal, panel=True, nose_x=None, decal=None):
+def proc_material(name, col, rough, metal, panel=True, nose_x=None, decal=None, v4=False):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree
@@ -345,8 +355,12 @@ def proc_material(name, col, rough, metal, panel=True, nose_x=None, decal=None):
     # 위·아래를 보는 면은 (x, y), 옆을 보는 면은 (x, z) 로 패널 무늬
     xy = comb(sep.outputs[0], sep.outputs[1])
     xz = comb(sep.outputs[0], sep.outputs[2])
-    b1 = brick(xy, 2.1, 1.05, 0.0055, 0.025)
-    b2 = brick(xz, 1.9, 0.62, 0.0055, 0.025)
+    if v4:   # 더 잘게 나눈 패널 + 패널마다 톤 차이를 키움
+        b1 = brick(xy, 1.35, 0.68, 0.0045, 0.045)
+        b2 = brick(xz, 1.25, 0.42, 0.0045, 0.045)
+    else:
+        b1 = brick(xy, 2.1, 1.05, 0.0055, 0.025)
+        b2 = brick(xz, 1.9, 0.62, 0.0055, 0.025)
     nz = math_("ABSOLUTE", nsep.outputs[2])
     wgt = math_("SMOOTH_MIN", math_("MULTIPLY", math_("SUBTRACT", nz, 0.45), 4.0), 1.0, )
     wgt = math_("MAXIMUM", wgt, 0.0)
@@ -394,8 +408,8 @@ def proc_material(name, col, rough, metal, panel=True, nose_x=None, decal=None):
     base.outputs[0].default_value = col
     bw = N.new("ShaderNodeRGBToBW")
     L.new(tone, bw.inputs[0])
-    tonek = math_("ADD", math_("MULTIPLY", math_("SUBTRACT", bw.outputs[0], 0.5), 1.6), 1.0)
-    dark = math_("MULTIPLY", math_("SUBTRACT", 1.0, math_("MULTIPLY", seams, 0.55)), math_("SUBTRACT", 1.0, grime))
+    tonek = math_("ADD", math_("MULTIPLY", math_("SUBTRACT", bw.outputs[0], 0.5), 2.6 if v4 else 1.6), 1.0)
+    dark = math_("MULTIPLY", math_("SUBTRACT", 1.0, math_("MULTIPLY", seams, 0.8 if v4 else 0.55)), math_("SUBTRACT", 1.0, grime))
     mot = N.new("ShaderNodeTexNoise")
     mot.inputs["Scale"].default_value = 0.35
     mot.inputs["Detail"].default_value = 4.0
@@ -415,6 +429,37 @@ def proc_material(name, col, rough, metal, panel=True, nose_x=None, decal=None):
         L.new(k, kc.inputs[i])
     L.new(kc.outputs[0], mul.inputs[7])
     final = mul.outputs[2]
+    if v4 and panel:
+        # 주황 정비 표식: 작은 벽돌 격자에서 무작위 칸만 골라 짧은 띠로 칠하고, 노이즈로 벗겨진 자국
+        def marks(vec, w, h):
+            br = brick(vec, w, h, 0.0, 0.0)
+            br.inputs["Color1"].default_value = (0, 0, 0, 1)
+            br.inputs["Color2"].default_value = (1, 1, 1, 1)
+            gap = brick(vec, w, h, min(w, h) * 0.3, 0.0)     # 칸 가장자리를 비워 작은 띠만 남김
+            gap.inputs["Mortar Smooth"].default_value = 0.0
+            bwm = N.new("ShaderNodeRGBToBW")
+            L.new(br.outputs["Color"], bwm.inputs[0])
+            pick = math_("GREATER_THAN", bwm.outputs[0], V4_PICK)
+            return math_("MULTIPLY", pick, math_("SUBTRACT", 1.0, gap.outputs["Factor"]))
+        mk = N.new("ShaderNodeMix")
+        mk.data_type = "FLOAT"
+        L.new(wgt, mk.inputs["Factor"])
+        L.new(marks(xz, 0.38, 0.11), mk.inputs[2])
+        L.new(marks(xy, 0.42, 0.13), mk.inputs[3])
+        wear = N.new("ShaderNodeTexNoise")
+        wear.inputs["Scale"].default_value = 9.0
+        wear.inputs["Detail"].default_value = 8.0
+        L.new(tc.outputs["Object"], wear.inputs[0])
+        ma = math_("MULTIPLY", mk.outputs[0], math_("GREATER_THAN", wear.outputs["Fac"], 0.36))
+        ma = math_("MULTIPLY", ma, math_("SUBTRACT", 1.0, seams))
+        orng = N.new("ShaderNodeRGB")
+        orng.outputs[0].default_value = (*V4_MARK, 1.0)
+        mixm = N.new("ShaderNodeMix")
+        mixm.data_type = "RGBA"
+        L.new(math_("MULTIPLY", ma, 0.8), mixm.inputs["Factor"])
+        L.new(final, mixm.inputs[6])
+        L.new(orng.outputs[0], mixm.inputs[7])
+        final = mixm.outputs[2]
     if decal:
         # 꼬리날개 면에 투영: u = 기축 방향, v = 날개 높이 방향 (|y|·sin + z·cos)
         sa, ca = math.sin(decal["cant"]), math.cos(decal["cant"])
@@ -446,7 +491,7 @@ def proc_material(name, col, rough, metal, panel=True, nose_x=None, decal=None):
 
     # 노멀: 틈은 파인 홈
     bump = N.new("ShaderNodeBump")
-    bump.inputs["Strength"].default_value = 0.6
+    bump.inputs["Strength"].default_value = 0.8 if v4 else 0.6
     bump.inputs["Distance"].default_value = 0.004
     L.new(math_("SUBTRACT", 1.0, seams), bump.inputs["Height"])
     L.new(bump.outputs[0], bsdf.inputs["Normal"])
@@ -465,8 +510,12 @@ def make_real_materials(sid, nose_x=None, decal=None):
     for m in list(bpy.data.materials):
         bpy.data.materials.remove(m)
     base, wing, acc = A.COLORS[sid]
+    v4 = sid in V4
     spec = {"Body": (paint(A.hexrgb(base)), 0.42, 0.05, True), "Wing": (paint(A.hexrgb(wing)), 0.46, 0.05, True),
             "Accent": (paint(A.hexrgb(acc)), 0.4, 0.05, True), "Metal": ([0.32, 0.24, 0.16, 1], 0.32, 0.9, False)}
+    if v4:   # 무광 건메탈: 살짝 금속 느낌(반광), 노즐은 그을린 티타늄
+        spec = {"Body": (paint(A.hexrgb(base)), 0.5, 0.3, True), "Wing": (paint(A.hexrgb(wing)), 0.54, 0.3, True),
+                "Accent": (paint(A.hexrgb(acc)), 0.45, 0.1, True), "Metal": ([0.14, 0.12, 0.11, 1], 0.36, 0.9, False)}
     mats = []
     for name in A.SLOTS:
         if name == "Canopy":
@@ -479,7 +528,8 @@ def make_real_materials(sid, nose_x=None, decal=None):
             b.inputs["Coat Weight"].default_value = 1.0
         else:
             c, r, mt, panel = spec[name]
-            m = proc_material(name, c, r, mt, panel, nose_x if name == "Body" else None, decal if panel else None)
+            m = proc_material(name, c, r, mt, panel, nose_x if name == "Body" else None, decal if panel else None,
+                              v4=v4 and name in ("Body", "Wing"))
         mats.append(m)
     return mats
 
@@ -610,7 +660,14 @@ def main():
         tips = [F.x(y) for dx, y in pts if dx == m]
         print("FPG fit: { TEXT(\"%s\"), { %.2ff, %.2ff, %.2ff, %.2ff, %d, %.2ff, %.2ff, %.2ff } }," % (
             sid, F.x(sp["nozy"]), dxn, noz[0][1] * R, noz[0][2], len(noz), sum(tips) / len(tips), F.d(m) + 0.05, zr * R))
-        if "--render" in flags:
+        if "--sheet" in flags:       # D-60 설계도풍 시안 시트 (_web/_sheet_<ID>.png)
+            import aircraft_sheet
+            ob = o.copy()
+            ob.data = o.data.copy()
+            bpy.context.scene.collection.objects.link(ob)
+            A.export(o, out)
+            aircraft_sheet.render_sheet(ob, sid, web)
+        elif "--render" in flags:
             ob = o.copy()
             ob.data = o.data.copy()
             bpy.context.scene.collection.objects.link(ob)
