@@ -20,6 +20,9 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Rendering/DrawElements.h"
+#include "Core/Services/FPGDataRegistry.h"
+#include "Core/Types/FPGDataRowTypes.h"
+#include "Engine/GameInstance.h"
 
 #define LOCTEXT_NAMESPACE "FPGLoading"
 
@@ -154,6 +157,7 @@ void UFPGLoadingWidget::BuildTree()
 	{
 		UImage* Img = T->ConstructWidget<UImage>();
 		Img->SetBrushFromTexture(Art, /*bMatchSize=*/true);
+		ArtImage = Img;
 		UScaleBox* Box = T->ConstructWidget<UScaleBox>();
 		Box->SetStretch(EStretch::ScaleToFill);
 		Box->SetContent(Img);
@@ -163,6 +167,7 @@ void UFPGLoadingWidget::BuildTree()
 	}
 	UFPGLoadingBackdrop* Backdrop = T->ConstructWidget<UFPGLoadingBackdrop>(UFPGLoadingBackdrop::StaticClass(), TEXT("Backdrop"));
 	Backdrop->bArtMode = Art != nullptr;
+	BackdropWidget = Backdrop;
 	UOverlaySlot* BS = Layers->AddChildToOverlay(Backdrop);
 	BS->SetHorizontalAlignment(HAlign_Fill);
 	BS->SetVerticalAlignment(VAlign_Fill);
@@ -187,6 +192,32 @@ void UFPGLoadingWidget::BuildTree()
 		S->SetAnchors(FAnchors(0.f, 0.f));
 		S->SetAlignment(FVector2D(0.f, 0.f));
 		S->SetPosition(FVector2D(EdgeMargin, EdgeMargin));
+		S->SetAutoSize(true);
+	}
+
+	// ── 위 가운데: 시즌 전환 표지 (D-59) — 평소엔 숨김, SetScenarioMission 이 켬 ──
+	{
+		SeasonCard = T->ConstructWidget<UVerticalBox>();
+		FSlateFontInfo KF = Font(26.f, "Bold");
+		KF.LetterSpacing = 500;
+		SeasonKicker = MakeText(T, FText::GetEmpty(), KF, Select());
+		SeasonCard->AddChildToVerticalBox(SeasonKicker)->SetHorizontalAlignment(HAlign_Center);
+		UImage* Rule = T->ConstructWidget<UImage>();
+		Rule->SetBrush(RoundedBrush(Select(), 1.f));
+		UVerticalBoxSlot* RuleSlot = SeasonCard->AddChildToVerticalBox(Sized(T, Rule, 120.f, 2.f));
+		RuleSlot->SetHorizontalAlignment(HAlign_Center);
+		RuleSlot->SetPadding(FMargin(0.f, 14.f, 0.f, 14.f));
+		FSlateFontInfo TF = Font(76.f, "Bold");
+		TF.LetterSpacing = 40;
+		SeasonTitle = MakeText(T, FText::GetEmpty(), TF, Ink());
+		SeasonTitle->SetShadowOffset(FVector2D(0.f, 3.f));
+		SeasonTitle->SetShadowColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.6f));
+		SeasonCard->AddChildToVerticalBox(SeasonTitle)->SetHorizontalAlignment(HAlign_Center);
+		SeasonCard->SetVisibility(ESlateVisibility::Collapsed);
+
+		UCanvasPanelSlot* S = Root->AddChildToCanvas(SeasonCard);
+		S->SetAnchors(FAnchors(0.5f, 0.17f));
+		S->SetAlignment(FVector2D(0.5f, 0.f));
 		S->SetAutoSize(true);
 	}
 
@@ -280,6 +311,38 @@ void UFPGLoadingWidget::ApplyMapText()
 	{
 		KickerText->SetText(MapId.IsNone() ? LOCTEXT("KickerBoot", "시스템 점검") : LOCTEXT("Kicker", "출격 준비"));
 	}
+}
+
+void UFPGLoadingWidget::SetScenarioMission(FName MissionId)
+{
+	if (MissionId.IsNone()) { return; }
+	if (!WidgetTree || !WidgetTree->RootWidget) { BuildTree(); }
+	const UGameInstance* GI = GetGameInstance();
+	const UFPGDataRegistry* Reg = GI ? GI->GetSubsystem<UFPGDataRegistry>() : nullptr;
+	const FFPGScenarioRow* Row = Reg ? Reg->FindScenario(MissionId) : nullptr;
+	if (!Row || Row->LoadingArt.IsEmpty()) { return; }
+
+	// 그림 — 타이틀 시안과 같은 텍스처 (/Game/FPG/UI/Title/T_FPG_TitleArt_<LoadingArt>)
+	const FString Name = FString(TEXT("T_FPG_TitleArt_")) + Row->LoadingArt.ToUpper();
+	const FString Path = FString::Printf(TEXT("/Game/FPG/UI/Title/%s.%s"), *Name, *Name);
+	if (UTexture2D* Art = LoadObject<UTexture2D>(nullptr, *Path, nullptr, LOAD_NoWarn | LOAD_Quiet))
+	{
+		if (ArtImage) { ArtImage->SetBrushFromTexture(Art, /*bMatchSize=*/true); }
+	}
+
+	// 시즌 표지 — "SEASON 3" / 「그분이 오기 전에」
+	if (SeasonKicker) { SeasonKicker->SetText(FText::Format(LOCTEXT("SeasonKicker", "SEASON {0}"), FText::AsNumber(Row->Act))); }
+	if (SeasonTitle)  { SeasonTitle->SetText(FText::FromString(Row->ActTitle)); }
+	if (SeasonCard)   { SeasonCard->SetVisibility(ESlateVisibility::HitTestInvisible); }
+
+	// 아래 큰 제목은 에피소드 이름, 부제는 "Season 3, Episode 1 · 맵"
+	if (TitleText)    { TitleText->SetText(FText::FromString(Row->Title)); }
+	if (SubtitleText)
+	{
+		SubtitleText->SetText(FText::Format(LOCTEXT("EpisodeSub", "Season {0}, Episode {1} · {2}"),
+			FText::AsNumber(Row->Act), FText::AsNumber(Row->Order), GetMapDisplayName(Row->MapId)));
+	}
+	if (KickerText)   { KickerText->SetText(LOCTEXT("KickerSeason", "새 시즌")); }
 }
 
 void UFPGLoadingWidget::ShowTip(int32 Index)

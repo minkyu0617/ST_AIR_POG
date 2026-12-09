@@ -32,3 +32,12 @@
 - 부팅 화면: 위 가운데 **문양**(날개 달린 별) + 제목 두 줄 "LEGEND OF THE" / "AIR FORCE"(둘째 줄 더 크게). Windows 스플래시도 같은 배치.
 - 문양 PNG `Content/Splash/Emblem.png` 는 `py Tools/make_emblem.py` 로 만듦 — 타이틀 화면(`FPGTitleWidget.cpp` "2) 엠블럼")과 같은 좌표·색. 도안을 바꾸면 둘 다 고치고 다시 돌릴 것.
 - 맵 로딩 화면은 맵 이름이 제목 자리라 그대로 둠.
+
+## 추가 — 시나리오 Season 2 → 3 로딩 화면 (D-59)
+대장: "4번은 시나리오모드에서 2막에서 3막 넘어갈 때 로딩화면으로 사용하면 좋을 거 같아. 그것도 개발해줘."
+- 2막 → 3막 = Season 3 첫 에피소드 「도약 회랑」(`SC_A3_M1`). 이 에피소드 로딩 화면이 4번 우주 이착륙장 그림으로 바뀜.
+- 위 가운데 시즌 표지: 금색 "SEASON 3" + 줄 + 「그분이 오기 전에」. 아래 큰 제목 = 에피소드 이름, 부제 "Season 3, Episode 1 · 우주".
+- 어떤 에피소드에 어떤 그림을 쓸지는 `Config/DataTables/DT_Scenario.csv` 의 새 열 `LoadingArt`(BATTLE·DAWN·SPACE). 데이터 검사 E10·자동 테스트가 값 확인.
+- 촬영: `.\Tools\capture_loading.ps1 -Maps MAP_SPACE -Mission SC_A3_M1` (`-FPGLoadingMission=`).
+- 확인: 빌드 성공 · 데이터 검사 통과 · 자동화 테스트 43개 통과 · 촬영 확인.
+- 남은 일: Season 1 → 2 전환 그림은 없음(미결정).

@@ -77,6 +77,9 @@ bool FFPGScenarioDataTest::RunTest(const FString&)
 		PerAct.FindOrAdd(R->Act)++;
 		TestTrue(*FString::Printf(TEXT("%s 첫 클리어 보상 > 0"), *Id.ToString()), R->FirstClearXp > 0 && R->FirstClearCoin > 0);
 		TestTrue(*FString::Printf(TEXT("%s 진급 또는 훈장"), *Id.ToString()), !R->Rank.IsEmpty() || !R->Medal.IsEmpty());
+		// 시즌 전환 로딩 그림 (D-59) — 타이틀 시안 텍스처 이름만
+		TestTrue(*FString::Printf(TEXT("%s LoadingArt"), *Id.ToString()),
+			R->LoadingArt.IsEmpty() || R->LoadingArt == TEXT("BATTLE") || R->LoadingArt == TEXT("DAWN") || R->LoadingArt == TEXT("SPACE"));
 	}
 	const int32 Expect[3] = { 5, 4, 4 };
 	for (int32 Act = 1; Act <= 3; ++Act) { TestEqual(*FString::Printf(TEXT("%d막 미션 수"), Act), PerAct.FindRef(Act), Expect[Act - 1]); }

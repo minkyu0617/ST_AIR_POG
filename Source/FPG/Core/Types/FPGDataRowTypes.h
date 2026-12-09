@@ -514,6 +514,8 @@ struct FFPGScenarioRow : public FTableRowBase
 	UPROPERTY(EditAnywhere) FString Rank;
 	/** 이 미션을 깨면 받는 훈장 — 비우면 없음 */
 	UPROPERTY(EditAnywhere) FString Medal;
+	/** 이 에피소드 로딩 화면 그림 (D-59) — BATTLE·DAWN·SPACE(타이틀 시안). 비우면 평소 로딩 화면. 있으면 시즌 전환 표지도 띄움. */
+	UPROPERTY(EditAnywhere) FString LoadingArt;
 };
 
 /**

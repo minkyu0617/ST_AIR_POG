@@ -57,7 +57,7 @@ bool UFPGLoadingScreenSubsystem::IsEnabled()
 	return !FParse::Param(FCommandLine::Get(), TEXT("FPGNoLoadingScreen"));
 }
 
-bool UFPGLoadingScreenSubsystem::Begin(APlayerController* PC, FName MapId, TFunction<void()> BuildStep, TFunction<void()> OnFinished)
+bool UFPGLoadingScreenSubsystem::Begin(APlayerController* PC, FName MapId, TFunction<void()> BuildStep, TFunction<void()> OnFinished, FName ScenarioMission)
 {
 	if (IsActive() || !IsEnabled() || !PC || !PC->IsLocalController()) { return false; }
 
@@ -65,6 +65,7 @@ bool UFPGLoadingScreenSubsystem::Begin(APlayerController* PC, FName MapId, TFunc
 	if (!Widget) { return false; }
 
 	Widget->SetMapId(MapId);
+	Widget->SetScenarioMission(ScenarioMission);   // 시즌 전환 로딩 (D-59)
 	Widget->SetProgress(0.02f, LOCTEXT("StageIntro", "비행 데이터를 불러오는 중…"));
 	// 입력을 받지 않습니다 — 로딩 중 누른 키가 비행 조작으로 쌓이지 않도록 일시정지가 막습니다.
 	Widget->SetVisibility(ESlateVisibility::HitTestInvisible);
@@ -80,6 +81,7 @@ bool UFPGLoadingScreenSubsystem::Begin(APlayerController* PC, FName MapId, TFunc
 #if !UE_BUILD_SHIPPING
 	bDevShot = FParse::Param(FCommandLine::Get(), TEXT("FPGLoadingShot"));
 	DevShotMap = MapId.IsNone() ? FString(TEXT("BOOT")) : MapId.ToString();
+	if (!ScenarioMission.IsNone()) { DevShotMap = ScenarioMission.ToString(); }
 #endif
 	QuietSince = -1.0;
 
