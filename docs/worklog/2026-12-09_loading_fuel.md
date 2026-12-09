@@ -1,0 +1,28 @@
+# 2026-12-09 로딩 화면 그림 · 연료 게이지 로딩바 (D-58)
+
+## 요청
+대장 (부팅 화면 캡처 첨부): "로딩 화면에도 이미지가 나왔으면 좋겠어. 로딩화면을 3번 이미지 기준으로 구성해줘.
+그리고 로딩바가 연료 충전처럼 하단에 표기되게 해줘."
+3번 = 타이틀 시안 ③ 새벽 이착륙장 (D-56 의 DAWN 그림).
+
+## 한 일
+| 화면 | 언제 보이나 | 바뀐 점 |
+|---|---|---|
+| Windows 스플래시 `Content/Splash/Splash.bmp` | 실행 직후 창이 뜨기 전 | 새벽 그림 + 위 가운데 제목 (`py Tools/make_splash.py`) |
+| 부팅 화면 `Source/FPGStartup` (MoviePlayer) | 엔진 초기화 중 (요청 캡처의 그 화면) | 새벽 그림 + 위 가운데 금속색 제목 + 아래 어둡게 + **연료 게이지** |
+| 맵 로딩 화면 `UFPGLoadingWidget` | 맵 생성·셰이더 준비 중 | 벡터 하늘 대신 새벽 그림 + 위아래 어둡게, 진행 막대 → **연료 게이지** (맵 이름·팁·단계 문구 그대로) |
+
+- 연료 게이지 그리기는 `Source/FPG/UI/FPGFuelGaugePaint.h` 하나 (SlateCore 만 사용 — 부팅 모듈이 상대 경로로 include).
+  FUEL 라벨 · 단계 문구 · % / E [칸 40개] F / 1/4 눈금. 채운 칸 주황 → 금색 → 민트, 맨 앞 칸 숨쉬기, 흐르는 빛 띠.
+- 부팅 화면 그림은 `.uasset` 을 못 읽는 시점이라 `Content/Splash/BootArt.png` 를 직접 읽음 (`make_title_art.py` 가 DAWN 과 같이 씀).
+  패키징용 `DefaultGame.ini` `+DirectoriesToAlwaysStageAsUFS=(Path="Splash")`.
+- 부팅 화면 촬영 `Tools/capture_boot.ps1` — `-FPGBootHold=<초>` 로 붙잡고 창 영역을 캡처 (`FPG_Boot_<n>.png`).
+  맵 로딩은 기존 `Tools/capture_loading.ps1`.
+
+## 확인
+- 빌드 성공, 자동화 테스트 43개·데이터 검증 통과, 부팅 화면 2장·서울 맵 로딩 2장 촬영해 눈으로 확인.
+
+## 남은 일
+- 부팅 진행률은 **시간 추정**(엔진이 진행 정도를 안 알려 줌) — 95% 근처에서 넘어갈 수 있음.
+- 모든 맵이 같은 새벽 그림 — 맵별 그림을 만들지 결정 필요.
+- 그림은 D-56 과 같은 임시본(시안 확대).

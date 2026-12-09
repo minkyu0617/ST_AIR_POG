@@ -12,7 +12,9 @@
 #include "Components/OverlaySlot.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
-#include "Components/ProgressBar.h"
+#include "Components/ScaleBox.h"
+#include "Engine/Texture2D.h"
+#include "UI/FPGFuelGaugePaint.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
@@ -145,7 +147,22 @@ void UFPGLoadingWidget::BuildTree()
 	UOverlay* Layers = T->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("Layers"));
 	T->RootWidget = Layers;
 
+	// 배경 그림 (D-58) — 타이틀 3번 시안과 같은 새벽 이착륙장. 없으면 예전 벡터 하늘.
+	const TCHAR* ArtPath = TEXT("/Game/FPG/UI/Title/T_FPG_TitleArt_DAWN.T_FPG_TitleArt_DAWN");
+	UTexture2D* Art = LoadObject<UTexture2D>(nullptr, ArtPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (Art)
+	{
+		UImage* Img = T->ConstructWidget<UImage>();
+		Img->SetBrushFromTexture(Art, /*bMatchSize=*/true);
+		UScaleBox* Box = T->ConstructWidget<UScaleBox>();
+		Box->SetStretch(EStretch::ScaleToFill);
+		Box->SetContent(Img);
+		UOverlaySlot* AS = Layers->AddChildToOverlay(Box);
+		AS->SetHorizontalAlignment(HAlign_Fill);
+		AS->SetVerticalAlignment(VAlign_Fill);
+	}
 	UFPGLoadingBackdrop* Backdrop = T->ConstructWidget<UFPGLoadingBackdrop>(UFPGLoadingBackdrop::StaticClass(), TEXT("Backdrop"));
+	Backdrop->bArtMode = Art != nullptr;
 	UOverlaySlot* BS = Layers->AddChildToOverlay(Backdrop);
 	BS->SetHorizontalAlignment(HAlign_Fill);
 	BS->SetVerticalAlignment(VAlign_Fill);
@@ -184,6 +201,13 @@ void UFPGLoadingWidget::BuildTree()
 
 		// 단계 설명 + 퍼센트
 		UHorizontalBox* Row = T->ConstructWidget<UHorizontalBox>();
+		{
+			FSlateFontInfo LF = Font(22.f, "Bold");
+			LF.LetterSpacing = 200;
+			UHorizontalBoxSlot* LS = Row->AddChildToHorizontalBox(MakeText(T, LOCTEXT("FuelLabel", "FUEL"), LF, Select()));
+			LS->SetVerticalAlignment(VAlign_Bottom);
+			LS->SetPadding(FMargin(0.f, 0.f, 16.f, 0.f));
+		}
 		StageText = MakeText(T, FText::GetEmpty(), Font(20.f, "Medium"), InkSub());
 		UHorizontalBoxSlot* SS = Row->AddChildToHorizontalBox(StageText);
 		SS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
@@ -192,15 +216,20 @@ void UFPGLoadingWidget::BuildTree()
 		Row->AddChildToHorizontalBox(PercentText)->SetVerticalAlignment(VAlign_Bottom);
 		V->AddChildToVerticalBox(Row)->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f));
 
-		Bar = T->ConstructWidget<UProgressBar>();
-		FProgressBarStyle Style;
-		Style.SetBackgroundImage(RoundedBrush(PlateDeep(), 3.f, Hex(TEXT("FFFFFF"), 0.22f), 1.f));
-		Style.SetFillImage(RoundedBrush(FLinearColor::White, 3.f));
-		Style.SetMarqueeImage(FSlateNoResource());
-		Bar->SetWidgetStyle(Style);
-		Bar->SetFillColorAndOpacity(Boost());
-		Bar->SetPercent(0.f);
-		V->AddChildToVerticalBox(Sized(T, Bar, 0.f, 8.f))->SetPadding(FMargin(0.f, 0.f, 0.f, 26.f));
+		// 연료 게이지 로딩바 (D-58) — E [칸 40개] F
+		{
+			UHorizontalBox* G = T->ConstructWidget<UHorizontalBox>();
+			UHorizontalBoxSlot* ES = G->AddChildToHorizontalBox(MakeText(T, LOCTEXT("FuelE", "E"), Font(22.f, "Bold"), InkSub()));
+			ES->SetVerticalAlignment(VAlign_Top);
+			ES->SetPadding(FMargin(0.f, 3.f, 12.f, 0.f));
+			Bar = T->ConstructWidget<UFPGFuelGauge>(UFPGFuelGauge::StaticClass(), TEXT("FuelGauge"));
+			UHorizontalBoxSlot* GS = G->AddChildToHorizontalBox(Sized(T, Bar, 0.f, 34.f));
+			GS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+			UHorizontalBoxSlot* FS = G->AddChildToHorizontalBox(MakeText(T, LOCTEXT("FuelF", "F"), Font(22.f, "Bold"), InkSub()));
+			FS->SetVerticalAlignment(VAlign_Top);
+			FS->SetPadding(FMargin(12.f, 3.f, 0.f, 0.f));
+			V->AddChildToVerticalBox(G)->SetPadding(FMargin(0.f, 0.f, 0.f, 26.f));
+		}
 
 		// 팁 — HUD 판과 같은 반투명 패널, 왼쪽에 강조색 키캡
 		UHorizontalBox* TipRow = T->ConstructWidget<UHorizontalBox>();
@@ -289,7 +318,7 @@ void UFPGLoadingWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 
 	Displayed = FMath::FInterpTo(Displayed, Target, Dt, 6.f);
 	if (Target - Displayed < 0.002f) { Displayed = Target; }
-	if (Bar) { Bar->SetPercent(Displayed); }
+	if (Bar) { Bar->Fill = Displayed; }
 	if (PercentText)
 	{
 		PercentText->SetText(FText::Format(LOCTEXT("PctFmt", "{0}%"), FText::AsNumber(FMath::FloorToInt(Displayed * 100.f))));
@@ -329,79 +358,84 @@ int32 UFPGLoadingBackdrop::NativePaint(const FPaintArgs& Args, const FGeometry& 
 	const float Opacity = InWidgetStyle.GetColorAndOpacityTint().A;
 	auto A = [Opacity](FLinearColor C) { C.A *= Opacity; return C; };
 
-	// ── 하늘 → 지평선 빛 → 지면 (세로 그라데이션) ──
+	// 그림 배경(D-58)이 깔려 있으면 하늘·격자·기체는 그리지 않고 스피너·아래 어둡게만
+	if (!bArtMode)
 	{
-		TArray<FSlateGradientStop> Stops;
-		Stops.Add(FSlateGradientStop(FVector2D(0.f, 0.f),             A(Hex(TEXT("040C18")))));
-		Stops.Add(FSlateGradientStop(FVector2D(0.f, HorizonY * 0.7f), A(Hex(TEXT("0D2742")))));
-		Stops.Add(FSlateGradientStop(FVector2D(0.f, HorizonY - 1.f),  A(Hex(TEXT("2A6E9C")))));
-		Stops.Add(FSlateGradientStop(FVector2D(0.f, HorizonY),        A(Hex(TEXT("0A2036")))));
-		Stops.Add(FSlateGradientStop(FVector2D(0.f, H),               A(Hex(TEXT("030911")))));
-		FSlateDrawElement::MakeGradient(Out, LayerId, Geo.ToPaintGeometry(), MoveTemp(Stops), Orient_Horizontal);
-	}
-	++LayerId;
-
-	// ── 지평선 아래 원근 격자 — 앞으로 흘러와 "날고 있는" 느낌 ──
-	{
-		const FVector2f Vanish(W * 0.5f, HorizonY);
-		const FLinearColor GridColor = Boost();
-		// 방사선
-		for (int32 i = -14; i <= 14; ++i)
+		// ── 하늘 → 지평선 빛 → 지면 (세로 그라데이션) ──
 		{
-			const FVector2f Bottom(W * 0.5f + i * W * 0.11f, H);
-			FLinearColor C = GridColor;
-			C.A = 0.16f;
-			Lines(Out, LayerId, Geo, { Vanish, Bottom }, A(C), 1.f);
+			TArray<FSlateGradientStop> Stops;
+			Stops.Add(FSlateGradientStop(FVector2D(0.f, 0.f),             A(Hex(TEXT("040C18")))));
+			Stops.Add(FSlateGradientStop(FVector2D(0.f, HorizonY * 0.7f), A(Hex(TEXT("0D2742")))));
+			Stops.Add(FSlateGradientStop(FVector2D(0.f, HorizonY - 1.f),  A(Hex(TEXT("2A6E9C")))));
+			Stops.Add(FSlateGradientStop(FVector2D(0.f, HorizonY),        A(Hex(TEXT("0A2036")))));
+			Stops.Add(FSlateGradientStop(FVector2D(0.f, H),               A(Hex(TEXT("030911")))));
+			FSlateDrawElement::MakeGradient(Out, LayerId, Geo.ToPaintGeometry(), MoveTemp(Stops), Orient_Horizontal);
 		}
-		// 가로선 — t² 로 원근감, 지평선 가까이는 흐리게
-		constexpr int32 NumRows = 14;
-		const float Scroll = FMath::Fractional(PaintTime * 0.35f);
-		for (int32 k = 0; k < NumRows; ++k)
-		{
-			const float t = (k + Scroll) / NumRows;
-			const float Y = HorizonY + (H - HorizonY) * t * t;
-			FLinearColor C = GridColor;
-			C.A = 0.22f * t;
-			Lines(Out, LayerId, Geo, { FVector2f(0.f, Y), FVector2f(W, Y) }, A(C), 1.f);
-		}
-		// 지평선 자체
-		FLinearColor HC = Hex(TEXT("8FD8FF"));
-		HC.A = 0.55f;
-		Lines(Out, LayerId, Geo, { FVector2f(0.f, HorizonY), FVector2f(W, HorizonY) }, A(HC), 1.5f);
-	}
-	++LayerId;
+		++LayerId;
 
-	// ── 기체 실루엣 (위에서 본 삼각익) — 화면 오른쪽 위에서 살짝 흔들림 ──
-	{
-		const float S = H / 1080.f;
-		const FVector2f C(W * 0.70f, HorizonY * 0.62f + FMath::Sin(PaintTime * 1.6f) * 8.f * S);
-		const float Bank = FMath::Sin(PaintTime * 0.8f) * 6.f;
-		auto P = [&C, S, Bank](float X, float Y)
+		// ── 지평선 아래 원근 격자 — 앞으로 흘러와 "날고 있는" 느낌 ──
 		{
-			const float R = FMath::DegreesToRadians(Bank);
-			const FVector2f V(X * S, Y * S);
-			return C + FVector2f(V.X * FMath::Cos(R) - V.Y * FMath::Sin(R), V.X * FMath::Sin(R) + V.Y * FMath::Cos(R));
-		};
-		// 기수가 오른쪽(진행 방향). 동체 + 삼각 주익 + 수평 꼬리날개.
-		TArray<FVector2f> Body = {
-			P(110.f, 0.f), P(40.f, -10.f), P(-10.f, -78.f), P(-34.f, -78.f), P(-22.f, -12.f),
-			P(-70.f, -12.f), P(-86.f, -36.f), P(-100.f, -36.f), P(-92.f, 0.f),
-			P(-100.f, 36.f), P(-86.f, 36.f), P(-70.f, 12.f), P(-22.f, 12.f),
-			P(-34.f, 78.f), P(-10.f, 78.f), P(40.f, 10.f), P(110.f, 0.f) };
-		Lines(Out, LayerId, Geo, MoveTemp(Body), A(Ink()), 2.f);
-
-		// 뒤로 흐르는 속도선
-		for (int32 i = 0; i < 6; ++i)
-		{
-			const float Phase = FMath::Fractional(PaintTime * 0.9f + i * 0.37f);
-			const float Y = (i - 2.5f) * 22.f;
-			const float X0 = -120.f - Phase * 320.f;
-			FLinearColor LC = Hex(TEXT("BFD8EE"));
-			LC.A = 0.5f * (1.f - Phase);
-			Lines(Out, LayerId, Geo, { P(X0, Y), P(X0 - 90.f, Y) }, A(LC), 1.5f);
+			const FVector2f Vanish(W * 0.5f, HorizonY);
+			const FLinearColor GridColor = Boost();
+			// 방사선
+			for (int32 i = -14; i <= 14; ++i)
+			{
+				const FVector2f Bottom(W * 0.5f + i * W * 0.11f, H);
+				FLinearColor C = GridColor;
+				C.A = 0.16f;
+				Lines(Out, LayerId, Geo, { Vanish, Bottom }, A(C), 1.f);
+			}
+			// 가로선 — t² 로 원근감, 지평선 가까이는 흐리게
+			constexpr int32 NumRows = 14;
+			const float Scroll = FMath::Fractional(PaintTime * 0.35f);
+			for (int32 k = 0; k < NumRows; ++k)
+			{
+				const float t = (k + Scroll) / NumRows;
+				const float Y = HorizonY + (H - HorizonY) * t * t;
+				FLinearColor C = GridColor;
+				C.A = 0.22f * t;
+				Lines(Out, LayerId, Geo, { FVector2f(0.f, Y), FVector2f(W, Y) }, A(C), 1.f);
+			}
+			// 지평선 자체
+			FLinearColor HC = Hex(TEXT("8FD8FF"));
+			HC.A = 0.55f;
+			Lines(Out, LayerId, Geo, { FVector2f(0.f, HorizonY), FVector2f(W, HorizonY) }, A(HC), 1.5f);
 		}
+		++LayerId;
+
+		// ── 기체 실루엣 (위에서 본 삼각익) — 화면 오른쪽 위에서 살짝 흔들림 ──
+		{
+			const float S = H / 1080.f;
+			const FVector2f C(W * 0.70f, HorizonY * 0.62f + FMath::Sin(PaintTime * 1.6f) * 8.f * S);
+			const float Bank = FMath::Sin(PaintTime * 0.8f) * 6.f;
+			auto P = [&C, S, Bank](float X, float Y)
+			{
+				const float R = FMath::DegreesToRadians(Bank);
+				const FVector2f V(X * S, Y * S);
+				return C + FVector2f(V.X * FMath::Cos(R) - V.Y * FMath::Sin(R), V.X * FMath::Sin(R) + V.Y * FMath::Cos(R));
+			};
+			// 기수가 오른쪽(진행 방향). 동체 + 삼각 주익 + 수평 꼬리날개.
+			TArray<FVector2f> Body = {
+				P(110.f, 0.f), P(40.f, -10.f), P(-10.f, -78.f), P(-34.f, -78.f), P(-22.f, -12.f),
+				P(-70.f, -12.f), P(-86.f, -36.f), P(-100.f, -36.f), P(-92.f, 0.f),
+				P(-100.f, 36.f), P(-86.f, 36.f), P(-70.f, 12.f), P(-22.f, 12.f),
+				P(-34.f, 78.f), P(-10.f, 78.f), P(40.f, 10.f), P(110.f, 0.f) };
+			Lines(Out, LayerId, Geo, MoveTemp(Body), A(Ink()), 2.f);
+
+			// 뒤로 흐르는 속도선
+			for (int32 i = 0; i < 6; ++i)
+			{
+				const float Phase = FMath::Fractional(PaintTime * 0.9f + i * 0.37f);
+				const float Y = (i - 2.5f) * 22.f;
+				const float X0 = -120.f - Phase * 320.f;
+				FLinearColor LC = Hex(TEXT("BFD8EE"));
+				LC.A = 0.5f * (1.f - Phase);
+				Lines(Out, LayerId, Geo, { P(X0, Y), P(X0 - 90.f, Y) }, A(LC), 1.5f);
+			}
+		}
+		++LayerId;
+
 	}
-	++LayerId;
 
 	// ── 우상단 스피너 — 진행이 멈춘 것처럼 보이는 구간(셰이더 컴파일)에도 살아 있음을 알림 ──
 	{
@@ -413,18 +447,47 @@ int32 UFPGLoadingBackdrop::NativePaint(const FPaintArgs& Args, const FGeometry& 
 	}
 	++LayerId;
 
+	// ── 그림 배경일 때 위쪽도 살짝 어둡게 — 왼쪽 위 "출격 준비"·스피너가 밝은 하늘에서 읽히게 ──
+	if (bArtMode)
+	{
+		TArray<FSlateGradientStop> Stops;
+		Stops.Add(FSlateGradientStop(FVector2D(0.f, 0.f),      A(Hex(TEXT("030911"), 0.55f))));
+		Stops.Add(FSlateGradientStop(FVector2D(0.f, H * 0.16f), A(Hex(TEXT("030911"), 0.f))));
+		FSlateDrawElement::MakeGradient(Out, LayerId,
+			Geo.ToPaintGeometry(FVector2f(W, H * 0.16f), FSlateLayoutTransform(FVector2f(0.f, 0.f))),
+			MoveTemp(Stops), Orient_Horizontal);
+	}
+
 	// ── 아래 정보 블록 뒤 어둡게 (텍스트 대비) ──
 	{
-		const float Top = H * 0.62f;
+		const float Top = H * (bArtMode ? 0.45f : 0.62f);
 		TArray<FSlateGradientStop> Stops;
 		Stops.Add(FSlateGradientStop(FVector2D(0.f, 0.f),     A(Hex(TEXT("030911"), 0.f))));
-		Stops.Add(FSlateGradientStop(FVector2D(0.f, H - Top), A(Hex(TEXT("030911"), 0.75f))));
+		Stops.Add(FSlateGradientStop(FVector2D(0.f, H - Top), A(Hex(TEXT("030911"), bArtMode ? 0.86f : 0.75f))));
 		FSlateDrawElement::MakeGradient(Out, LayerId,
 			Geo.ToPaintGeometry(FVector2f(W, H - Top), FSlateLayoutTransform(FVector2f(0.f, Top))),
 			MoveTemp(Stops), Orient_Horizontal);
 	}
 	++LayerId;
 
+	return Super::NativePaint(Args, Geo, MyCullingRect, Out, LayerId, InWidgetStyle, bParentEnabled);
+}
+
+// ─────────────────────────────────────────────────────────────
+// 연료 게이지 (D-58)
+// ─────────────────────────────────────────────────────────────
+
+void UFPGFuelGauge::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+	PaintTime += FMath::Min(InDeltaTime, 0.1f);
+}
+
+int32 UFPGFuelGauge::NativePaint(const FPaintArgs& Args, const FGeometry& Geo,
+	const FSlateRect& MyCullingRect, FSlateWindowElementList& Out,
+	int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
+{
+	LayerId = FPGFuel::Paint(Out, LayerId, Geo, Fill, PaintTime, InWidgetStyle.GetColorAndOpacityTint().A);
 	return Super::NativePaint(Args, Geo, MyCullingRect, Out, LayerId, InWidgetStyle, bParentEnabled);
 }
 
