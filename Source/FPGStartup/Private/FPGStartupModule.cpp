@@ -109,6 +109,30 @@ namespace FPGBoot
 
 	/** 배경 그림 — 타이틀 3번(새벽 이착륙장)과 같은 그림. 엔진 에셋 시스템이 뜨기 전이라 .uasset 대신 PNG 파일을 직접 읽습니다. */
 	TSharedPtr<FSlateDynamicImageBrush> ArtBrush;
+	TSharedPtr<FSlateDynamicImageBrush> EmblemBrush;
+
+	/**
+	 * 제목을 두 줄로 — 가운데 작은 단어(OF·THE·A·AN)까지 첫 줄, 나머지 둘째 줄.
+	 * "Legend of the Air Force" → "LEGEND OF THE" / "AIR FORCE". 타이틀 화면 FPGTitle::SplitLogo 와 같은 규칙.
+	 */
+	void SplitTitle(const FString& Title, FString& OutLine1, FString& OutLine2)
+	{
+		TArray<FString> Words;
+		Title.ToUpper().ParseIntoArrayWS(Words);
+		auto Small = [](const FString& W) { return W == TEXT("OF") || W == TEXT("THE") || W == TEXT("A") || W == TEXT("AN"); };
+		int32 Last = INDEX_NONE;
+		for (int32 i = 1; i + 1 < Words.Num(); ++i)
+		{
+			if (Small(Words[i])) { Last = i; }
+			else if (Last != INDEX_NONE) { break; }
+		}
+		OutLine1.Reset(); OutLine2.Reset();
+		for (int32 i = 0; i < Words.Num(); ++i)
+		{
+			FString& L = (Last == INDEX_NONE || i <= Last) ? OutLine1 : OutLine2;
+			L += (L.IsEmpty() ? TEXT("") : TEXT(" ")) + Words[i];
+		}
+	}
 
 	TSharedRef<SWidget> MakeScreen()
 	{
@@ -122,8 +146,12 @@ namespace FPGBoot
 		const FLinearColor Steel = FLinearColor::FromSRGBColor(FColor::FromHex(TEXT("4E5C72")));
 		const FLinearColor Amber = FLinearColor::FromSRGBColor(FColor::FromHex(TEXT("FFC23D")));
 
-		FSlateFontInfo TitleF = Font(96.f, "Medium");
-		TitleF.LetterSpacing = 60;
+		// 문양(날개 달린 별) — Tools/make_emblem.py 가 타이틀 화면 도안과 같게 만든 PNG
+		const FString EmblemPath = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir() / TEXT("Splash/Emblem.png"));
+		if (FPaths::FileExists(EmblemPath))
+		{
+			EmblemBrush = MakeShared<FSlateDynamicImageBrush>(FName(*EmblemPath), FVector2D(400.f, 290.f));
+		}
 		FSlateFontInfo LabelF = Font(24.f, "Bold");
 		LabelF.LetterSpacing = 200;
 
@@ -151,13 +179,45 @@ namespace FPGBoot
 				SNew(SBottomShade)
 			]
 		];
-		// 3) 제목 — 위 가운데 (타이틀 3번 시안 배치)
-		Root->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(FMargin(0.f, 250.f, 0.f, 0.f))
-		[
-			SNew(STextBlock).Text(FText::FromString(Str(TEXT("GAME_TITLE")).ToString().ToUpper()))
-				.Font(TitleF).ColorAndOpacity(bArt ? Steel : Ink)
-				.ShadowOffset(FVector2D(0.f, -2.f)).ShadowColorAndOpacity(FLinearColor(1.f, 1.f, 1.f, bArt ? 0.45f : 0.f))
-		];
+		// 3) 문양 + 제목 두 줄 — 타이틀 3번(DAWN) 배치와 같게 (D-59). "LEGEND OF THE" / "AIR FORCE"
+		{
+			FString Line1, Line2;
+			SplitTitle(Str(TEXT("GAME_TITLE")).ToString(), Line1, Line2);
+			FSlateFontInfo F1 = Font(104.f, "Medium");
+			F1.LetterSpacing = 60;
+			F1.OutlineSettings.OutlineSize = 2;
+			F1.OutlineSettings.OutlineColor = FLinearColor(1.f, 1.f, 1.f, 0.55f);
+			FSlateFontInfo F2 = F1;
+			F2.Size = FMath::RoundToInt(124.f * 0.75f);
+			const FLinearColor TitleColor = bArt ? Steel : Ink;
+			const FLinearColor Shade(1.f, 1.f, 1.f, bArt ? 0.35f : 0.f);
+
+			TSharedRef<SVerticalBox> Logo = SNew(SVerticalBox);
+			if (EmblemBrush.IsValid())
+			{
+				Logo->AddSlot().AutoHeight().HAlign(HAlign_Center)
+				[
+					SNew(SImage).Image(EmblemBrush.Get())
+				];
+			}
+			Logo->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, EmblemBrush.IsValid() ? -44.f : 0.f, 0.f, 0.f)
+			[
+				SNew(STextBlock).Text(FText::FromString(Line1)).Font(F1).ColorAndOpacity(TitleColor)
+					.LineHeightPercentage(0.9f).ShadowOffset(FVector2D(0.f, -2.f)).ShadowColorAndOpacity(Shade)
+			];
+			if (!Line2.IsEmpty())
+			{
+				Logo->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0.f, -10.f, 0.f, 0.f)
+				[
+					SNew(STextBlock).Text(FText::FromString(Line2)).Font(F2).ColorAndOpacity(TitleColor)
+						.LineHeightPercentage(0.9f).ShadowOffset(FVector2D(0.f, -2.f)).ShadowColorAndOpacity(Shade)
+				];
+			}
+			Root->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Top).Padding(FMargin(0.f, EmblemBrush.IsValid() ? 18.f : 250.f, 0.f, 0.f))
+			[
+				Logo
+			];
+		}
 		// 4) 연료 게이지 — 아래 가운데
 		Root->AddSlot().HAlign(HAlign_Center).VAlign(VAlign_Bottom).Padding(FMargin(0.f, 0.f, 0.f, 72.f))
 		[
