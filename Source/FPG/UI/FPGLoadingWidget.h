@@ -1,6 +1,8 @@
 // FPG — 로딩 화면 위젯 (게임 시작 · 맵 블록아웃 생성 중).
 //
 // HUD(UFPGHudWidget)와 같은 방식으로 .uasset 없이 C++ 만으로 트리를 만듭니다.
+//   - 배경: 새벽 이착륙장 그림(D-58, /Game/FPG/UI/Title/T_FPG_TitleArt_DAWN) — 없으면 벡터 하늘
+//   - 진행: 아래 연료 게이지(UFPGFuelGauge, D-58)
 //   - 텍스트·진행 막대·팁 패널 → UMG 위젯 (RebuildWidget 에서 트리 구성)
 //   - 하늘 그라데이션·지평선 격자·기체 실루엣·스피너 → UFPGLoadingBackdrop::NativePaint 에서 벡터로 그림
 // 색·글꼴은 HUD 디자인 토큰(FPGHudStyle.h)을 그대로 씁니다.
@@ -29,6 +31,29 @@ UCLASS()
 class FPG_API UFPGLoadingBackdrop : public UUserWidget
 {
 	GENERATED_BODY()
+
+protected:
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+	virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry,
+		const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements,
+		int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+
+public:
+	/** 그림 배경(D-58) 위에 깔 때 — 하늘·격자·기체 대신 스피너와 아래 어둡게만 그림. */
+	bool bArtMode = false;
+
+private:
+	float PaintTime = 0.f;
+};
+
+/** 연료 게이지 로딩바 (D-58). 모양은 FPGFuelGaugePaint.h — 부팅 화면과 같음. */
+UCLASS()
+class FPG_API UFPGFuelGauge : public UUserWidget
+{
+	GENERATED_BODY()
+
+public:
+	float Fill = 0.f;
 
 protected:
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
@@ -78,7 +103,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> SubtitleText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> StageText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> PercentText;
-	UPROPERTY(Transient) TObjectPtr<UProgressBar> Bar;
+	UPROPERTY(Transient) TObjectPtr<UFPGFuelGauge> Bar;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> TipText;
 
 	FName MapId;
