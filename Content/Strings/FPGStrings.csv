@@ -3,5 +3,5 @@ GAME_TITLE,"Legend of the Air Force","게임 제목. 코드·에셋 경로·데�
 GAME_TAGLINE,"","타이틀 부제 — 비움. '구름 위 아케이드 비행' 문구는 쓰지 않음 (2026-12-05 사용자 결정), 메뉴 화면에는 부제 없음"
 TITLE_TAGLINE,"THE ULTIMATE COMBAT FLIGHT SIMULATOR","타이틀 화면 부제 (D-56, 2026-12-09 대장 시안). 홈 메뉴에는 쓰지 않음. GAME_TAGLINE(빈 값)과 별개"
 TITLE_PRESS_START,"PRESS START TO ENGAGE","타이틀 화면 안내 — 아래 가운데에서 천천히 깜빡임 (D-56)"
-COPYRIGHT_NOTICE,"© 2026 BS STUDIO. ALL RIGHTS RESERVED.","타이틀 맨 아래 저작권 줄 (D-56). ⚠️ 스튜디오 표기·연도 대장 확인 전 — 저장소 폴더명 BS_STUDIO 에서 따옴"
+COPYRIGHT_NOTICE,"© 2026 반석엔터테인먼트. ALL RIGHTS RESERVED.","타이틀 맨 아래 저작권 줄 (D-56). 회사 표기 반석엔터테인먼트 — 2026-12-09 대장 지정"
 PRESS_ANY_KEY,"아무 키나 누르세요","타이틀 화면 안내"
