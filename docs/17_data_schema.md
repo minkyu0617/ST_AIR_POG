@@ -728,6 +728,7 @@ CI와 에디터 시작 시 자동 실행되며, 하나라도 실패하면 **빌�
 | `Summary` | FString | 한 줄 줄거리 (메뉴·카운트다운) |
 | `Rank` | FString | 이 미션을 깨면 잭이 받는 계급 (D-43). 비우면 진급 없음. 홈 부제의 "현재 계급" = 마지막으로 깬 미션의 Rank |
 | `Medal` | FString | 이 미션을 깨면 받는 훈장 (D-43). **Rank·Medal 중 하나는 있어야 함** (E10 · 테스트). 표시만 — 보상·성능과 무관(P8) |
+| `LoadingArt` | FString | 이 에피소드 로딩 화면 그림 (D-59) — `BATTLE`·`DAWN`·`SPACE`(타이틀 시안 텍스처 `T_FPG_TitleArt_<값>`). 비우면 평소 로딩 화면, 있으면 그림 + 시즌 전환 표지("SEASON 3" · 시즌 제목). 다른 값 = E10 · 테스트 실패. 지금은 `SC_A3_M1`(Season 3 첫 에피소드) 만 `SPACE` |
 
 ### DT_ScenarioCast.csv — 등장인물
 

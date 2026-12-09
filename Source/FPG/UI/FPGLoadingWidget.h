@@ -74,6 +74,12 @@ public:
 	/** 맵 ID → 표시 이름. NAME_None 이면 "출격 준비" 만 표시. */
 	void SetMapId(FName InMapId);
 
+	/**
+	 * 시나리오 미션 로딩 (D-59). DT_Scenario 의 LoadingArt 가 있으면 그 그림(BATTLE·DAWN·SPACE)으로 바꾸고
+	 * 시즌 전환 표지("SEASON 3" + 시즌 제목)를 위 가운데에 띄움. 없으면 아무것도 안 함.
+	 */
+	void SetScenarioMission(FName MissionId);
+
 	/** 목표 진행률(0~1)과 단계 설명. 표시 값은 부드럽게 따라가고, 뒤로 가지 않습니다. */
 	void SetProgress(float InTarget, const FText& InStage);
 
@@ -99,6 +105,11 @@ private:
 	void ShowTip(int32 Index);
 
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> KickerText;
+	UPROPERTY(Transient) TObjectPtr<class UImage> ArtImage;
+	UPROPERTY(Transient) TObjectPtr<class UFPGLoadingBackdrop> BackdropWidget;
+	UPROPERTY(Transient) TObjectPtr<class UVerticalBox> SeasonCard;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> SeasonKicker;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> SeasonTitle;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> TitleText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> SubtitleText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> StageText;

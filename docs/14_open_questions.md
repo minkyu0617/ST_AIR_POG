@@ -462,6 +462,7 @@ UBT가 생성한 `.vsconfig`의 요구 컴포넌트(`Component.Unreal.Ide`, `Com
 | 2026-08-10 | D-04 | `Space` 홀드 중 **자동 스로틀 유지** | [위 D-04](#d-04-space-홀드-중-가속-처리-) |
 | 2026-08-11 | D-14 | 레벨 곡선 = `RequiredXP` 앵커 유지 + 누적 재계산 (총 88,340 XP) | [위 D-14](#d-14-레벨-곡선-산출--requiredxp-vs-cumulativexp-열-충돌-) |
 | 2026-08-12 | D-16 | 비행 속도 단위 100배 오류 발견 → **거리 계열 값 전부 ×100** | [위 D-16](#d-16-비행-속도-단위-100배-오류-) |
+| 2026-12-09 | D-59 | 시나리오 Season 2→3 전환(「도약 회랑」) 로딩 화면 = 4번 우주 이착륙장 + 시즌 표지, `DT_Scenario.LoadingArt` (잠정) | [위 D-59](#d-59-시나리오-season-2--3-전환-로딩-화면--4번-우주-이착륙장--잠정-적용--직접-보고-재검토-2026-12-09) |
 | 2026-12-09 | D-58 | 로딩 화면(부팅·맵·스플래시)에 새벽 이착륙장 그림 + 하단 연료 게이지 로딩바 (잠정) | [위 D-58](#d-58-로딩-화면에-그림--연료-게이지-로딩바--잠정-적용--직접-보고-재검토-2026-12-09) |
 | 2026-12-09 | D-56 | 타이틀 화면 — 키아트 배경(BATTLE·DAWN·SPACE 설정) · 큰 제목/LAF · 부제 띠 · PRESS START · 저작권 줄 (잠정, 1번 BATTLE·FULL 우선 선택) | [위 D-56](#d-56-타이틀초기-화면--키아트-배경--큰-제목--부제-띠--press-start--저작권-줄--잠정-적용--배경-battlefull-우선-선택-2026-12-09) |
 | 2026-12-04 | D-30 | 경기 흐름 전 단계 — 부팅·타이틀·오프라인 방 로비·카운트다운·일시정지·결과/다시 하기·보상(Sky Coin 키 2개)·세이브 v2·튜토리얼 (잠정) | [위 D-30](#d-30-경기-흐름-전-단계--부팅타이틀로비카운트다운일시정지결과보상튜토리얼--잠정-적용--플레이테스트m3-때-재검토) |
@@ -826,6 +827,16 @@ UBT가 생성한 `.vsconfig`의 요구 컴포넌트(`Component.Unreal.Ide`, `Com
 | **미결정** | ① 맵별 로딩 그림(서울·우주 등)을 따로 만들지 ② 부팅 진행률을 실제 단계(모듈 로드 수 등)로 바꿀지 |
 | **추가 (2026-12-09)** | 사용자 요청(배열 시안 첨부): "타이틀 배열은 이런 식이었으면 좋겠고, 저 문양도 넣어줘." → 부팅 화면·Windows 스플래시 제목을 **문양(날개 달린 별) + 두 줄**("LEGEND OF THE" / 더 큰 "AIR FORCE")로. 문양은 타이틀 화면 도안과 같은 모양을 `Tools/make_emblem.py` 가 `Content/Splash/Emblem.png` 로 그림(부팅 화면은 에셋을 못 읽어 PNG). 줄 나누기는 타이틀 화면과 같은 규칙(가운데 OF·THE 까지 첫 줄) |
 | **영향 문서** | 코드 `Source/FPGStartup/Private/FPGStartupModule.cpp` · `Source/FPG/UI/FPGFuelGaugePaint.h`(신규) · `FPGLoadingWidget.*` · `Content/Splash/BootArt.png`·`Splash.bmp` · `Config/DefaultGame.ini` · `Tools/make_title_art.py` · `make_splash.py` · `capture_boot.ps1`(신규, `-FPGBootHold=`) · 작업 정리 [worklog/2026-12-09_loading_fuel](worklog/2026-12-09_loading_fuel.md) |
+
+### D-59. 시나리오 Season 2 → 3 전환 로딩 화면 = 4번 우주 이착륙장 🟡 **잠정 적용 · 직접 보고 재검토** (2026-12-09)
+| | |
+|---|---|
+| **문제** | 사용자 요청(2026-12-09): "4번은 시나리오모드에서 2막에서 3막 넘어갈 때 로딩화면으로 사용하면 좋을 거 같아. 그것도 개발해줘." 4번 = 타이틀 시안 ④ 우주 이착륙장(D-56 SPACE 그림, 타이틀에는 쓰지 않고 보관 중) |
+| **결정** | ① **2막 → 3막 = Season 3 첫 에피소드 「도약 회랑」(`SC_A3_M1`) 의 로딩 화면** — 2막 마지막(궤도 결전)을 깨고 다음 에피소드로 넘어갈 때 보임. 메뉴에서 그 에피소드를 다시 골라도 같은 화면 ② **데이터로** — `DT_Scenario` 에 `LoadingArt` 열 추가(BATTLE·DAWN·SPACE), `SC_A3_M1` 만 `SPACE`. 다른 에피소드에 그림을 붙이려면 CSV 만 고치면 됨 ③ **화면** — 그림 = 4번 우주 이착륙장, 위 가운데 **시즌 전환 표지**: 금색 "SEASON 3" + 가는 줄 + 큰 흰 글씨 시즌 제목 「그분이 오기 전에」. 왼쪽 아래 큰 제목 = 에피소드 이름 「도약 회랑」, 부제 "Season 3, Episode 1 · 우주", 왼쪽 위 표지 "새 시즌". 연료 게이지·팁은 D-58 그대로 |
+| **근거** | 3막은 외계 행성 본진으로 가는 우주 전투(D-42) — 우주 이착륙장 그림이 이야기 전환과 맞음. 그림 선택을 코드가 아닌 CSV 에 둬서(P5 정신) 시즌 1→2 등 다른 전환에도 바로 쓸 수 있게 |
+| **한계** | Season 1 → 2(「침공」 첫 에피소드) 에는 아직 그림 없음. 그림은 D-56 과 같은 임시본(시안 확대). 시즌 표지는 정지 화면(등장 연출 없음) |
+| **미결정** | ① Season 1 → 2 전환에도 표지·그림을 넣을지(어떤 그림) ② Season 3 의 다른 에피소드도 우주 그림으로 할지 |
+| **영향 문서** | 코드 `UFPGLoadingWidget::SetScenarioMission` · `UFPGLoadingScreenSubsystem::Begin`(미션 인자) · `AFPGAircraftPawn`(URL `FPGMission`, 촬영용 `-FPGLoadingMission=`) · `FFPGScenarioRow::LoadingArt` · 데이터 `DT_Scenario.csv` · 검사 E10 · 테스트 `FPG.Scenario` · [17 데이터 스키마](17_data_schema.md) · 촬영 `capture_loading.ps1 -Maps MAP_SPACE -Mission SC_A3_M1` · 작업 정리 [worklog/2026-12-09_loading_fuel](worklog/2026-12-09_loading_fuel.md) |
 
 ## 설계 검토 시 확인된 원안의 공백 (요약)
 

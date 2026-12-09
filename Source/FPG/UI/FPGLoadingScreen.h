@@ -43,7 +43,7 @@ public:
 	 * @param OnFinished 일시정지가 풀리고 화면이 사라질 때 한 번 호출
 	 * @return 시작했으면 true. false 면 호출자가 BuildStep·OnFinished 를 직접 실행해야 합니다.
 	 */
-	bool Begin(APlayerController* PC, FName MapId, TFunction<void()> BuildStep, TFunction<void()> OnFinished);
+	bool Begin(APlayerController* PC, FName MapId, TFunction<void()> BuildStep, TFunction<void()> OnFinished, FName ScenarioMission = NAME_None);
 
 	bool IsActive() const { return Phase != EPhase::Idle; }
 
