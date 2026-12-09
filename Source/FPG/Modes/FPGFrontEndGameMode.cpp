@@ -176,6 +176,20 @@ void AFPGFrontEndPlayerController::BeginPlay()
 	{
 		FPGPilotShot();
 	}
+	else if (FParse::Param(FCommandLine::Get(), TEXT("FPGTitleShot")))
+	{
+		// 타이틀 한 장 (D-56) — 등장 연출·배경 확대가 자리 잡은 뒤 찍고 끝냄. Tools/capture_title.ps1
+		GetWorldTimerManager().SetTimer(ShotTimer, [this]()
+		{
+			const FString Name = FString::Printf(TEXT("FPG_Title_%s_%s.png"),
+				FPGTitle::StyleName(FPGTitle::ConfiguredStyle()), FPGTitle::LogoName(FPGTitle::ConfiguredLogo()));
+			const FString Path = FPaths::Combine(FPaths::ScreenShotDir(), Name);
+			FScreenshotRequest::RequestScreenshot(Path, /*bShowUI=*/true, /*bAddFilenameSuffix=*/false);
+			UE_LOG(LogTemp, Display, TEXT("FPGTitleShot: %s"), *Path);
+			FTimerHandle Quit;
+			GetWorldTimerManager().SetTimer(Quit, []() { FPlatformMisc::RequestExit(false, TEXT("FPGTitleShot")); }, 1.5f, false);
+		}, 3.5f, false);
+	}
 #endif
 }
 
