@@ -824,6 +824,7 @@ UBT가 생성한 `.vsconfig`의 요구 컴포넌트(`Component.Unreal.Ide`, `Com
 | **근거** | 타이틀(D-56)과 같은 그림을 써서 부팅 → 타이틀로 넘어가는 흐름이 이어짐. 맵 로딩 진행률은 기존 단계값(맵 생성·셰이더 준비)을 그대로 씀 |
 | **한계** | ⚠️ **부팅 화면 진행률은 시간 추정** — 엔진 초기화는 진행 정도를 알려 주지 않아 처음엔 빨리, 갈수록 천천히 95% 까지 차고 초기화가 끝나면 넘어감(100% 를 보여 주지 않을 수 있음). 그림은 D-56 과 같은 임시본(1408×768 시안 확대). 맵마다 다른 그림은 아직 없음(모든 맵이 같은 새벽 그림). 부팅 화면은 엔진이 창을 띄운 뒤(이 PC 약 9초)부터 보이고, 그 전엔 Windows 스플래시 |
 | **미결정** | ① 맵별 로딩 그림(서울·우주 등)을 따로 만들지 ② 부팅 진행률을 실제 단계(모듈 로드 수 등)로 바꿀지 |
+| **추가 (2026-12-09)** | 사용자 요청(배열 시안 첨부): "타이틀 배열은 이런 식이었으면 좋겠고, 저 문양도 넣어줘." → 부팅 화면·Windows 스플래시 제목을 **문양(날개 달린 별) + 두 줄**("LEGEND OF THE" / 더 큰 "AIR FORCE")로. 문양은 타이틀 화면 도안과 같은 모양을 `Tools/make_emblem.py` 가 `Content/Splash/Emblem.png` 로 그림(부팅 화면은 에셋을 못 읽어 PNG). 줄 나누기는 타이틀 화면과 같은 규칙(가운데 OF·THE 까지 첫 줄) |
 | **영향 문서** | 코드 `Source/FPGStartup/Private/FPGStartupModule.cpp` · `Source/FPG/UI/FPGFuelGaugePaint.h`(신규) · `FPGLoadingWidget.*` · `Content/Splash/BootArt.png`·`Splash.bmp` · `Config/DefaultGame.ini` · `Tools/make_title_art.py` · `make_splash.py` · `capture_boot.ps1`(신규, `-FPGBootHold=`) · 작업 정리 [worklog/2026-12-09_loading_fuel](worklog/2026-12-09_loading_fuel.md) |
 
 ## 설계 검토 시 확인된 원안의 공백 (요약)

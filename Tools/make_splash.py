@@ -27,13 +27,30 @@ def main():
     if BOOT_ART.exists():
         # 창이 뜨기 전 Windows 스플래시도 부팅 화면(FPGStartup)과 같은 그림·제목 배치로 — 넘어갈 때 끊기지 않게
         img = Image.open(BOOT_ART).convert('RGB').resize((W, H), Image.LANCZOS)
+        k = W / 1920                                  # 부팅 화면(1080p 기준) 배치를 1/3 로
+        emblem = ROOT / 'Content' / 'Splash' / 'Emblem.png'   # py Tools/make_emblem.py (D-59)
+        top = 76
+        if emblem.exists():
+            e = Image.open(emblem).convert('RGBA')
+            e = e.resize((round(e.width * k), round(e.height * k)), Image.LANCZOS)
+            base = img.convert('RGBA')
+            base.alpha_composite(e, (round((W - e.width) / 2), round(18 * k)))
+            img = base.convert('RGB')
+            top = round((18 + 290 - 44) * k)
         d = ImageDraw.Draw(img)
-        f = ImageFont.truetype('C:/Windows/Fonts/segoeui.ttf', 30)
-        t = s['GAME_TITLE'].upper()
-        w = d.textlength(t, font=f)
-        x, y = (W - w) / 2, 76
-        d.text((x, y - 1), t, font=f, fill=(255, 255, 255))
-        d.text((x, y), t, font=f, fill=(78, 92, 114))
+        # 제목 두 줄 — 가운데 작은 단어까지 첫 줄 (FPGStartup SplitTitle 과 같은 규칙)
+        words = s['GAME_TITLE'].upper().split()
+        small = {'OF', 'THE', 'A', 'AN'}
+        last = max((i for i in range(1, len(words) - 1) if words[i] in small), default=None)
+        lines = [' '.join(words[:last + 1]), ' '.join(words[last + 1:])] if last else [' '.join(words)]
+        y = top
+        for n, line in enumerate(lines):
+            f = ImageFont.truetype('C:/Windows/Fonts/segoeui.ttf', round((104 if n == 0 else 124) * k * 0.95))
+            w = d.textlength(line, font=f)
+            x = (W - w) / 2
+            d.text((x, y - 1), line, font=f, fill=(255, 255, 255))
+            d.text((x, y), line, font=f, fill=(78, 92, 114))
+            y += round((104 if n == 0 else 124) * k * 1.0)
     else:
         img = Image.new('RGB', (W, H))
         d = ImageDraw.Draw(img)
