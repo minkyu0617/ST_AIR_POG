@@ -58,6 +58,15 @@ void AFPGHUD::BeginPlay()
 		HudWidget->SetVisibility(ESlateVisibility::HitTestInvisible);
 		HudWidget->AddToViewport(0);
 
+		// 조종석 틀 (D-57) — HUD 아래에 깔림. 조종석 시점일 때만 그립니다.
+		CockpitFrame = CreateWidget<UFPGCockpitFrameWidget>(PC, UFPGCockpitFrameWidget::StaticClass(), TEXT("FPGCockpitFrame"));
+		if (CockpitFrame)
+		{
+			CockpitFrame->SetHudWidget(HudWidget);
+			CockpitFrame->SetVisibility(ESlateVisibility::HitTestInvisible);
+			CockpitFrame->AddToViewport(-1);
+		}
+
 		// 홈 화면 환경 설정 → 조작 → 미니맵 방향 (docs/05 §5.3)
 		if (const UFPGProfileSubsystem* Profiles = UFPGProfileSubsystem::Get(this))
 		{
@@ -279,6 +288,11 @@ void AFPGHUD::FPGHome()
 void AFPGHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	if (FullMapWidget) { FullMapWidget->RemoveFromParent(); FullMapWidget = nullptr; }
+	if (CockpitFrame)
+	{
+		CockpitFrame->RemoveFromParent();
+		CockpitFrame = nullptr;
+	}
 	if (HudWidget)
 	{
 		HudWidget->RemoveFromParent();

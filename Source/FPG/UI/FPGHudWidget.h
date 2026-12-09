@@ -355,3 +355,38 @@ private:
 	float LastSeenHitAt = -100.f;
 	TArray<float> SlotPopUntil;
 };
+
+/**
+ * 조종석 틀 (D-57) — 조종석 시점일 때 HUD 아래에 깔리는 계기판·앞유리 틀·HUD 유리.
+ *
+ * 내 기체 3D 조종석 내부 모델이 아직 없어서 2D 벡터로 그립니다. HUD 위젯보다 아래(Z -1)에 띄워
+ * 속도·HP·슬롯·미니맵 판이 계기판 위에 얹힌 모양이 됩니다.
+ * 🔴 docs/09 §9.4 — 화면 중앙 60%는 비웁니다: 앞유리 기둥은 좌우 20% 밖, 계기판은 아래 20% 안,
+ *    중앙에는 거의 투명한 HUD 유리 테두리만 그립니다.
+ * 조종석 카메라를 쓰는 중(살아 있음)이고, 시점 대상이 내 기체일 때만 그립니다 (아군 화면 보기 중에는 숨김).
+ */
+UCLASS()
+class FPG_API UFPGCockpitFrameWidget : public UUserWidget
+{
+	GENERATED_BODY()
+
+public:
+	/** HUD 가 숨으면(결과 화면 등) 같이 숨습니다. */
+	void SetHudWidget(UFPGHudWidget* InHud) { HudWidget = InHud; }
+
+protected:
+	virtual TSharedRef<SWidget> RebuildWidget() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+	virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry,
+		const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements,
+		int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+
+private:
+	TWeakObjectPtr<UFPGHudWidget> HudWidget;
+	bool bShow = false;
+	/** 기체 롤 — 계기판은 기체에 붙어 있어 화면에서 움직이지 않지만, 피격·고G 흔들림을 조금 줍니다. */
+	float Shake = 0.f;
+	float LastHp = -1.f;
+	float PaintTime = 0.f;
+};
+

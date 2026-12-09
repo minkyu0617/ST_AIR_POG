@@ -57,6 +57,8 @@ void UFPGProfileSubsystem::Migrate(UFPGProfileSave& InOut) const
 	if (InOut.PaintId.IsNone()) { InOut.PaintId = TEXT("PAINT_DEFAULT"); }
 	// v4 → v5: 시나리오 기록 (D-42). 빈 기록 = 첫 미션만 열림 — 이전 사용자도 처음부터 시작합니다.
 	// v5 → v6: 시나리오 소속 부대 (D-44). None = 시나리오에 처음 들어갈 때 고르게 함.
+	// v6 → v7: 시점 모드 (D-57). 기본값 false(추적 시점)가 곧 이전 모습입니다.
+	//   GitHub main 에서는 같은 필드를 v5 로 저장했습니다 — 그 세이브도 필드 이름으로 읽히므로 값이 그대로 남습니다.
 }
 
 bool UFPGProfileSubsystem::Save()

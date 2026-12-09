@@ -10,6 +10,7 @@
 #include "FPGHUD.generated.h"
 
 class UFPGHudWidget;
+class UFPGCockpitFrameWidget;
 class UFPGCountdownWidget;
 class UFPGPauseWidget;
 class UFPGResultsWidget;
@@ -93,6 +94,8 @@ protected:
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UFPGHudWidget> HudWidget;
+	/** 조종석 틀 (D-57) — HUD 아래. */
+	UPROPERTY(Transient) TObjectPtr<UFPGCockpitFrameWidget> CockpitFrame;
 
 	UPROPERTY(Transient) TObjectPtr<UFPGCountdownWidget> CountdownWidget;
 	UPROPERTY(Transient) TObjectPtr<UFPGPauseWidget> PauseWidget;

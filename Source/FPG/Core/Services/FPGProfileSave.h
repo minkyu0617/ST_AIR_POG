@@ -41,6 +41,8 @@ struct FFPGUserSettings
 	// ── 조작 ── (키 리바인딩은 M2 — FFPGKeyBindings 가 Config 라 그때 여기서 덮어씁니다)
 	/** docs/05 §5.3 — 미니맵 북쪽 고정. 기본은 기수 정렬. */
 	UPROPERTY() bool bMinimapNorthUp = false;
+	/** v7: 시점 모드 (D-57) — false = 추적(3인칭) · true = 조종석(1인칭). 경기 중 V 로 바꾸면 여기 저장됩니다. */
+	UPROPERTY() bool bCockpitView = false;
 
 	// ── 화면 효과 (D-22 영화 톤 끄기 옵션) ──
 	UPROPERTY() bool bMotionBlur = true;
@@ -76,7 +78,7 @@ class FPG_API UFPGProfileSave : public USaveGame
 	GENERATED_BODY()
 
 public:
-	static constexpr int32 CurrentVersion = 6;
+	static constexpr int32 CurrentVersion = 7;
 
 	/** 반드시 첫 필드 (docs/17 §17.9). */
 	UPROPERTY() int32 SaveVersion = CurrentVersion;
