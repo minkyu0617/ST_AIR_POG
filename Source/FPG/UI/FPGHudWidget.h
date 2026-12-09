@@ -104,7 +104,8 @@ public:
 	void ResetDistance();
 
 	/** 상단 중앙 "비행 거리 / 최고 기록" 판. 팀전은 같은 자리에 점수판을 그리므로 숨깁니다 (D-37). */
-	void SetDistancePanelVisible(bool bVisible);
+	/** InTopCenterHalfWidth > 0 이면 그 자리 판의 반폭(px) — 속도·고도 수치를 그 바깥 양옆에 둡니다 (D-55). */
+	void SetDistancePanelVisible(bool bVisible, float InTopCenterHalfWidth = 0.f);
 
 	/** 개발용 예시 슬롯(FPGDemoItems)을 쓰는 중이면 로드아웃으로 덮어쓰지 않습니다. */
 	void SetDemoSlots(bool bInDemo) { bDemoSlots = bInDemo; }
@@ -201,6 +202,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UProgressBar> RecordBar;
 	UPROPERTY(Transient) TObjectPtr<UWidget> DistancePanel;
 	bool bDistancePanelHidden = false;
+	/** 상단 가운데 판 반폭 — 비행 거리 판 440px 의 반 (D-55). */
+	float TopCenterHalfWidth = 220.f;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> HpStateText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> HpValueText;
 	UPROPERTY(Transient) TObjectPtr<UProgressBar> HpBar;
