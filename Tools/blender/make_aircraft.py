@@ -314,6 +314,30 @@ def bot_at(s, F, y):
     return F.d(interp(s["fus"], y)) * s["hB"]
 
 
+def shoulder_section(w, top, bot, k, seg=56):
+    """등은 둥글고 어깨가 날개 쪽으로 오목하게 흘러내리는 단면 (k=0 타원 → 1 완전한 어깨). z=0 이 옆 모서리(차인)."""
+    pts = []
+    for j in range(seg):
+        a = 2 * math.pi * j / seg
+        u, v = math.cos(a), math.sin(a)
+        bell = (1 + math.cos(math.pi * abs(u) ** 1.25)) / 2
+        z = top * ((1 - k) * v + k * bell) if v >= 0 else -bot * abs(v) ** (1 - 0.15 * k)
+        pts.append((w * u, z))
+    return pts
+
+
+def canopy_ring(s, F, u):
+    """캐노피 길이 비율 u(0 앞 ~ 1 뒤)의 (x, 반폭, 바닥 z, 높이)."""
+    cy, cw, cl = s["can"]
+    sh = max(0.04, math.sin(math.pi * u ** 0.8) ** 0.75)
+    if "ztop" in s:      # 등선을 따라가는 물방울 캐노피
+        y = cy - cl + 2 * cl * u
+        h = F.d(cw) * CANOPY_H * sh
+        return F.x(y), F.d(cw) * sh, top_at(s, F, y) + F.d(s.get("can_up", 1.5)) * sh - h, h
+    half = F.d(cl) * CANOPY_L
+    return F.x(cy) + half - 2 * half * u, F.d(cw) * sh, top_at(s, F, cy) * CANOPY_SEAT, F.d(cw) * CANOPY_H * sh
+
+
 def build(bm, sid):
     s = SPEC[sid]
     F = Frame(s)
@@ -340,6 +364,12 @@ def build(bm, sid):
             top = bot = max((zt - zb) / 2, 0.02)
             zc = (zt + zb) / 2
         x = F.x(y)
+        if "zch" in s:       # 옆 모서리(차인) 높이까지 주면 어깨 단면
+            zc = F.d(interp(s["zch"], y))
+            k = min(max((y - 30) / 60, 0.0), 1.0)
+            rings.append([Vector((x, py, pz + zc)) for py, pz in
+                          shoulder_section(w, max(zt - zc, 0.01), max(zc - zb, 0.01), k * k * (3 - 2 * k))])
+            continue
         rings.append([Vector((x, py, pz + zc)) for py, pz in SECTION(w, top, bot, seg, chine=chine)])
     nose_acc = s.get("nose_acc", 0.0)
     if nose_acc > 0:
@@ -354,17 +384,11 @@ def build(bm, sid):
 
     # ── 캐노피 ──
     cy, cw, cl = s["can"]
-    cx = F.x(cy)
-    half = F.d(cl) * CANOPY_L
-    base_z = fus_top(cy) * CANOPY_SEAT
     cseg = 8 if s.get("facet") else 18
     crings = []
     for i in range(13):
         u = i / 12
-        sh = max(0.04, math.sin(math.pi * u ** 0.8) ** 0.75)
-        x = cx + half - 2 * half * u
-        w = F.d(cw) * sh
-        h = F.d(cw) * CANOPY_H * sh
+        x, w, base_z, h = canopy_ring(s, F, u)
         crings.append([Vector((x, w * math.cos(math.pi * j / (cseg - 1)), base_z + h * math.sin(math.pi * j / (cseg - 1))))
                        for j in range(cseg)])
     ring_loft(bm, crings, CANOPY, smooth=not s.get("facet"))
@@ -407,7 +431,8 @@ def build(bm, sid):
         poly = [(F.d(dx), F.x(y)) for dx, y in pts]
         z = zr * R
         root = 0.0 if s.get("flying_wing") and i == 0 else R * 0.3
-        surface(bm, poly, tc, Vector((0, 0, z)), Vector((0, 1, 0)), Vector((0, 0, 1)), accent_from=acc,
+        dr = math.radians(s.get("droop", 0.0)) if i == 0 else 0.0      # 주익 하반각
+        surface(bm, poly, tc, Vector((0, 0, z)), Vector((0, math.cos(dr), -math.sin(dr))), Vector((0, math.sin(dr), math.cos(dr))), accent_from=acc,
                 root_s=None if s.get("flying_wing") else root)
 
     # ── 엔진 포드·나셀 ──

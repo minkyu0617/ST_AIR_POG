@@ -142,6 +142,32 @@ def render_views(o, sid, out_dir):
     return shots, dims
 
 
+def render_shape(o, sid, out_dir):
+    """형상 확인용: 워크벤치로 몇 초 만에 네 면 + 뒤 3/4 + 앞 3/4."""
+    for ob in list(bpy.data.objects):
+        if ob is not o:
+            bpy.data.objects.remove(ob, do_unlink=True)
+    sc = bpy.context.scene
+    sc.render.engine = "BLENDER_WORKBENCH"
+    sc.display.shading.light = "STUDIO"
+    sc.display.shading.show_cavity = True
+    sc.display.shading.color_type = "SINGLE"
+    sc.render.resolution_x, sc.render.resolution_y = 1000, 600
+    d = max(o.dimensions.x, o.dimensions.y) * 1.06
+    f = 200
+    r = math.radians
+    for name, loc, rot, orth in (
+            ("side", (0, -f, 0), Euler((r(90), 0, 0)), d), ("front", (f, 0, 0), Euler((r(90), 0, r(90))), d),
+            ("rear", (-f, 0, 0), Euler((r(90), 0, r(-90))), d), ("top", (0, 0, f), Euler((0, 0, 0)), d * 1.2)):
+        sc.camera = _cam("S_" + name, loc, rot, orth)
+        sc.render.filepath = os.path.join(out_dir, f"_shape_{sid}_{name}.png")
+        bpy.ops.render.render(write_still=True)
+    for name, loc in (("hero", (d, -d * 0.9, d * 0.4)), ("rear34", (-d * 1.1, -d * 0.6, d * 0.35))):
+        sc.camera = _cam("S_" + name, loc, _look(loc, (0, 0, 0)), lens=50)
+        sc.render.filepath = os.path.join(out_dir, f"_shape_{sid}_{name}.png")
+        bpy.ops.render.render(write_still=True)
+
+
 def compose(sid, shots, dims, out_dir, scale):
     try:
         from PIL import Image, ImageDraw, ImageFont, ImageFilter

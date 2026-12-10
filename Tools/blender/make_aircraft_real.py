@@ -27,7 +27,7 @@ os.environ["FPG_AIRCRAFT_NO_MAIN"] = "1"
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy
 import bmesh
-from mathutils import Vector
+from mathutils import Vector, Matrix
 
 import make_aircraft as A
 
@@ -147,7 +147,7 @@ def apply_style():
             sp["pods"] = PODS_OVERRIDE[sid]
 
 
-CAN_OVERRIDE = {"AIRCRAFT_SENTINEL": (0.95, 1.0, 0.78)}     # 낮고 긴, 몸에 녹아든 캐노피 (높이, 길이, 바닥)
+CAN_OVERRIDE = {"AIRCRAFT_SENTINEL": (1.05, 1.0, 0.74)}     # 낮고 긴, 몸에 녹아든 캐노피 (높이, 길이, 바닥)
 ROUND_SECTION = {"AIRCRAFT_SENTINEL"}                        # 거의 타원 단면 (각 없음)
 
 
@@ -155,7 +155,7 @@ def set_gen(sid):
     g = GEN_STYLE[GEN[sid]]
     A.SECTION = SECTIONS[g["section"]]
     if sid in ROUND_SECTION:
-        A.SECTION = lambda w, top, bot, seg=24, n=2.4, chine=False: A.superellipse(w, top, bot, seg, n=2.05)
+        A.SECTION = lambda w, top, bot, seg=24, n=2.4, chine=False: A.superellipse(w, top, bot, seg, n=2.35)
     A.CANOPY_H, A.CANOPY_L, A.CANOPY_SEAT = CAN_OVERRIDE.get(sid, g["can"])
 
 
@@ -165,19 +165,24 @@ def set_gen(sid):
 # D-61 4차 (2026-12-10): 시안 측면도·상면도 윤곽을 재서 옮김 — 앞·가운데가 깊고 둥근 배, 뒤로 갈수록 얇아지는 꼬리,
 # 뒤는 넓고 납작한 (렌즈형) 엔진부, 낮고 긴 캐노피. 시안 측면 1190px → 캔버스 216px (×0.18), 상면 540px → 216px (×0.4)
 A.SPEC["AIRCRAFT_SENTINEL"] = dict(L=18.0, hT=1.0, hB=1.0, intake="none", nose_acc=0.0,
-    fus=[(0, 8), (4, 24), (7, 40), (10, 56), (14, 76), (18, 96), (20, 116), (20, 150), (19, 180), (17, 205), (14, 220), (12, 226)],
-    ztop=[(-4.5, 8), (1.0, 16), (6.4, 24), (14.0, 40), (19.4, 57), (23.6, 84), (22.8, 104), (21.8, 124), (16.3, 160), (12.5, 188), (11.0, 215), (10.5, 226)],
-    zbot=[(-5.4, 8), (-8.0, 16), (-10.0, 24), (-15.4, 52), (-18.2, 88), (-15.4, 124), (-7.0, 151), (-1.0, 170), (2.0, 188), (3.5, 215), (4.0, 226)],
-    surf=[([(18, 100), (44, 120), (70, 156), (70, 170), (18, 178)], 0.055, 0.4, 0.92),     # 높은 날개 (윗몸)
-          ([(12, 200), (40, 212), (40, 222), (12, 220)], 0.06, 0.37, 1.0)],                 # 수평미익 (꼬리 높이)
-    can=(46, 6, 22), fins=[(10, 0, 180, 214, 206, 224, 2.4, 0.62), (-10, 0, 180, 214, 206, 224, 2.4, 0.62)],
-    pods=[(70, 146, 7, 24, 0.42)],                       # 날개 끝 틸트로터 나셀
-    noz=[(6, 0.37, 0.32), (-6, 0.37, 0.32)], nozy=226)
+    # 5차 (대장 "전체적으로 검토", "위 날개 기준"): 시안 네 면을 다시 재서 전부 교체.
+    # 윗선·아랫선은 측면도, 폭·날개·꼬리는 상면도, 단면(둥근 등 + 날개로 흘러내리는 어깨)은 정면·후면도 기준.
+    fus=[(0, 8), (5.5, 24), (10, 40), (12.5, 56), (16, 72), (22, 88), (28, 108), (30, 135), (29, 165), (25, 190), (19, 212), (15, 226)],
+    ztop=[(-4.6, 8), (1.0, 16), (6.0, 24), (14.0, 40), (19.4, 57), (23.0, 80), (24.2, 98), (22.6, 120), (17.0, 155), (13.5, 188), (11.5, 215), (10.5, 226)],
+    zch=[(-5.0, 8), (-1.5, 30), (3.0, 60), (7.0, 95), (8.0, 130), (7.0, 175), (5.0, 226)],
+    zbot=[(-5.4, 8), (-8.0, 16), (-9.6, 24), (-12.0, 45), (-16.5, 70), (-18.2, 90), (-15.8, 124), (-8.5, 151), (-4.0, 170), (-2.2, 188), (-1.2, 215), (-1.0, 226)],
+    surf=[([(13, 81), (75, 171), (75, 184), (13, 200)], 0.05, 0.36, 0.92),        # 후퇴 주익
+          ([(15, 197), (45, 213), (47, 229), (15, 223)], 0.05, 0.18, 1.0),         # 수평미익
+          ([(13, 78), (39, 108), (39, 113), (13, 101)], 0.05, 0.12, 1.0)],         # 앞날개
+    sharp_plan=True, droop=4.0, can=(42, 8, 19), can_up=1.2,
+    fins=[(15, 0, 188, 216, 213, 226, 2.0, 0.22), (-15, 0, 188, 216, 213, 226, 2.0, 0.22)],
+    pods=[],
+    noz=[(7, 0.16, 0.45), (-7, 0.16, 0.45)], nozy=235)
 A.COLORS["AIRCRAFT_SENTINEL"] = ("4B525A", "434950", "2C3035")
 A.NAMES["AIRCRAFT_SENTINEL"] = "SENTINEL"
 GEN["AIRCRAFT_SENTINEL"] = "g4"
 FIN_CANT["AIRCRAFT_SENTINEL"] = 20
-FINS_OVERRIDE["AIRCRAFT_SENTINEL"] = lambda f: [(dx, math.copysign(20, dx), *r) for dx, c, *r in f]
+FINS_OVERRIDE["AIRCRAFT_SENTINEL"] = lambda f: [(dx, math.copysign(32, dx), *r) for dx, c, *r in f]
 
 A.SPEC["AIRCRAFT_BASTION"] = dict(L=19.0, hT=0.5, hB=0.42, intake="none", nose_acc=0.0, chine=True,
     fus=[(0, 8), (7, 30), (14, 60), (24, 92), (34, 130), (36, 165), (28, 200), (18, 220)],     # 날개와 이어지는 블렌디드 동체
@@ -196,7 +201,8 @@ STYLE_COLORS.update(V4)
 
 # 형상 덧붙임 (캔버스 px): rotor (dx, y, 반지름 m, 날 수) · pod (dx, 앞 y, 뒤 y, 반지름 m, z×R) · bigm (dx, 앞 y, 길이 m, 반지름 m, z×R) · ball (y, z×R, 반지름 m)
 EXTRA = {
-    "AIRCRAFT_SENTINEL": dict(rotor=[(70, 122, 2.9, 4, 0.42)], ball=[(24, -0.62, 0.36)]),
+    # D-61 5차: 시안 측면·후면·상면처럼 나셀을 세워(VTOL 자세) 로터가 위를 봄 — 나셀은 날개 중간, 바깥 날개가 그 너머로 이어짐
+    "AIRCRAFT_SENTINEL": dict(tilt=[(48, 142, 2.75, 3)], ball=[(23, -0.33, 0.3)]),
     "AIRCRAFT_BASTION": dict(pod=[(22, 116, 180, 0.9, 0.3)],          # 동체 등에 반쯤 묻힌 엔진 (받침 없음)
                              bigm=[(46, 132, 5.2, 0.3, -0.18), (74, 150, 4.2, 0.26, -0.15), (20, 104, 6.2, 0.24, -0.5)]),
 }
@@ -233,8 +239,9 @@ def details(bm, sid, F, R):
     fus = s["fus"]
     # 피토관: 기수 끝에서 앞으로
     xn = F.x(F.y0)
-    cyl(bm, Vector((xn + 0.05, 0, 0)), Vector((xn + 0.9, 0, 0)), 0.018, A.METAL, seg=8)
-    cyl(bm, Vector((xn - 0.2, 0, 0)), Vector((xn + 0.1, 0, 0)), 0.045, A.METAL, seg=10)
+    zn = (A.top_at(s, F, F.y0) - A.bot_at(s, F, F.y0)) / 2 if "ztop" in s else 0.0
+    cyl(bm, Vector((xn + 0.05, 0, zn)), Vector((xn + 0.9, 0, zn)), 0.018, A.METAL, seg=8)
+    cyl(bm, Vector((xn - 0.2, 0, zn)), Vector((xn + 0.1, 0, zn)), 0.045, A.METAL, seg=10)
     # 캐노피 프레임: 앞 유리와 뒤 캐노피 사이 아치 + 뒤끝 아치
     cy, cw, cl = s["can"]
     cx = F.x(cy)
@@ -245,6 +252,9 @@ def details(bm, sid, F, R):
         x = cx + half - 2 * half * u
         w = F.d(cw) * sh * 1.04
         h = F.d(cw) * 1.35 * sh * 1.04
+        if "ztop" in s:
+            x, w, base_z, h = A.canopy_ring(s, F, u)
+            w, h = w * 1.03, h * 1.03
         seg = 18
         outer = [Vector((x, w * math.cos(math.pi * j / (seg - 1)), base_z + h * math.sin(math.pi * j / (seg - 1)))) for j in range(seg)]
         rings = []
@@ -309,6 +319,32 @@ def prop(bm, x, y, z, r, n=4):
         A.ring_loft(bm, rings, A.METAL, smooth=False)
 
 
+def _rot_new(bm, n0, piv, M):
+    """n0 이후 새로 생긴 정점을 piv 기준으로 회전."""
+    bm.verts.ensure_lookup_table()
+    for v in bm.verts[n0:]:
+        v.co = piv + M @ (v.co - piv)
+
+
+def tilt_nacelle(bm, x, y, r, n):
+    """세운 틸트로터 나셀 (시안 측면·후면): 앞뒤로 넓고 좌우로 얇은 둥근 상자 + 위를 보는 로터."""
+    up = Matrix.Rotation(-math.pi / 2, 3, 'Y')        # +X → +Z
+    prof = [(-0.95, -0.20, 0.42, 0.26), (-0.86, -0.16, 0.58, 0.38), (-0.4, -0.06, 0.76, 0.50), (0.4, 0.0, 0.84, 0.56),
+            (1.1, 0.0, 0.82, 0.56), (1.55, 0.02, 0.70, 0.53), (1.82, 0.04, 0.55, 0.49), (1.92, 0.05, 0.46, 0.45)]
+    seg = 32
+    rings = []
+    for z, dx, hx, hy in prof:                          # 위에서 볼 때 둥근 사각형
+        rings.append([Vector((x + dx + px, y + py, z)) for px, py in A.superellipse(hx, hy, hy, seg, n=3.4)])
+    A.ring_loft(bm, rings, A.BODY)
+    # 뒤쪽 세로 배기구
+    sl = [[Vector((x + bx, y + by, z)) for bx, by in ((-0.5, 0.24), (-0.5, -0.24), (bk, -0.24), (bk, 0.24))]
+          for z, bk in ((-0.55, -0.80), (0.95, -0.88))]
+    A.ring_loft(bm, sl, A.METAL, smooth=False)
+    n0 = len(bm.verts)
+    prop(bm, x + 2.25, y, 0.0, r, n)
+    _rot_new(bm, n0, Vector((x, y, 0.0)), up)
+
+
 def engine_pod(bm, x0, x1, y, z, r):
     """등 위 대형 엔진: 앞 흡입구 립 + 팬 + 뒤 노즐, 동체와 잇는 받침."""
     L = x0 - x1
@@ -369,6 +405,9 @@ def extras(bm, sid, F, R):
     for dx, py, r, n, *zr in e.get("rotor", []):
         for side in (1, -1):
             prop(bm, F.x(py) + 0.4, side * F.d(dx), (zr[0] if zr else 0.0) * R, r, n)
+    for dx, py, r, n in e.get("tilt", []):
+        for side in (1, -1):
+            tilt_nacelle(bm, F.x(py), side * F.d(dx), r, n)
     for dx, y0, y1, r, zr in e.get("pod", []):
         for side in (1, -1):
             engine_pod(bm, F.x(y0), F.x(y1), side * F.d(dx), zr * R + r * 0.35, r)
@@ -781,8 +820,8 @@ def build_real(sid):
         A.FUS_TS = [i / 48 for i in range(49)]
         A.FUS_TS[1:1] = [0.004, 0.01]
         _interp = A.interp
-        A.interp = lambda pts, y: pchip(pts, y) if any(pts is sp.get(k) for k in ("fus", "ztop", "zbot")) else _interp(pts, y)
-        sp["surf"] = [(chaikin(pts), tc, zr, acc) for pts, tc, zr, acc in sp["surf"]]
+        A.interp = lambda pts, y: pchip(pts, y) if any(pts is sp.get(k) for k in ("fus", "ztop", "zbot", "zch")) else _interp(pts, y)
+        sp["surf"] = [(pts if sp.get("sharp_plan") else chaikin(pts), tc, zr, acc) for pts, tc, zr, acc in sp["surf"]]
         try:
             return _build_real(sid)
         finally:
@@ -834,6 +873,11 @@ def main():
     OUT = tex
     for sid in only:
         o = build_real(sid)
+        if "--shape" in flags:       # 굽지 않고 네 면 형상만 빠르게 확인 (_web/_shape_<ID>_*.png)
+            import aircraft_sheet
+            os.makedirs(web, exist_ok=True)
+            aircraft_sheet.render_shape(o, sid, web)
+            continue
         bake_all(o, tex, sid)
         bpy.ops.object.select_all(action="DESELECT")
         o.select_set(True)
@@ -852,7 +896,7 @@ def main():
         m = max(dx for dx, _ in pts)
         tips = [F.x(y) for dx, y in pts if dx == m]
         print("FPG fit: { TEXT(\"%s\"), { %.2ff, %.2ff, %.2ff, %.2ff, %d, %.2ff, %.2ff, %.2ff } }," % (
-            sid, F.x(sp["nozy"]), dxn, noz[0][1] * R, noz[0][2], len(noz), sum(tips) / len(tips), F.d(m) + 0.05, zr * R))
+            sid, F.x(sp["nozy"]), dxn, noz[0][1] * R, noz[0][2], len(noz), sum(tips) / len(tips), F.d(m) + 0.05, zr * R - F.d(m) * math.sin(math.radians(sp.get("droop", 0.0)))))
         if "--sheet" in flags:       # D-60 설계도풍 시안 시트 (_web/_sheet_<ID>.png)
             import aircraft_sheet
             ob = o.copy()
