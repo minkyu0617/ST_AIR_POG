@@ -169,9 +169,9 @@ GEN["AIRCRAFT_SENTINEL"] = "g4"
 FIN_CANT["AIRCRAFT_SENTINEL"] = 20
 FINS_OVERRIDE["AIRCRAFT_SENTINEL"] = lambda f: [(dx, math.copysign(20, dx), *r) for dx, c, *r in f]
 
-A.SPEC["AIRCRAFT_BASTION"] = dict(L=19.0, hT=0.62, hB=0.55, intake="none", nose_acc=0.0, chine=True,
-    fus=[(0, 8), (6, 30), (12, 60), (20, 92), (26, 130), (26, 180), (22, 208), (16, 220)],
-    surf=[([(24, 94), (50, 128), (98, 176), (96, 188), (62, 184), (26, 190)], 0.045, 0.0, 0.93),   # 큰 크랭크드 델타
+A.SPEC["AIRCRAFT_BASTION"] = dict(L=19.0, hT=0.5, hB=0.42, intake="none", nose_acc=0.0, chine=True,
+    fus=[(0, 8), (7, 30), (14, 60), (24, 92), (34, 130), (36, 165), (28, 200), (18, 220)],     # 날개와 이어지는 블렌디드 동체
+    surf=[([(30, 94), (54, 128), (98, 176), (96, 188), (62, 184), (30, 190)], 0.045, 0.0, 0.93),   # 큰 크랭크드 델타
           ([(20, 198), (50, 210), (48, 222), (20, 218)], 0.05, 0.05, 1.0)],
     can=(48, 6, 15), fins=[(18, 0, 168, 204, 196, 214, 2.7, 0.45), (-18, 0, 168, 204, 196, 214, 2.7, 0.45)],
     pods=[],                                            # 등 위 엔진은 EXTRA 의 engine_pod 로
@@ -187,8 +187,8 @@ STYLE_COLORS.update(V4)
 # 형상 덧붙임 (캔버스 px): rotor (dx, y, 반지름 m, 날 수) · pod (dx, 앞 y, 뒤 y, 반지름 m, z×R) · bigm (dx, 앞 y, 길이 m, 반지름 m, z×R) · ball (y, z×R, 반지름 m)
 EXTRA = {
     "AIRCRAFT_SENTINEL": dict(rotor=[(66, 114, 2.9, 4)], ball=[(34, -0.75, 0.32)]),
-    "AIRCRAFT_BASTION": dict(pod=[(22, 116, 176, 0.85, 0.5)],
-                             bigm=[(46, 132, 5.2, 0.3, -0.55), (74, 150, 4.2, 0.26, -0.35), (30, 104, 6.2, 0.24, -0.85)]),
+    "AIRCRAFT_BASTION": dict(pod=[(22, 116, 180, 0.9, 0.3)],          # 동체 등에 반쯤 묻힌 엔진 (받침 없음)
+                             bigm=[(46, 132, 5.2, 0.3, -0.18), (74, 150, 4.2, 0.26, -0.15), (20, 104, 6.2, 0.24, -0.5)]),
 }
 
 apply_style()
@@ -292,7 +292,7 @@ def prop(bm, x, y, z, r, n=4):
             ch = (0.42 - 0.22 * t) * (1.0 if t < 0.9 else 0.8)
             tw = math.radians(38 - 26 * t)                    # 뿌리 쪽이 더 비틀림
             ax = Vector((math.cos(tw), 0, 0)) * 0.0
-            c = Vector((x + 0.1, y, z)) + d * (r * t)
+            c = Vector((x + 0.1, y, z)) + d * (r * t) + tg * (r * 0.28 * t * t)     # 시미터(휘어진) 날
             f = tg * math.cos(tw) + Vector((-1, 0, 0)) * math.sin(tw)
             th = Vector((1, 0, 0)) * math.cos(tw) * 0.03 + tg * math.sin(tw) * 0.03
             rings.append([c + f * ch * 0.5 + th, c + f * ch * 0.5 - th, c - f * ch * 0.5 - th, c - f * ch * 0.5 + th])
@@ -324,6 +324,9 @@ def engine_pod(bm, x0, x1, y, z, r):
         A.ring_loft(bm, [[c0 + w, c0 - w, c0 - w + Vector((-0.04, 0, 0))], [c1 + w, c1 - w, c1 - w + Vector((-0.04, 0, 0))]],
                     A.METAL, smooth=False)
     A.nozzle(bm, x1 - 0.05, y, z, r * 0.66)
+    if z - r < 1.0:      # 동체에 묻힌 엔진은 받침 대신 아래로 흘러내리는 덮개
+        A.body_of_rev(bm, (x0 + x1) / 2, y * 0.92, z - r * 0.45, L * 0.55, r * 0.85, A.BODY, seg=24, flat=0.7, tail=0.4, nose=0.35)
+        return
     # 받침(파일런): 엔진 아래에서 동체 등으로
     py = [Vector((x0 - L * 0.15, y * 0.95, z - r * 0.6)), Vector((x1 + L * 0.1, y * 0.95, z - r * 0.6)),
           Vector((x1 + L * 0.1, y * 0.7, 0.0)), Vector((x0 - L * 0.15, y * 0.7, 0.0))]
@@ -724,7 +727,60 @@ def bake_all(o, out, sid):
     return imgs
 
 
+SMOOTH = {"AIRCRAFT_SENTINEL", "AIRCRAFT_BASTION", "AIRCRAFT_FALCON"}     # 곡선 기체 (D-61 2차): 동체 윤곽 3차 보간·촘촘한 단면 · 날개 평면도 모서리 둥글게
+
+
+def pchip(pts, y):
+    """외곽선 [(dx, y)] 를 부드러운 3차(단조) 곡선으로 보간."""
+    ys = [p[1] for p in pts]
+    ds = [p[0] for p in pts]
+    if y <= ys[0]:
+        return ds[0]
+    if y >= ys[-1]:
+        return ds[-1]
+    n = len(pts)
+    h = [ys[i + 1] - ys[i] for i in range(n - 1)]
+    m = [(ds[i + 1] - ds[i]) / h[i] for i in range(n - 1)]
+    t = [m[0]] + [0.0 if m[i - 1] * m[i] <= 0 else 2 / (1 / m[i - 1] + 1 / m[i]) for i in range(1, n - 1)] + [m[-1]]
+    i = max(k for k in range(n - 1) if ys[k] <= y)
+    u = (y - ys[i]) / h[i]
+    h00, h10, h01, h11 = 2*u**3 - 3*u**2 + 1, u**3 - 2*u**2 + u, -2*u**3 + 3*u**2, u**3 - u**2
+    return h00 * ds[i] + h10 * h[i] * t[i] + h01 * ds[i + 1] + h11 * h[i] * t[i + 1]
+
+
+def chaikin(poly, it=3):
+    """닫힌 평면도 다각형 모서리를 둥글게 (뿌리 쪽 직선은 유지)."""
+    root = min(p[0] for p in poly)
+    for _ in range(it):
+        out = []
+        n = len(poly)
+        for i in range(n):
+            p, q = poly[i], poly[(i + 1) % n]
+            if p[0] == root and q[0] == root:
+                out += [p]
+                continue
+            out += [(0.75 * p[0] + 0.25 * q[0], 0.75 * p[1] + 0.25 * q[1]), (0.25 * p[0] + 0.75 * q[0], 0.25 * p[1] + 0.75 * q[1])]
+        poly = out
+    return [(max(root, d), y) for d, y in poly]
+
+
 def build_real(sid):
+    if sid in SMOOTH:
+        sp = A.SPEC[sid]
+        keep = (A.interp, A.FUS_TS, sp["surf"])
+        A.FUS_TS = [i / 48 for i in range(49)]
+        A.FUS_TS[1:1] = [0.004, 0.01]
+        _interp = A.interp
+        A.interp = lambda pts, y: pchip(pts, y) if pts is sp["fus"] else _interp(pts, y)
+        sp["surf"] = [(chaikin(pts), tc, zr, acc) for pts, tc, zr, acc in sp["surf"]]
+        try:
+            return _build_real(sid)
+        finally:
+            A.interp, A.FUS_TS, sp["surf"] = keep
+    return _build_real(sid)
+
+
+def _build_real(sid):
     A.clear()
     for im in list(bpy.data.images):
         bpy.data.images.remove(im)
