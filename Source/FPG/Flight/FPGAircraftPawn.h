@@ -317,6 +317,8 @@ private:
 	/** 조준경 줌·니트로 시야·발사 흔들림 (D-54) — 카메라 표시만 */
 	void UpdateCameraFx(float DeltaSeconds);
 	float DefaultFov = 95.f;
+	/** 조종석 카메라 기본 시야 (D-57) — 조준경 줌·니트로는 두 카메라에 같이 겁니다. */
+	float CockpitDefaultFov = 90.f;
 	float CameraKick = 0.f;
 	FVector CameraBaseOffset = FVector::ZeroVector;
 	bool bCameraBaseSaved = false;
