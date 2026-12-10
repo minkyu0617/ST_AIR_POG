@@ -1,4 +1,5 @@
 #include "UI/FPGLoadingWidget.h"
+#include "UI/FPGUiKit.h"
 
 #include "UI/FPGHudStyle.h"
 
@@ -115,40 +116,40 @@ namespace
 
 FText UFPGLoadingWidget::GetMapDisplayName(FName InMapId)
 {
-	// D-17 예약 ID. 맵이 늘면 여기와 문자열 테이블(M2)에 추가합니다.
-	if (InMapId == TEXT("MAP_SEOUL"))    { return LOCTEXT("MapSeoul", "서울"); }
-	if (InMapId == TEXT("MAP_NEW_YORK")) { return LOCTEXT("MapNewYork", "뉴욕"); }
-	if (InMapId == TEXT("MAP_LONDON"))   { return LOCTEXT("MapLondon", "런던"); }
-	if (InMapId == TEXT("MAP_SHANGHAI")) { return LOCTEXT("MapShanghai", "상하이"); }
-	if (InMapId == TEXT("MAP_KENYA"))    { return LOCTEXT("MapKenya", "케냐"); }
-	if (InMapId == TEXT("MAP_SPACE"))    { return LOCTEXT("MapSpace", "우주"); }
-	if (InMapId.IsNone())                { return LOCTEXT("MapNone", "출격 준비"); }
+	// D-17 예약 ID. 문구는 Content/Strings/FPGStrings.csv (LOADING_*) — 맵이 늘면 여기와 표에 추가합니다.
+	if (InMapId == TEXT("MAP_SEOUL"))    { return FPGUi::Str(TEXT("LOADING_MAP_SEOUL")); }
+	if (InMapId == TEXT("MAP_NEW_YORK")) { return FPGUi::Str(TEXT("LOADING_MAP_NEW_YORK")); }
+	if (InMapId == TEXT("MAP_LONDON"))   { return FPGUi::Str(TEXT("LOADING_MAP_LONDON")); }
+	if (InMapId == TEXT("MAP_SHANGHAI")) { return FPGUi::Str(TEXT("LOADING_MAP_SHANGHAI")); }
+	if (InMapId == TEXT("MAP_KENYA"))    { return FPGUi::Str(TEXT("LOADING_MAP_KENYA")); }
+	if (InMapId == TEXT("MAP_SPACE"))    { return FPGUi::Str(TEXT("LOADING_MAP_SPACE")); }
+	if (InMapId.IsNone())                { return FPGUi::Str(TEXT("LOADING_MAP_NONE")); }
 	return FText::FromName(InMapId);
 }
 
 FText UFPGLoadingWidget::GetMapSubtitle(FName InMapId)
 {
-	if (InMapId == TEXT("MAP_SEOUL"))    { return LOCTEXT("SubSeoul", "SEOUL · 한강을 따라 도심 상공으로"); }
-	if (InMapId == TEXT("MAP_NEW_YORK")) { return LOCTEXT("SubNewYork", "NEW YORK · 마천루 사이 허드슨 강"); }
-	if (InMapId == TEXT("MAP_LONDON"))   { return LOCTEXT("SubLondon", "LONDON · 템스 강의 굽이를 따라"); }
-	if (InMapId == TEXT("MAP_SHANGHAI")) { return LOCTEXT("SubShanghai", "SHANGHAI · 황푸 강 양안의 스카이라인"); }
-	if (InMapId == TEXT("MAP_KENYA"))    { return LOCTEXT("SubKenya", "KENYA · 대지구대와 사바나"); }
-	if (InMapId == TEXT("MAP_SPACE"))    { return LOCTEXT("SubSpace", "SPACE · 소행성대를 가르는 궤도 전투"); }
-	return LOCTEXT("SubNone", "활주로에서 구름 위로");
+	if (InMapId == TEXT("MAP_SEOUL"))    { return FPGUi::Str(TEXT("LOADING_SUB_SEOUL")); }
+	if (InMapId == TEXT("MAP_NEW_YORK")) { return FPGUi::Str(TEXT("LOADING_SUB_NEW_YORK")); }
+	if (InMapId == TEXT("MAP_LONDON"))   { return FPGUi::Str(TEXT("LOADING_SUB_LONDON")); }
+	if (InMapId == TEXT("MAP_SHANGHAI")) { return FPGUi::Str(TEXT("LOADING_SUB_SHANGHAI")); }
+	if (InMapId == TEXT("MAP_KENYA"))    { return FPGUi::Str(TEXT("LOADING_SUB_KENYA")); }
+	if (InMapId == TEXT("MAP_SPACE"))    { return FPGUi::Str(TEXT("LOADING_SUB_SPACE")); }
+	return FPGUi::Str(TEXT("LOADING_SUB_NONE"));
 }
 
 const TArray<FText>& UFPGLoadingWidget::GetTips()
 {
-	// 조작 사양은 D-02~D-04(아이템 Q · 대칭 롤 · 자동 스로틀) 기준. 키가 바뀌면 같이 고칩니다.
+	// 조작 문구는 FFPGKeyBindings 기본값(Q 아이템 변경 · 왼쪽 클릭 발사 · Space 홀드) 기준. 키가 바뀌면 표를 같이 고칩니다.
 	static const TArray<FText> Tips = {
-		LOCTEXT("Tip0", "아이템은 Q 로 사용합니다. 슬롯을 순환해 상황에 맞는 무기를 고르세요."),
-		LOCTEXT("Tip1", "스로틀은 자동입니다. 속도보다 진로에 집중하세요."),
-		LOCTEXT("Tip2", "구름 위 플랫폼에 정박하면 상점과 정비소를 이용할 수 있습니다."),
-		LOCTEXT("Tip3", "부스트는 쓰고 나면 재충전 시간이 필요합니다. 결정적인 순간에 아껴 두세요."),
-		LOCTEXT("Tip4", "HP 가 '심각' 이 되면 화면 가장자리가 붉게 물듭니다. 정비소를 찾으세요."),
-		LOCTEXT("Tip5", "코인을 모아 더 좋은 기체로 바꿀 수 있습니다. 기체 성능의 총합은 모두 같습니다."),
-		LOCTEXT("Tip6", "경고가 뜨면 급선회로 회피하세요. 직선 비행은 좋은 표적입니다."),
-		LOCTEXT("Tip7", "미니맵은 기본이 기수 방향 정렬입니다. 북쪽 고정으로도 바꿀 수 있습니다."),
+		FPGUi::Str(TEXT("LOADING_TIP_0")),
+		FPGUi::Str(TEXT("LOADING_TIP_1")),
+		FPGUi::Str(TEXT("LOADING_TIP_2")),
+		FPGUi::Str(TEXT("LOADING_TIP_3")),
+		FPGUi::Str(TEXT("LOADING_TIP_4")),
+		FPGUi::Str(TEXT("LOADING_TIP_5")),
+		FPGUi::Str(TEXT("LOADING_TIP_6")),
+		FPGUi::Str(TEXT("LOADING_TIP_7")),
 	};
 	return Tips;
 }
@@ -207,7 +208,7 @@ void UFPGLoadingWidget::BuildTree()
 		UHorizontalBoxSlot* AS = H->AddChildToHorizontalBox(Sized(T, Accent, 4.f, 26.f));
 		AS->SetVerticalAlignment(VAlign_Center);
 		AS->SetPadding(FMargin(0.f, 0.f, 12.f, 0.f));
-		KickerText = MakeText(T, LOCTEXT("Kicker", "출격 준비"), Font(22.f, "Bold"), Ink());
+		KickerText = MakeText(T, FPGUi::Str(TEXT("LOADING_KICKER")), Font(22.f, "Bold"), Ink());
 		H->AddChildToHorizontalBox(KickerText)->SetVerticalAlignment(VAlign_Center);
 
 		UCanvasPanelSlot* S = Root->AddChildToCanvas(H);
@@ -339,7 +340,7 @@ void UFPGLoadingWidget::ApplyMapText()
 	if (SubtitleText) { SubtitleText->SetText(GetMapSubtitle(MapId)); }
 	if (KickerText)
 	{
-		KickerText->SetText(MapId.IsNone() ? LOCTEXT("KickerBoot", "시스템 점검") : LOCTEXT("Kicker", "출격 준비"));
+		KickerText->SetText(MapId.IsNone() ? FPGUi::Str(TEXT("LOADING_KICKER_BOOT")) : FPGUi::Str(TEXT("LOADING_KICKER")));
 	}
 }
 
