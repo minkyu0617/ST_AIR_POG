@@ -10,6 +10,7 @@
   .\Tools\metahuman\make_pilots_mh.ps1 -Only VEGA,ANVIL
   .\Tools\metahuman\make_pilots_mh.ps1 -OnlyCloud       # 이미 만든 캐릭터에 리깅·텍스처·빌드만
   .\Tools\metahuman\make_pilots_mh.ps1 -SkipCloud       # 모양만 (로그인 불필요)
+  .\Tools\metahuman\make_pilots_mh.ps1 -Scenario -SkipCloud   # 시나리오 인물 시안 8명 (D-45)
   .\Tools\metahuman\make_pilots_mh.ps1 -OnlyCloud -Recolor -Only AURORA   # 머리색만 바꿔 다시 빌드
 #>
 [CmdletBinding()]
@@ -18,7 +19,8 @@ param(
     [string[]]$Only = @(),
     [switch]$OnlyCloud,
     [switch]$SkipCloud,
-    [switch]$Recolor,          # -OnlyCloud 와 함께: 머리색만 다시 칠하고 다시 빌드
+    [switch]$Recolor,
+    [switch]$Scenario,         # 시나리오 인물 시안 (D-45) — 보통 -SkipCloud 와 함께          # -OnlyCloud 와 함께: 머리색만 다시 칠하고 다시 빌드
     [int]$TimeoutSec = 7200
 )
 $ErrorActionPreference = 'Stop'
@@ -31,6 +33,7 @@ $env:FPG_MH_ONLY = ($Only -join ',')
 $env:FPG_MH_ONLY_CLOUD = $(if ($OnlyCloud) { '1' } else { '' })
 $env:FPG_MH_SKIP_CLOUD = $(if ($SkipCloud) { '1' } else { '' })
 $env:FPG_MH_RECOLOR = $(if ($Recolor) { '1' } else { '' })
+$env:FPG_MH_SET = $(if ($Scenario) { 'scenario' } else { '' })
 $env:FPG_MH_QUIT = '1'
 
 $ArgList = @("`"$UProject`"", '/Engine/Maps/Entry', "-ExecCmds=`"py $Script`"", '-LiveCoding=false',

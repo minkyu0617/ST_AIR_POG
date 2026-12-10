@@ -31,7 +31,7 @@ protected:
 private:
 	AFPGTeamMatchDirector* Director() const;
 	void FeedMinimap(AFPGTeamMatchDirector* D);
-	/** 관전자 지도 (D-41) — 레드/블루 팀 색 · 스텔스 포함 전원 · 관전 대상이 가운데. */
+	/** 관전자 지도 (D-58) — 레드/블루 팀 색 · 스텔스 포함 전원 · 관전 대상이 가운데. */
 	void FeedSpectatorMinimap(AFPGTeamMatchDirector* D, class UFPGHudWidget* HudW);
 	void SyncIntermission(AFPGTeamMatchDirector* D);
 	void TogglePick(FName ItemId);

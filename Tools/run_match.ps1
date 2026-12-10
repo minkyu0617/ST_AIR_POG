@@ -15,7 +15,7 @@
   .\Tools\run_match.ps1
   .\Tools\run_match.ps1 -Map MAP_KENYA -Bots 4 -MatchTime 240 -NoLab
   .\Tools\run_match.ps1 -Team -Map MAP_SEOUL -RoundTime 40 -RoundsToWin 2
-  .\Tools\run_match.ps1 -Team -Spectate -Map MAP_SEOUL     # spectator view (D-41): no own aircraft, cycles both teams
+  .\Tools\run_match.ps1 -Team -Spectate -Map MAP_SEOUL     # spectator view (D-58): no own aircraft, cycles both teams
 #>
 [CmdletBinding()]
 param(
@@ -25,6 +25,8 @@ param(
     [switch]$NoLab,
     [switch]$Team,
     [switch]$Spectate,
+    [switch]$MapShot,   # D-50: send team signals + capture full map (FPG_MAP_*.png)
+    [switch]$HudShot,   # D-54: weapon/lock-on HUD showcase only (FPG_MATCH_*_HUD_*.png), no lab/battle
     [int]$RoundTime = 40,
     [int]$RoundsToWin = 2,
     [string]$EngineDir = 'D:\UE_5.8',
@@ -48,6 +50,7 @@ if ($Team) {
                '-windowed', '-ResX=1600', '-ResY=900', "-FPGMap=$Map", '-FPGTeamTest', "-FPGRoundTime=$RoundTime",
                "-FPGRoundsToWin=$RoundsToWin", '-nosplash', '-log=FPGTeamTest.log')
     if ($Spectate) { $TArgs += '-FPGSpectate' }
+    if ($MapShot) { $TArgs += '-FPGMapShot' }
     $Proc = Start-Process -FilePath $Exe -ArgumentList $TArgs -PassThru
     if (-not $Proc.WaitForExit($TimeoutSec * 1000)) { $Proc.Kill(); Write-Host 'TIMEOUT' -ForegroundColor Red; exit 1 }
     $Shots = @(Get-ChildItem $ShotDir -Filter 'FPG_TEAM_*.png' -ErrorAction SilentlyContinue)
@@ -67,6 +70,8 @@ $Args = @("`"$UProject`"", $Level, '-game', '-LiveCoding=false', '-windowed', '-
           "-FPGMap=$Map", '-FPGMatchTest', "-FPGBots=$Bots", "-FPGMatchTime=$MatchTime",
           '-nosplash', '-log=FPGMatchTest.log')
 if ($NoLab) { $Args += '-FPGNoLab' }
+if ($MapShot) { $Args += '-FPGMapShot' }
+if ($HudShot) { $Args += '-FPGHudShot' }
 
 $Proc = Start-Process -FilePath $Exe -ArgumentList $Args -PassThru
 if (-not $Proc.WaitForExit($TimeoutSec * 1000)) {
@@ -77,6 +82,7 @@ if (-not $Proc.WaitForExit($TimeoutSec * 1000)) {
 
 $Shots = @(Get-ChildItem $ShotDir -Filter 'FPG_MATCH_*.png' -ErrorAction SilentlyContinue)
 Write-Host "screenshots: $($Shots.Count)"
+if ($HudShot) { $Shots | ForEach-Object { Write-Host "  $($_.Name)" }; exit 0 }
 if (-not (Test-Path $Report)) {
     Write-Host "no report - see Saved/Logs/FPGMatchTest.log" -ForegroundColor Red
     exit 1

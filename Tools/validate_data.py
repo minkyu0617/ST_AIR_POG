@@ -44,8 +44,15 @@ EXPECTED_TABLES = [
     "DT_MapLayout",  # 레벨 배치 데이터 (docs/05 §5.6) — 상세 규칙은 C++ 테스트 FPG.World.MapLayout
     "DT_Pilot", "DT_PilotGear",  # 조종사·헬멧/옷 (D-34, docs/17 §17.15) — 외형 전용
     "DT_Emblem", "DT_Team", "DT_Squadron",  # 부대 엠블럼·팀 색·시안 부대 (D-35, docs/17 §17.16) — 외형 전용
+    "DT_TeamRole",  # 팀전 역할 (시나리오 등장인물의 Role 참조용)
     "DT_Paint",  # 기체 도장 (D-38, docs/17 §17.17) — 외형 전용
+    "DT_Scenario", "DT_ScenarioCast", "DT_ScenarioLine",  # 시나리오 모드 (D-42, docs/17 §17.18, docs/19)
+    "DT_ScenarioFaction",  # 시나리오 소속 부대 선택 (D-44)
 ]
+
+SCENARIO_OBJECTIVES = {"Destroy", "Survive", "Boss", "Reach", "Defend"}
+SCENARIO_TRIGGERS = {"Briefing", "Intro", "Start", "Wave2", "Wave3", "Boss",
+                     "Half", "Danger", "Ally", "Win", "Lose", "Outro"}
 
 EMBLEM_KINDS = {"Frame", "Symbol", "Color"}
 TEAM_MAX = 5  # docs/04 — 최대 5팀
@@ -533,6 +540,121 @@ def extra_paint(tables: dict[str, list[dict]], report: Report) -> None:
     report.finish("E9")
 
 
+def extra_scenario(tables: dict[str, list[dict]], report: Report) -> None:
+    """E10. 시나리오 (D-42) — 막·순서 중복, 목표, 맵·기체·도장·팀·등장인물 참조, 대사 참조·트리거, 미션마다 브리핑."""
+    missions = tables.get("DT_Scenario", [])
+    cast = {r.get("Id", "") for r in tables.get("DT_ScenarioCast", [])}
+    lines = tables.get("DT_ScenarioLine", [])
+    maps = {r.get("MapId", "") for r in tables.get("DT_MapLayout", [])}
+    aircraft = {r.get("Id", "") for r in tables.get("DT_Aircraft", [])}
+    paints = {r.get("Id", "") for r in tables.get("DT_Paint", [])}
+    squads = {r.get("Id", "") for r in tables.get("DT_Squadron", [])}
+    pilots = {r.get("Id", "") for r in tables.get("DT_Pilot", [])}
+    roles = {r.get("Id", "") for r in tables.get("DT_TeamRole", [])}
+    teams = len(tables.get("DT_Team", []))
+    if not missions:
+        report.fail("E10", "DT_Scenario: 행이 없음")
+    seen: set[tuple[str, str]] = set()
+    ids = set()
+    for i, row in enumerate(missions, start=2):
+        mid = row.get("Id", "")
+        ids.add(mid)
+        key = (row.get("Act", ""), row.get("Order", ""))
+        if key in seen:
+            report.fail("E10", f"DT_Scenario:{i}: {mid} 막·순서 {key} 중복")
+        seen.add(key)
+        obj = row.get("Objective", "")
+        if obj not in SCENARIO_OBJECTIVES:
+            report.fail("E10", f"DT_Scenario:{i}: {mid} Objective '{obj}' 모름")
+        if row.get("MapId", "") not in maps:
+            report.fail("E10", f"DT_Scenario:{i}: {mid} MapId '{row.get('MapId')}' 가 DT_MapLayout 에 없음")
+        for col in ("AllyTeam", "EnemyTeam"):
+            t = to_int(row.get(col, ""))
+            if t is None or not (0 <= t < teams):
+                report.fail("E10", f"DT_Scenario:{i}: {mid} {col}={row.get(col)} 가 DT_Team 범위(0~{teams - 1}) 밖")
+        if row.get("AllyTeam") == row.get("EnemyTeam"):
+            report.fail("E10", f"DT_Scenario:{i}: {mid} 아군·적 팀이 같음")
+        timed = obj in ("Survive", "Defend")
+        if timed and (to_float(row.get("SurviveSec", "")) or 0) <= 0:
+            report.fail("E10", f"DT_Scenario:{i}: {mid} 생존·방어인데 SurviveSec 없음")
+        if not timed and (to_float(row.get("TimeLimitSec", "")) or 0) <= 0:
+            report.fail("E10", f"DT_Scenario:{i}: {mid} TimeLimitSec 없음 (끝나지 않는 미션)")
+        for col in ("Wingmen", "EnemyCast"):
+            for c in [x.strip() for x in row.get(col, "").split(";") if x.strip()]:
+                if c not in cast:
+                    report.fail("E10", f"DT_Scenario:{i}: {mid} {col} '{c}' 가 DT_ScenarioCast 에 없음")
+        if obj == "Boss" and row.get("BossCast", "") not in cast:
+            report.fail("E10", f"DT_Scenario:{i}: {mid} BossCast '{row.get('BossCast')}' 없음")
+        for a in [x.strip() for x in row.get("EnemyAircraft", "").split(";") if x.strip()] + [row.get("BossAircraft", "")]:
+            if a and a not in aircraft:
+                report.fail("E10", f"DT_Scenario:{i}: {mid} 기체 '{a}' 가 DT_Aircraft 에 없음")
+        if row.get("EnemyPaint", "") and row["EnemyPaint"] not in paints:
+            report.fail("E10", f"DT_Scenario:{i}: {mid} EnemyPaint '{row['EnemyPaint']}' 없음")
+        if not row.get("EnemyName", "").isascii():
+            report.fail("E10", f"DT_Scenario:{i}: {mid} EnemyName 은 ASCII (이름표 폰트에 한글 없음)")
+    for i, row in enumerate(tables.get("DT_ScenarioCast", []), start=2):
+        cid = row.get("Id", "")
+        if row.get("Color", "") and not re.fullmatch(r"[0-9A-Fa-f]{6}", row["Color"]):
+            report.fail("E10", f"DT_ScenarioCast:{i}: {cid} Color 는 RRGGBB")
+        if row.get("PilotId", "") and row["PilotId"] not in pilots:
+            report.fail("E10", f"DT_ScenarioCast:{i}: {cid} PilotId '{row['PilotId']}' 가 DT_Pilot 에 없음")
+        if row.get("Squadron", "") and row["Squadron"] not in squads:
+            report.fail("E10", f"DT_ScenarioCast:{i}: {cid} Squadron '{row['Squadron']}' 가 DT_Squadron 에 없음")
+        if row.get("Role", "") and row["Role"] not in roles:
+            report.fail("E10", f"DT_ScenarioCast:{i}: {cid} Role '{row['Role']}' 가 DT_TeamRole 에 없음")
+        if row.get("Aircraft", "") and row["Aircraft"] not in aircraft:
+            report.fail("E10", f"DT_ScenarioCast:{i}: {cid} Aircraft '{row['Aircraft']}' 가 DT_Aircraft 에 없음")
+    for i, row in enumerate(missions, start=2):
+        if not row.get("Rank", "").strip() and not row.get("Medal", "").strip():
+            report.fail("E10", f"DT_Scenario:{i}: {row.get('Id')} 진급(Rank)·훈장(Medal) 둘 다 비어 있음")
+    # D-44 소속 부대 — 2행, 엠블럼 참조, ASCII. 문구의 부대 이름은 토큰으로만
+    factions = tables.get("DT_ScenarioFaction", [])
+    if len(factions) != 2:
+        report.fail("E10", f"DT_ScenarioFaction: 2행(우리·라이벌)이어야 함 — {len(factions)}행")
+    for i, row in enumerate(factions, start=2):
+        if row.get("Squadron", "") not in squads:
+            report.fail("E10", f"DT_ScenarioFaction:{i}: {row.get('Id')} Squadron '{row.get('Squadron')}' 가 DT_Squadron 에 없음")
+        if not (row.get("Unit", "").isascii() and row.get("Callsign", "").isascii()):
+            report.fail("E10", f"DT_ScenarioFaction:{i}: {row.get('Id')} Unit·Callsign 은 ASCII")
+    cast_factions = {"ALLY", "RIVAL", "ALLY_HQ", "RIVAL_HQ", "SERAK", "NONE"}
+    tokens = {"{PLAYER}", "{ALLY}", "{RIVAL}", "{ALLY_CS}", "{RIVAL_CS}", "{ALLY_NATION}", "{RIVAL_NATION}", "{ALLY_BIRD}", "{RIVAL_BIRD}"}
+    for i, row in enumerate(tables.get("DT_ScenarioCast", []), start=2):
+        if row.get("Faction", "") not in cast_factions:
+            report.fail("E10", f"DT_ScenarioCast:{i}: {row.get('Id')} Faction '{row.get('Faction')}' 모름 ({', '.join(sorted(cast_factions))})")
+        if row.get("Faction") in ("ALLY", "RIVAL") and row.get("Squadron", ""):
+            report.fail("E10", f"DT_ScenarioCast:{i}: {row.get('Id')} ALLY·RIVAL 인물의 Squadron 은 비움 (DT_ScenarioFaction 이 정함)")
+    def check_text(where, text):
+        if "HAWK" in text or "EAGLE" in text:
+            report.fail("E10", f"{where}: 부대 이름을 직접 씀 — {{ALLY}}·{{RIVAL}} 토큰을 쓰십시오 (D-44)")
+        for t in re.findall(r"\{[A-Z_]+\}", text):
+            if t not in tokens:
+                report.fail("E10", f"{where}: 모르는 토큰 {t}")
+    for i, row in enumerate(lines, start=2):
+        check_text(f"DT_ScenarioLine:{i}: {row.get('Id')}", row.get("Text", ""))
+    for i, row in enumerate(tables.get("DT_ScenarioCast", []), start=2):
+        check_text(f"DT_ScenarioCast:{i}: {row.get('Id')} Title", row.get("Title", ""))
+    for i, row in enumerate(missions, start=2):
+        for col in ("Summary", "Title", "ActTitle", "EnemyName"):
+            check_text(f"DT_Scenario:{i}: {row.get('Id')} {col}", row.get(col, ""))
+
+    briefed = set()
+    for i, row in enumerate(lines, start=2):
+        lid = row.get("Id", "")
+        if row.get("MissionId", "") not in ids:
+            report.fail("E10", f"DT_ScenarioLine:{i}: {lid} MissionId '{row.get('MissionId')}' 없음")
+        if row.get("Trigger", "") not in SCENARIO_TRIGGERS:
+            report.fail("E10", f"DT_ScenarioLine:{i}: {lid} Trigger '{row.get('Trigger')}' 모름")
+        if row.get("Speaker", "") not in cast:
+            report.fail("E10", f"DT_ScenarioLine:{i}: {lid} Speaker '{row.get('Speaker')}' 없음")
+        if not row.get("Text", "").strip():
+            report.fail("E10", f"DT_ScenarioLine:{i}: {lid} 빈 대사")
+        if row.get("Trigger") == "Briefing":
+            briefed.add(row.get("MissionId", ""))
+    for mid in sorted(ids - briefed):
+        report.fail("E10", f"DT_Scenario: {mid} 브리핑 대사 없음")
+    report.finish("E10")
+
+
 def extra_numeric_sanity(tables: dict[str, list[dict]], report: Report) -> None:
     """E3. 음수가 들어오면 안 되는 열에 음수가 있는가.
 
@@ -593,7 +715,7 @@ def main() -> int:
         rule_v1_unique_ids, rule_v2_stat_sum, rule_v5_supported_modes,
         rule_v6_drop_rate, rule_v8_unlock_level, rule_v9_speed_order,
         rule_v10_mode_mask, extra_enums, extra_level_curve, extra_flight_keys,
-        extra_health_keys, extra_numeric_sanity, extra_pilots, extra_squadron, extra_paint,
+        extra_health_keys, extra_numeric_sanity, extra_pilots, extra_squadron, extra_paint, extra_scenario,
     ):
         rule(tables, report)
 

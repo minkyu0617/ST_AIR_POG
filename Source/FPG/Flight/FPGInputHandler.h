@@ -46,12 +46,27 @@ struct FFPGKeyBindings
 	 */
 	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey CycleItem = EKeys::Q;
 
+	/**
+	 * 전체 지도 열기/닫기 (D-50). 배틀그라운드 PC 기본값과 같은 M 토글입니다.
+	 * docs/03 원안의 Tab 홀드에서 바꿨습니다 — Tab 은 Alt+Tab 사고(C-3) 걱정도 없어집니다.
+	 */
+	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey FullMap = EKeys::M;
+
+	/** 팀 신호 휠 (D-50). 홀드 → 마우스로 방향 → 놓기. 짧게 누르면 기본 핑. */
+	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey Signal = EKeys::G;
+
+	/** 시점 전환 — 추적(3인칭) ↔ 조종석(1인칭). (D-57) */
+	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey ToggleView = EKeys::V;
+
 	/** 게임패드 — Steam Deck 대응 필수. (docs/03 §3.4) */
 	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey PadThrust = EKeys::Gamepad_RightTrigger;
 	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey PadBrake  = EKeys::Gamepad_LeftTrigger;
 	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey PadVector = EKeys::Gamepad_LeftShoulder;
 	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey PadBoost  = EKeys::Gamepad_FaceButton_Bottom;
 	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey PadFire   = EKeys::Gamepad_RightShoulder;
+	/** docs/03 §3.4 — View/Select = 전체 지도. D-패드 = 신호 (위 공격 · 오른쪽 이동 · 아래 지원 · 왼쪽 위험). */
+	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey PadFullMap = EKeys::Gamepad_Special_Left;
+	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey PadToggleView = EKeys::Gamepad_LeftThumbstick;   // 왼쪽 스틱 누르기 — 오른쪽 스틱 누르기는 조준경(D-54)이 씀
 };
 
 /**

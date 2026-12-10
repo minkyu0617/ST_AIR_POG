@@ -127,7 +127,7 @@ void UFPGLobbyWidget::BuildTree()
 	// 팀전 출격 준비 = 전투기 선택 화면 (D-37 · D-40) — 방이 Selecting 이면 뷰포트 위에 화면 전체로 띄웁니다 (NativeTick).
 	// 홈 메뉴의 탐색 줄·조종사 카드까지 덮어야 해서 이 페이지 안이 아니라 뷰포트에 올립니다. 이 자리는 빈 칸.
 	TeamSelect = CreateWidget<UFPGTeamSelectWidget>(this, UFPGTeamSelectWidget::StaticClass());
-	// 관전자(D-41)는 선택 화면 대신 이 자리에서 두 팀이 고르는 상황을 봅니다.
+	// 관전자(D-58)는 선택 화면 대신 이 자리에서 두 팀이 고르는 상황을 봅니다.
 	StateSwitcher->AddChild(BuildSpectatorWait());
 	{
 		UCanvasPanelSlot* S = Root->AddChildToCanvas(StateSwitcher);
@@ -322,7 +322,7 @@ UWidget* UFPGLobbyWidget::BuildRoom()
 		S->SetVerticalAlignment(VAlign_Top);
 	}
 
-	// ── 관전석 (D-41) — 팀전에만, 최대 4명 ──
+	// ── 관전석 (D-58) — 팀전에만, 최대 4명 ──
 	{
 		SpectatorRow = BuildSpectatorRow();
 		V->AddChildToVerticalBox(SpectatorRow)->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
@@ -522,7 +522,7 @@ UWidget* UFPGLobbyWidget::BuildSpectatorRow()
 
 UWidget* UFPGLobbyWidget::BuildSpectatorWait()
 {
-	// 관전자의 출격 준비 시간 (D-41) — 선택 화면 대신 두 팀이 고르는 상황만 봅니다.
+	// 관전자의 출격 준비 시간 (D-58) — 선택 화면 대신 두 팀이 고르는 상황만 봅니다.
 	UWidgetTree* T = WidgetTree;
 	UVerticalBox* V = T->ConstructWidget<UVerticalBox>();
 	V->AddChildToVerticalBox(MakeText(T, LOCTEXT("SpecWaitTitle", "관전 — 출격 준비 중"), Font(44.f, "Bold"), Ink()));
@@ -677,7 +677,7 @@ void UFPGLobbyWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	Super::NativeTick(MyGeometry, InDeltaTime);
 	const UFPGRoomSubsystem* R = Room();
 	const bool bSelecting = R && R->IsInRoom() && R->GetState().Lock == EFPGRoomLock::Selecting;
-	const bool bPicker = bSelecting && !R->IsLocalSpectator();   // 관전자는 고를 것이 없음 (D-41)
+	const bool bPicker = bSelecting && !R->IsLocalSpectator();   // 관전자는 고를 것이 없음 (D-58)
 	if (StateSwitcher) { StateSwitcher->SetActiveWidgetIndex(bSelecting ? 2 : (R && R->IsInRoom() ? 1 : 0)); }
 	if (TeamSelect)
 	{

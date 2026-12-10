@@ -1,4 +1,5 @@
 #include "Core/Services/FPGProfileSubsystem.h"
+#include "Gameplay/FPGScenario.h"
 
 #include "Core/Services/FPGDataRegistry.h"
 #include "Core/Types/FPGDataRowTypes.h"
@@ -54,6 +55,10 @@ void UFPGProfileSubsystem::Migrate(UFPGProfileSave& InOut) const
 	if (InOut.PilotId.IsNone()) { InOut.PilotId = TEXT("PILOT_VEGA"); }
 	// v3 → v4: 기체 도장 (D-38). 기본 도장이 곧 이전 모습입니다.
 	if (InOut.PaintId.IsNone()) { InOut.PaintId = TEXT("PAINT_DEFAULT"); }
+	// v4 → v5: 시나리오 기록 (D-42). 빈 기록 = 첫 미션만 열림 — 이전 사용자도 처음부터 시작합니다.
+	// v5 → v6: 시나리오 소속 부대 (D-44). None = 시나리오에 처음 들어갈 때 고르게 함.
+	// v6 → v7: 시점 모드 (D-57). 기본값 false(추적 시점)가 곧 이전 모습입니다.
+	//   GitHub main 에서는 같은 필드를 v5 로 저장했습니다 — 그 세이브도 필드 이름으로 읽히므로 값이 그대로 남습니다.
 }
 
 bool UFPGProfileSubsystem::Save()
@@ -161,6 +166,22 @@ FName UFPGProfileSubsystem::GetPaint() const
 void UFPGProfileSubsystem::SetPaint(FName PaintId)
 {
 	if (Profile && IsPaintUnlocked(PaintId)) { Profile->PaintId = PaintId; }
+}
+
+FName UFPGProfileSubsystem::GetScenarioFaction() const
+{
+	const UFPGDataRegistry* Reg = RegistryOf(this);
+	return Profile && Reg && Reg->FindScenarioFaction(Profile->ScenarioFaction) ? Profile->ScenarioFaction : NAME_None;
+}
+
+void UFPGProfileSubsystem::SetScenarioFaction(FName FactionId)
+{
+	const UFPGDataRegistry* Reg = RegistryOf(this);
+	if (Profile && Reg && Reg->FindScenarioFaction(FactionId))
+	{
+		Profile->ScenarioFaction = FactionId;
+		Save();
+	}
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -287,4 +308,60 @@ FFPGMatchRewards UFPGProfileSubsystem::GrantMatchRewards(const FFPGRewardInput& 
 	}
 	UE_LOG(LogFPGProfile, Log, TEXT("경기 보상: +%d XP (Lv.%d → Lv.%d), +%d Sky Coin"), R.TotalXp, R.LevelBefore, R.LevelAfter, R.SkyCoin);
 	return R;
+}
+
+// ─────────────────────────────────────────────────────────────
+// 시나리오 모드 (D-42)
+// ─────────────────────────────────────────────────────────────
+
+bool UFPGProfileSubsystem::IsScenarioCleared(FName MissionId) const
+{
+	const FFPGScenarioRecord* R = GetScenarioRecord(MissionId);
+	return R && R->Clears > 0;
+}
+
+const FFPGScenarioRecord* UFPGProfileSubsystem::GetScenarioRecord(FName MissionId) const
+{
+	return Profile ? Profile->ScenarioRecords.Find(MissionId) : nullptr;
+}
+
+TSet<FName> UFPGProfileSubsystem::GetClearedScenarios() const
+{
+	TSet<FName> Out;
+	if (!Profile) { return Out; }
+	for (const TPair<FName, FFPGScenarioRecord>& P : Profile->ScenarioRecords) { if (P.Value.Clears > 0) { Out.Add(P.Key); } }
+	return Out;
+}
+
+bool UFPGProfileSubsystem::IsScenarioUnlocked(FName MissionId) const
+{
+	const UFPGDataRegistry* Reg = RegistryOf(this);
+	return Reg && FPGScenario::IsUnlocked(Reg->GetScenarioIds(), GetClearedScenarios(), MissionId);
+}
+
+UFPGProfileSubsystem::FScenarioClear UFPGProfileSubsystem::RecordScenarioClear(FName MissionId, float TimeSec, int32 Kills, bool bCommit)
+{
+	FScenarioClear Out;
+	const UFPGDataRegistry* Reg = RegistryOf(this);
+	if (!Profile || !Reg || !Reg->FindScenario(MissionId)) { return Out; }
+
+	const TArray<FName> Ordered = Reg->GetScenarioIds();
+	const FFPGScenarioRecord Old = Profile->ScenarioRecords.FindRef(MissionId);
+	Out.bFirstClear = Old.Clears == 0;
+	Out.bNewBestTime = Old.BestTimeSec <= 0.f || TimeSec < Old.BestTimeSec;
+	const FName Next = FPGScenario::NextMission(Ordered, MissionId);
+	if (!Next.IsNone() && !FPGScenario::IsUnlocked(Ordered, GetClearedScenarios(), Next)) { Out.NewlyUnlocked = Next; }
+
+	if (bCommit)
+	{
+		FFPGScenarioRecord& R = Profile->ScenarioRecords.FindOrAdd(MissionId);
+		R.Clears += 1;
+		if (Out.bNewBestTime) { R.BestTimeSec = TimeSec; }
+		R.BestKills = FMath::Max(R.BestKills, Kills);
+		if (!Next.IsNone()) { Profile->LastScenarioMission = Next; }
+		Save();
+	}
+	UE_LOG(LogFPGProfile, Log, TEXT("시나리오 클리어 %s — %.1f초 · 격추 %d%s%s"), *MissionId.ToString(), TimeSec, Kills,
+		Out.bFirstClear ? TEXT(" · 첫 클리어") : TEXT(""), Out.NewlyUnlocked.IsNone() ? TEXT("") : *FString::Printf(TEXT(" · %s 해금"), *Out.NewlyUnlocked.ToString()));
+	return Out;
 }

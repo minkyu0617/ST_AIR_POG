@@ -15,6 +15,7 @@
 #include "Engine/World.h"
 #include "Flight/FPGAircraftBody.h"
 #include "Flight/FlightMovementComponent.h"
+#include "Gameplay/FPGLoadoutComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
 namespace
@@ -109,7 +110,9 @@ void AFPGAircraftPawn::UpdateExhaust(float DeltaSeconds)
 
 	const bool bDead = Health && Health->IsDead();
 	float TargetBurn = bDead ? 0.f : FMath::Clamp(Movement->GetThrottle(), 0.f, 1.f);
-	float TargetAB = (!bDead && Movement->GetBoostRemaining() > 0.f) ? 1.f : 0.f;
+	// 니트로·윈드 드래프트 중에도 애프터버너 불꽃 (D-54)
+	const bool bBuff = Loadout && Loadout->GetBuffRemaining() > 0.f;
+	float TargetAB = (!bDead && (Movement->GetBoostRemaining() > 0.f || bBuff)) ? 1.f : 0.f;
 	if (ExhaustPreview >= 0.f)   // 촬영용 (-FPGExhaustShot)
 	{
 		TargetBurn = FMath::Min(ExhaustPreview, 1.f);

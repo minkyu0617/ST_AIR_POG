@@ -40,6 +40,13 @@ using namespace FPGUi;
 
 namespace
 {
+	/** 뒤로·닫기 버튼 — 내려가는 취소음 (docs/18 UI). */
+	UFPGMenuButton* BackButton(UFPGMenuButton* B)
+	{
+		if (B) { B->SetClickSound(EFPGSfx::UI_Back); }
+		return B;
+	}
+
 	UCanvasPanelSlot* Fill(UCanvasPanel* Root, UWidget* W)
 	{
 		UCanvasPanelSlot* S = Root->AddChildToCanvas(W);
@@ -68,6 +75,7 @@ namespace
 		if (Id == TEXT("DISTANCE"))  { return LOCTEXT("Xp_Dist", "비행 거리"); }
 		if (Id == TEXT("RECORD"))    { return LOCTEXT("Xp_Record", "신기록"); }
 		if (Id == TEXT("DAILY_WIN")) { return LOCTEXT("Xp_Daily", "오늘 첫 승리"); }
+		if (Id == TEXT("MISSION"))   { return LOCTEXT("Xp_Mission", "미션 첫 클리어"); }
 		return FText::FromName(Id);
 	}
 }
@@ -135,6 +143,12 @@ void UFPGCountdownWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaT
 // 일시정지
 // ─────────────────────────────────────────────────────────────
 
+void UFPGPauseWidget::NativeConstruct()
+{
+	Super::NativeConstruct();
+	FPGSounds::Play2D(this, EFPGSfx::UI_Panel_Open_HUD, 1.f, 1.f, /*bUI=*/true);   // 창 열기 (docs/18 UI)
+}
+
 void UFPGPauseWidget::BuildTree()
 {
 	UWidgetTree* T = WidgetTree;
@@ -178,7 +192,7 @@ UWidget* UFPGPauseWidget::BuildMain()
 	UVerticalBox* V = T->ConstructWidget<UVerticalBox>();
 	auto Add = [&](UWidget* W) { V->AddChildToVerticalBox(W)->SetPadding(FMargin(0.f, 0.f, 0.f, 12.f)); };
 
-	Add(MakeTextButton(LOCTEXT("Resume", "계속하기"), [this]() { if (OnResume) { OnResume(); } }, EButtonKind::Primary, 30.f));
+	Add(BackButton(MakeTextButton(LOCTEXT("Resume", "계속하기"), [this]() { if (OnResume) { OnResume(); } }, EButtonKind::Primary, 30.f)));
 	Add(MakeTextButton(LOCTEXT("Restart", "다시 시작"), [this]() { AFPGFrontEndGameMode::Relaunch(this); }));
 	Add(MakeTextButton(LOCTEXT("Settings", "설정"), [this]() { ShowPage(1); }));
 	Add(MakeTextButton(LOCTEXT("Controls", "조작법"), [this]() { ShowPage(2); }));
@@ -220,8 +234,10 @@ UWidget* UFPGPauseWidget::MakeStepper(const FText& Label, TFunction<FText()> Val
 	{
 		UTextBlock* A = MakeText(T, FText::FromString(Glyph), Font(30.f, "Bold"), Ink());
 		A->SetJustification(ETextJustify::Center);
-		return Sized(T, MakeButton(A, [this, OnStep, Dir]() { OnStep(Dir); SaveSettings(); }, nullptr, nullptr,
-			EButtonKind::Normal, FMargin(0.f, 2.f)), 52.f, 52.f);
+		UFPGMenuButton* B = MakeButton(A, [this, OnStep, Dir]() { OnStep(Dir); SaveSettings(); }, nullptr, nullptr,
+			EButtonKind::Normal, FMargin(0.f, 2.f));
+		B->SetClickSound(EFPGSfx::UI_Toggle);   // 설정 변경음 (docs/18 UI)
+		return Sized(T, B, 52.f, 52.f);
 	};
 	Row->AddChildToHorizontalBox(Arrow(TEXT("‹"), -1))->SetVerticalAlignment(VAlign_Center);
 	UTextBlock* V = MakeDynText(MoveTemp(Value), Font(24.f, "Bold"), Ink());
@@ -261,11 +277,12 @@ UWidget* UFPGPauseWidget::BuildSettings()
 	};
 	Toggle(LOCTEXT("S_Blur", "모션 블러"), &FFPGUserSettings::bMotionBlur, LOCTEXT("On", "켬"), LOCTEXT("Off", "끔"));
 	Toggle(LOCTEXT("S_Minimap", "미니맵 방향"), &FFPGUserSettings::bMinimapNorthUp, LOCTEXT("NorthUp", "북쪽 고정"), LOCTEXT("HeadingUp", "기수 정렬"));
+	Toggle(LOCTEXT("S_View", "시점"), &FFPGUserSettings::bCockpitView, LOCTEXT("ViewCockpit", "조종석 (1인칭)"), LOCTEXT("ViewChase", "추적 (3인칭)"));
 
 	UTextBlock* Note = MakeText(T, LOCTEXT("SettingsNote", "그래픽 품질·해상도는 홈 화면 → 환경 설정에서 바꿉니다."), Font(20.f), InkSub());
 	Note->SetAutoWrapText(true);
 	V->AddChildToVerticalBox(Note)->SetPadding(FMargin(0.f, 4.f, 0.f, 16.f));
-	V->AddChildToVerticalBox(MakeTextButton(LOCTEXT("Back", "뒤로"), [this]() { ShowPage(0); }));
+	V->AddChildToVerticalBox(BackButton(MakeTextButton(LOCTEXT("Back", "뒤로"), [this]() { ShowPage(0); })));
 	return V;
 }
 
@@ -284,6 +301,7 @@ UWidget* UFPGPauseWidget::BuildControls()
 		{ LOCTEXT("K_Item", "아이템 변경"),   Keys.CycleItem.GetDisplayName(false) },
 		{ LOCTEXT("K_Shop", "무기점 구매"),   LOCTEXT("KeyShop", "1 ~ 4") },
 		{ LOCTEXT("K_Offer", "기체 제안 수락"), EKeys::F.GetDisplayName(false) },
+		{ LOCTEXT("K_View", "시점 전환 (조종석 ↔ 추적)"), Keys.ToggleView.GetDisplayName(false) },
 	};
 	for (const FRow& R : Rows)
 	{
@@ -311,7 +329,7 @@ UWidget* UFPGPauseWidget::BuildControls()
 			P->Save();
 		}
 	}))->SetPadding(FMargin(0.f, 10.f, 0.f, 12.f));
-	V->AddChildToVerticalBox(MakeTextButton(LOCTEXT("Back", "뒤로"), [this]() { ShowPage(0); }));
+	V->AddChildToVerticalBox(BackButton(MakeTextButton(LOCTEXT("Back", "뒤로"), [this]() { ShowPage(0); })));
 	return V;
 }
 
@@ -325,6 +343,11 @@ void UFPGPauseWidget::SaveSettings()
 	if (const AFPGHUD* Hud = PC ? Cast<AFPGHUD>(PC->GetHUD()) : nullptr)
 	{
 		if (UFPGHudWidget* W = Hud->GetHudWidget()) { W->SetMinimapNorthUp(P->GetProfile()->Settings.bMinimapNorthUp); }
+	}
+	// 시점 (D-57) — 일시정지 설정에서 바꾸면 바로 적용
+	if (AFPGAircraftPawn* Me = PC ? Cast<AFPGAircraftPawn>(PC->GetPawn()) : nullptr)
+	{
+		if (Me->IsCockpitView() != P->GetProfile()->Settings.bCockpitView) { Me->SetCockpitView(P->GetProfile()->Settings.bCockpitView); }
 	}
 }
 

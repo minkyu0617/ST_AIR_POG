@@ -1,6 +1,11 @@
 // FPG — 인게임 HUD (docs/09 §9.4).
 //
 // 디자인: Claude Design 캔버스 "FPG HUD 디자인" → 인게임 HUD (2026-11-24).
+// D-51 (2026-12-08) 계기형 HUD 로 정리:
+//   - 속도(왼쪽)·고도(오른쪽) 세로 테이프를 중앙 60% 경계 바로 바깥에, 방위 테이프를 위 가운데에
+//   - 고도가 두 번 나오던 것(왼쪽 위 판 + 미니맵 옆 테이프)을 하나로, 오른쪽 아래 속도 판 제거
+//   - 아래 가운데는 HP 만, 무장 칸은 오른쪽 아래, 키 안내는 출격 10초 뒤 옅게
+//   - 선 색은 계기 민트(FPGHud::Gauge) 하나, 경고 색은 상태에만
 //
 // .uasset(위젯 블루프린트) 없이 C++ 만으로 위젯 트리를 만듭니다.
 //   - 텍스트·패널·게이지  → UMG 위젯 (RebuildWidget 에서 트리 구성)
@@ -15,6 +20,7 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "Gameplay/FPGSignals.h"
 #include "FPGHudWidget.generated.h"
 
 class UBorder;
@@ -54,6 +60,27 @@ struct FFPGMinimapMark
 	FString Label;
 	/** 범위 밖이면 테두리에 붙여 방향만 보여 줌 (거점). */
 	bool bClampToEdge = false;
+	/** 표식의 주인 (기체). 전체 지도에서 이 적에 "공격" 신호를 붙일 때 씁니다 (D-50). */
+	TWeakObjectPtr<AActor> Actor;
+};
+
+/** 왼쪽 아군 현황 한 줄 (D-53) — 팀전 팀원·시나리오 윙맨. 값은 읽기만 합니다 (P3). */
+struct FFPGHudMate
+{
+	/** 콜사인/이름 */
+	FString Name;
+	/** 칸 머리 글자 — 팀전 역할 약칭, 없으면 이름 앞글자 */
+	FString Badge;
+	/** 칸 머리 색 — 역할 색, 없으면 팀 색 */
+	FLinearColor BadgeColor = FLinearColor::White;
+	float HpRatio = 1.f;
+	/** 0 정상 · 1 손상 · 2 심각 — 체력 컴포넌트의 손상 단계 그대로 (막대 색, 내 HP 막대와 같은 기준) */
+	uint8 DamageLevel = 0;
+	bool bAlive = true;
+	/** 나와의 거리 (m). 음수면 표시 안 함 */
+	float DistanceM = -1.f;
+	/** 관전 중인 기체 — 테두리 강조 */
+	bool bFocus = false;
 };
 
 UCLASS()
@@ -77,7 +104,8 @@ public:
 	void ResetDistance();
 
 	/** 상단 중앙 "비행 거리 / 최고 기록" 판. 팀전은 같은 자리에 점수판을 그리므로 숨깁니다 (D-37). */
-	void SetDistancePanelVisible(bool bVisible);
+	/** InTopCenterHalfWidth > 0 이면 그 자리 판의 반폭(px) — 속도·고도 수치를 그 바깥 양옆에 둡니다 (D-55). */
+	void SetDistancePanelVisible(bool bVisible, float InTopCenterHalfWidth = 0.f);
 
 	/** 개발용 예시 슬롯(FPGDemoItems)을 쓰는 중이면 로드아웃으로 덮어쓰지 않습니다. */
 	void SetDemoSlots(bool bInDemo) { bDemoSlots = bInDemo; }
@@ -100,13 +128,37 @@ public:
 		MinimapSelf = Self;
 		MinimapRangeM = FMath::Max(RangeM, 100.f);
 		MinimapSelfColor = SelfColor;
+		bMinimapFed = true;
 	}
 
 	/**
-	 * 관전자 (D-41) — 계기(고도·속도·HP·아이템)와 지도 방향을 이 기체 기준으로 그립니다. nullptr = 내 기체.
+	 * 관전자 (D-58) — 계기(고도·속도·HP·아이템)와 지도 방향을 이 기체 기준으로 그립니다. nullptr = 내 기체.
 	 * 팀전 관전 화면(UFPGTeamHudWidget)이 매 틱 넘깁니다.
 	 */
 	void SetViewPawnOverride(class AFPGAircraftPawn* InPawn) { ViewPawnOverride = InPawn; }
+	/** 왼쪽 아군 현황 (D-53). 팀전·시나리오 HUD 가 매 틱 다시 넣습니다 — 몇 프레임 넘게 안 들어오면 숨깁니다 (멈칫한 프레임에도 깜빡이지 않게 시간 대신 프레임 수). */
+	void SetTeamRoster(TArray<FFPGHudMate>&& InMates)
+	{
+		Roster = MoveTemp(InMates);
+		RosterFedFrame = GFrameCounter;
+	}
+	/** 기체에서 체력·손상 단계·거리(From 기준)를 읽어 채웁니다. 기체가 없으면 격추로. */
+	static void FillMateFromPawn(FFPGHudMate& Mate, const AActor* Pawn, const FVector& From);
+
+	// ── 전체 지도(M, D-50)가 같은 레이더 표식을 다시 씁니다 ──
+	const TArray<FFPGMinimapMark>& GetMinimapMarks() const { return MinimapMarks; }
+	FVector GetMinimapSelf() const { return MinimapSelf; }
+	FLinearColor GetMinimapSelfColor() const { return MinimapSelfColor; }
+	float GetHeadingDeg() const { return CachedYawDeg; }
+
+	// ── 팀 신호 (D-50) ──
+	/** 비행 중 신호 휠 (G 홀드). 마우스 움직임으로 방향을 고릅니다 — 비행 조작은 키보드라 마우스가 비어 있습니다. */
+	void BeginSignalWheel();
+	/** 휠을 닫고 고른 신호를 돌려줌. false = 취소. bTap = 짧게 눌렀다 뗌 (기본 핑). */
+	bool EndSignalWheel(EFPGSignal& OutKind);
+	bool IsSignalWheelOpen() const { return bWheelOpen; }
+	/** 신호 알림 한 줄 (보낸 사람 · 종류). 신호 거부 알림도 여기로. */
+	void PushSignalFeed(const FString& Line, const FLinearColor& Color, EFPGSignal Kind);
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
@@ -136,27 +188,38 @@ private:
 
 	// ── 벡터 그리기 (NativePaint) ──
 	void PaintAttitude(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
-	void PaintReticle(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+	/** 전투 표시 (D-54, FPGHudCombat.cpp) — 조준점·적기 표시·록온 단계·내 미사일·피격 방향·조준경·발현 띠 */
+	void TickCombat(float DeltaTime);
+	void PaintCombat(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
 	void PaintMinimap(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
-	void PaintAltitudeTape(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+	/** D-51 계기 테이프 — 속도(왼쪽)·고도(오른쪽)·방위(위), 부스트 막대. */
+	void PaintGaugeTapes(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+	void PaintHeadingTape(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+	/** D-53 왼쪽 아군 현황 카드 */
+	void PaintRoster(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
 	void PaintCriticalFrame(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
 	void PaintSafeZone(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+	void PaintSignals(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+	void TickSignals(float DeltaTime);
+	void HandleSignal(const FFPGSignal& S);
+	virtual void NativeConstruct() override;
+	virtual void NativeDestruct() override;
 
 	// ── 위젯 참조 ──
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> AltitudeText;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> ClimbText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> DistanceText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> BestText;
 	UPROPERTY(Transient) TObjectPtr<UProgressBar> RecordBar;
 	UPROPERTY(Transient) TObjectPtr<UWidget> DistancePanel;
 	bool bDistancePanelHidden = false;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> SpeedText;
+	/** 상단 가운데 판 반폭 — 비행 거리 판 440px 의 반 (D-55). */
+	float TopCenterHalfWidth = 220.f;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> HpStateText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> HpValueText;
 	UPROPERTY(Transient) TObjectPtr<UProgressBar> HpBar;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> HpPenaltyText;
-	UPROPERTY(Transient) TObjectPtr<UProgressBar> BoostBar;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> BoostValueText;
+	/** 키 안내 — 출격 10초 뒤 옅어짐 (D-51). */
+	UPROPERTY(Transient) TObjectPtr<UWidget> PauseHint;
+	UPROPERTY(Transient) TObjectPtr<UWidget> WeaponHint;
 
 	UPROPERTY(Transient) TArray<TObjectPtr<USizeBox>> SlotBoxes;
 	UPROPERTY(Transient) TArray<TObjectPtr<UBorder>> SlotBorders;
@@ -195,6 +258,27 @@ private:
 	FVector MinimapSelf = FVector::ZeroVector;
 	float MinimapRangeM = 4000.f;
 	FLinearColor MinimapSelfColor = FLinearColor::Transparent;
+	bool bMinimapFed = false;
+	TArray<FFPGHudMate> Roster;
+	uint64 RosterFedFrame = 0;
+
+	// 팀 신호 (D-50)
+	struct FSignalView
+	{
+		FFPGSignal Signal;
+		FVector World = FVector::ZeroVector;
+		/** 화면 위치 (위젯 좌표). bOnScreen=false 면 화면 가장자리 방향 화살표용 방향. */
+		FVector2f Screen = FVector2f::ZeroVector;
+		bool bOnScreen = false;
+		float DistanceM = 0.f;
+	};
+	TArray<FSignalView> SignalViews;
+	struct FFeedLine { FString Text; FLinearColor Color; EFPGSignal Kind; float At; };
+	TArray<FFeedLine> SignalFeed;
+	FDelegateHandle SignalHandle;
+	bool bWheelOpen = false;
+	float WheelOpenedAt = 0.f;
+	FVector2f WheelDelta = FVector2f::ZeroVector;
 	int32 LastCredits = -1;
 	int32 GainAmount = 0;
 	float GainUntil = -1.f;
@@ -209,6 +293,109 @@ private:
 	float CachedPitchDeg = 0.f;
 	float CachedYawDeg = 0.f;
 	float CachedAltitudeM = 0.f;
+	float CachedClimbMs = 0.f;
+	float CachedSpeedKmh = 0.f;
+	/** 부스트 막대 — 0 준비 · 1 사용 중 · 2 재충전. */
+	int32 CachedBoostState = 0;
+	float CachedBoostRatio = 1.f;
+	float CachedBoostSeconds = 0.f;
+	/** 이 기체로 출격한 시각 (PaintTime) — 키 안내를 옅게 할 때 씁니다. */
+	float SpawnedAt = 0.f;
 	bool bCachedCritical = false;
 	float PaintTime = 0.f;
+
+	// ── 전투 표시 (D-54) — NativeTick 에서 만들고 NativePaint 에서 읽기만 ──
+	struct FCombatPoint
+	{
+		FVector2f Screen = FVector2f::ZeroVector;
+		/** 화면 밖이면 화면 가운데에서 본 방향(단위). */
+		FVector2f Dir = FVector2f(0.f, 1.f);
+		bool bOnScreen = false;
+		float DistM = 0.f;
+	};
+	struct FCombatEnemy { FCombatPoint P; bool bInSolution = false; bool bTracked = false; };
+	struct FCombatMissile { FCombatPoint P; bool bLost = false; float TimeToHit = -1.f; };
+	struct FCombatThreat { FCombatPoint P; bool bMissile = false; int32 Clock = 12; };
+	struct FCombatView
+	{
+		bool bActive = false;
+		FVector2f Boresight = FVector2f::ZeroVector;
+		bool bGun = true;
+		bool bLockWeapon = false;
+		float SeekerRadius = 0.f;
+		TArray<FCombatEnemy> Enemies;
+		// 록온 (D-54)
+		bool bHasCandidate = false;
+		FCombatPoint Lock;
+		float LockProgress = 0.f;
+		bool bLocked = false;
+		float LockedAge = 99.f;
+		float LossAge = 99.f;
+		FCombatPoint Loss;
+		FString LossReason;
+		TArray<FCombatMissile> Missiles;
+		float TimeToHit = -1.f;
+		int32 MissilesLeft = -1;
+		// 나를 노림
+		TArray<FCombatThreat> Threats;
+		float MissileApproach = -1.f;
+		float NearestMissileM = 0.f;
+		float DamageAge = 99.f;
+		FVector2f DamageDir = FVector2f(0.f, -1.f);
+		// 명중
+		float HitAge = 99.f;
+		float KillAge = 99.f;
+		// 조준경
+		bool bAiming = false;
+		float Zoom = 1.f;
+		float ScopeRangeM = -1.f;
+		// 발현 · 상태
+		float ActivationAge = 99.f;
+		FString ActivationText;
+		FLinearColor ActivationColor = FLinearColor::White;
+		bool bNitro = false;
+		bool bShield = false;
+		bool bHealing = false;
+	};
+	FCombatView Combat;
+	float NextLockBeep = 0.f;
+	bool bWasLocked = false;
+	float LockedSince = -100.f;
+	float LastSeenHitAt = -100.f;
+	TArray<float> SlotPopUntil;
 };
+
+/**
+ * 조종석 틀 (D-57) — 조종석 시점일 때 HUD 아래에 깔리는 계기판·앞유리 틀·HUD 유리.
+ *
+ * 내 기체 3D 조종석 내부 모델이 아직 없어서 2D 벡터로 그립니다. HUD 위젯보다 아래(Z -1)에 띄워
+ * 속도·HP·슬롯·미니맵 판이 계기판 위에 얹힌 모양이 됩니다.
+ * 🔴 docs/09 §9.4 — 화면 중앙 60%는 비웁니다: 앞유리 기둥은 좌우 20% 밖, 계기판은 아래 20% 안,
+ *    중앙에는 거의 투명한 HUD 유리 테두리만 그립니다.
+ * 조종석 카메라를 쓰는 중(살아 있음)이고, 시점 대상이 내 기체일 때만 그립니다 (아군 화면 보기 중에는 숨김).
+ */
+UCLASS()
+class FPG_API UFPGCockpitFrameWidget : public UUserWidget
+{
+	GENERATED_BODY()
+
+public:
+	/** HUD 가 숨으면(결과 화면 등) 같이 숨습니다. */
+	void SetHudWidget(UFPGHudWidget* InHud) { HudWidget = InHud; }
+
+protected:
+	virtual TSharedRef<SWidget> RebuildWidget() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+	virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry,
+		const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements,
+		int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+
+private:
+	TWeakObjectPtr<UFPGHudWidget> HudWidget;
+	bool bShow = false;
+	/** 기체 롤 — 계기판은 기체에 붙어 있어 화면에서 움직이지 않지만, 피격·고G 흔들림을 조금 줍니다. */
+	float Shake = 0.f;
+	float LastHp = -1.f;
+	float PaintTime = 0.f;
+};
+

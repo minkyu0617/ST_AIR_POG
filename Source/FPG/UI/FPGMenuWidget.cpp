@@ -1,4 +1,5 @@
 #include "UI/FPGMenuWidget.h"
+#include "UI/FPGScenarioScreens.h"
 
 #include "UI/FPGHudStyle.h"
 #include "UI/FPGUiKit.h"
@@ -9,6 +10,7 @@
 #include "Modes/FPGFrontEndGameMode.h"
 #include "Net/FPGRoomSubsystem.h"
 #include "UI/FPGLobbyWidget.h"
+#include "UI/FPGTeamSelectWidget.h"
 #include "UI/FPGPilotPreview.h"
 #include "Pilots/FPGPilotAppearance.h"
 #include "Pilots/FPGPilotStudio.h"
@@ -211,11 +213,20 @@ void UFPGMenuButton::Bind(TFunction<void()> InOnClick)
 {
 	OnClickFn = MoveTemp(InOnClick);
 	OnClicked.AddUniqueDynamic(this, &UFPGMenuButton::HandleClicked);
+	OnHovered.AddUniqueDynamic(this, &UFPGMenuButton::HandleHovered);
 }
 
 void UFPGMenuButton::HandleClicked()
 {
+	// 소리를 먼저 — 클릭 처리가 화면을 닫거나 레벨을 옮겨도 소리는 납니다 (UI 음은 일시정지 중에도 재생).
+	FPGSounds::Play2D(this, ClickSfx, 1.f, 1.f, /*bUI=*/true);
 	if (OnClickFn) { OnClickFn(); }
+}
+
+void UFPGMenuButton::HandleHovered()
+{
+	// 마우스 오버 4종 중 화면별 배정은 미결정 (docs/18 §18.3) — 우선 전 화면 계기판 버튼형 하나로 통일.
+	if (GetIsEnabled()) { FPGSounds::Play2D(this, EFPGSfx::UI_Hover_MFD, 1.f, 1.f, /*bUI=*/true); }
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -443,6 +454,8 @@ void UFPGMenuWidget::BuildTree()
 		PageSwitcher->AddChild(BuildEnvPage());
 		Lobby = CreateWidget<UFPGLobbyWidget>(this, UFPGLobbyWidget::StaticClass());
 		PageSwitcher->AddChild(Lobby);
+		ScenarioPage = CreateWidget<UFPGScenarioMenuWidget>(this, UFPGScenarioMenuWidget::StaticClass());
+		PageSwitcher->AddChild(ScenarioPage);
 		UCanvasPanelSlot* S = Root->AddChildToCanvas(MakeGlass(T, PageSwitcher, FMargin(40.f, 32.f, 40.f, 36.f), Select()));
 		S->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
 		S->SetOffsets(FMargin(ContentLeft, Edge, Edge, Edge));
@@ -558,7 +571,10 @@ UWidget* UFPGMenuWidget::MakeStepperRow(const FText& Label, TFunction<FText()> V
 	{
 		UTextBlock* A = MakeText(T, FText::FromString(Glyph), Font(30.f, "Bold"), Ink());
 		A->SetJustification(ETextJustify::Center);
-		return Sized(T, MakeButton(A, [Step, Dir]() { Step(Dir); }, nullptr, nullptr, EButtonKind::Normal, FMargin(0.f, 2.f)), 52.f, 52.f);
+		UFPGMenuButton* B = MakeButton(A, [Step, Dir]() { Step(Dir); }, nullptr, nullptr, EButtonKind::Normal, FMargin(0.f, 2.f));
+		// 막대가 있는 줄(볼륨 등)은 슬라이더 눈금음, 나머지는 설정 변경음 (docs/18 UI)
+		B->SetClickSound(Bar ? EFPGSfx::UI_Slider_Tick_Digital : EFPGSfx::UI_Toggle);
+		return Sized(T, B, 52.f, 52.f);
 	};
 
 	Row->AddChildToHorizontalBox(Arrow(TEXT("‹"), -1))->SetVerticalAlignment(VAlign_Center);
@@ -653,6 +669,7 @@ UWidget* UFPGMenuWidget::BuildNav()
 	struct FNav { FText Label; FText Hint; EPage Page; };
 	const FNav Items[] = {
 		{ LOCTEXT("Nav_Play", "출격"),       LOCTEXT("NavHint_Play", "모드 · 맵 선택"),         EPage::Play },
+		{ LOCTEXT("Nav_Scenario", "시나리오"), LOCTEXT("NavHint_Scenario", "주인공 잭 · 13 Episodes"), EPage::Scenario },
 		{ LOCTEXT("Nav_Lobby", "멀티플레이"), LOCTEXT("NavHint_Lobby", "방 목록 · 방 로비"),     EPage::Lobby },
 		{ LOCTEXT("Nav_Pilot", "개인 설정"), LOCTEXT("NavHint_Pilot", "프로필 · 조종사 · 기체 · 로드아웃"), EPage::Pilot },
 		{ LOCTEXT("Nav_Env", "환경 설정"),   LOCTEXT("NavHint_Env", "그래픽 · 사운드 · 조작"),   EPage::Env },
@@ -1511,6 +1528,7 @@ UWidget* UFPGMenuWidget::BuildSquadronTab()
 				Say(Sq->RequestSetEmblem(UFPGSquadronSubsystem::LocalPlayerId, DraftEmblem), LOCTEXT("SqEmblemSaved", "엠블럼을 바꿨습니다."));
 			}
 		}, EButtonKind::Primary, 22.f);
+		SaveEmblem->SetClickSound(EFPGSfx::UI_Save);
 		Editor->AddChildToVerticalBox(ShowIf(SaveEmblem, [Mine]() { return Mine() != nullptr; }))->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
 		R->AddChildToVerticalBox(ShowIf(Editor, CanEdit));
 
@@ -1731,11 +1749,11 @@ UWidget* UFPGMenuWidget::BuildSoundTab()
 				}
 			},
 			[this, Field]() { const UFPGProfileSubsystem* P = Profiles(); return P ? P->GetProfile()->Settings.*Field : 0.f; },
-			bWired ? TFunction<FText()>() : TFunction<FText()>([]() { return LOCTEXT("VolNote", "음악·효과음 분리는 사운드 에셋이 들어오는 M2 에 연결됩니다."); }));
+			bWired ? TFunction<FText()>() : TFunction<FText()>([]() { return LOCTEXT("VolNote", "음악 볼륨은 배경 음악이 들어오는 M2 에 연결됩니다."); }));
 	};
 	V->AddChildToVerticalBox(Volume(LOCTEXT("V_Master", "마스터 볼륨"), &FFPGUserSettings::MasterVolume, true));
 	V->AddChildToVerticalBox(Volume(LOCTEXT("V_Music", "음악"), &FFPGUserSettings::MusicVolume, false));
-	V->AddChildToVerticalBox(Volume(LOCTEXT("V_Sfx", "효과음"), &FFPGUserSettings::SfxVolume, false));
+	V->AddChildToVerticalBox(Volume(LOCTEXT("V_Sfx", "효과음"), &FFPGUserSettings::SfxVolume, true));
 
 	V->AddChildToVerticalBox(WidgetTree->ConstructWidget<USpacer>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	UTextBlock* ResetT = MakeText(WidgetTree, LOCTEXT("ResetFx", "사운드 · 화면 효과 · 조작 기본값으로"), Font(22.f, "Medium"), Ink());
@@ -1758,6 +1776,14 @@ UWidget* UFPGMenuWidget::BuildControlsTab()
 		},
 		[this](int32) { if (UFPGProfileSubsystem* P = Profiles()) { P->GetProfile()->Settings.bMinimapNorthUp = !P->GetProfile()->Settings.bMinimapNorthUp; } },
 		nullptr, []() { return LOCTEXT("MinimapNote", "docs/05 §5.3 — 경기 중 HUD 미니맵에 적용됩니다."); }));
+	V->AddChildToVerticalBox(MakeStepperRow(LOCTEXT("C_View", "시점"),
+		[this]()
+		{
+			const UFPGProfileSubsystem* P = Profiles();
+			return P && P->GetProfile()->Settings.bCockpitView ? LOCTEXT("ViewCockpit", "조종석 (1인칭)") : LOCTEXT("ViewChase", "추적 (3인칭)");
+		},
+		[this](int32) { if (UFPGProfileSubsystem* P = Profiles()) { P->GetProfile()->Settings.bCockpitView = !P->GetProfile()->Settings.bCockpitView; } },
+		nullptr, []() { return LOCTEXT("ViewNote", "D-57 — 출격할 때의 시점. 경기 중에는 V (패드: 왼쪽 스틱 누르기) 로 바로 바꿀 수 있습니다."); }));
 	V->AddChildToVerticalBox(MakeStepperRow(LOCTEXT("C_Tutorial", "조작 안내 (튜토리얼)"),
 		[this]()
 		{
@@ -1779,6 +1805,7 @@ UWidget* UFPGMenuWidget::BuildControlsTab()
 		{ LOCTEXT("K_Boost", "부스트"),            Keys.Boost,     Keys.PadBoost },
 		{ LOCTEXT("K_Fire", "무기 · 아이템"),      Keys.Fire,      Keys.PadFire },
 		{ LOCTEXT("K_Item", "아이템 변경"),        Keys.CycleItem, FKey() },
+		{ LOCTEXT("K_View", "시점 전환"),          Keys.ToggleView, Keys.PadToggleView },
 	};
 	for (const FKeyRow& R : Rows)
 	{
@@ -1905,6 +1932,29 @@ void UFPGMenuWidget::ShowPageForCapture(int32 Index)
 		Page = EPage::Play;
 		if (PracticeModal) { PracticeModal->SetVisibility(ESlateVisibility::Visible); }
 	}
+	else if (Index == 14)
+	{
+		// 앞 장(13)의 출격 준비 화면 덮개를 걷어 냄
+		if (UFPGRoomSubsystem* R = UFPGRoomSubsystem::Get(this)) { R->LeaveRoom(); }
+		// 로비 페이지가 접히면 NativeTick 이 돌지 않아 덮개가 남습니다 — 직접 걷습니다.
+		if (Lobby && Lobby->GetTeamSelect() && Lobby->GetTeamSelect()->IsInViewport()) { Lobby->GetTeamSelect()->RemoveFromParent(); }
+		Page = EPage::Scenario;
+		// 소속 부대 (D-44) — 촬영은 세이브를 건드리지 않게 메모리에서만 HAWKS
+		if (UFPGProfileSubsystem* P = UFPGProfileSubsystem::Get(this)) { P->GetProfile()->ScenarioFaction = TEXT("HAWKS"); }
+		if (ScenarioPage) { ScenarioPage->SetFactionPickerForCapture(false); }
+	}
+	else if (Index == 15)
+	{
+		Page = EPage::Scenario;   // 지원 부대 선택 화면
+		if (ScenarioPage) { ScenarioPage->SetFactionPickerForCapture(true); }
+	}
+	else if (Index == 16)
+	{
+		// EAGLES 를 고른 모습 — 브리핑 문구·라이벌이 HAWKS 로 바뀜 (메모리에서만)
+		Page = EPage::Scenario;
+		if (UFPGProfileSubsystem* P = UFPGProfileSubsystem::Get(this)) { P->GetProfile()->ScenarioFaction = TEXT("EAGLES"); }
+		if (ScenarioPage) { ScenarioPage->SetFactionPickerForCapture(false); ScenarioPage->SelectMission(TEXT("SC_A1_M1")); }
+	}
 	else if (Index == 12)
 	{
 		// 팀전 출격 준비 화면 (D-37) — 방을 새로 만들고 5:5 팀전으로 바꾼 뒤 전원 준비 → Selecting
@@ -1943,6 +1993,12 @@ void UFPGMenuWidget::ShowPageForCapture(int32 Index)
 		}
 		if (Lobby) { Lobby->ClearToasts(); }
 	}
+	Refresh();
+}
+
+void UFPGMenuWidget::OpenScenario()
+{
+	Page = EPage::Scenario;
 	Refresh();
 }
 

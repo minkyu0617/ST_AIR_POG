@@ -256,7 +256,7 @@ void UFPGTeamHudWidget::BuildTree()
 				RolePanel->SetBrush(RoundedBrush(PlateDeep(), 10.f, C * FLinearColor(1, 1, 1, 0.7f), 1.5f));
 			}
 		});
-		Pin(Root, RolePanel, FVector2D(0.f, 0.55f), FVector2D(32.f, 0.f));   // 왼쪽 가운데 — 위쪽은 고도·크레딧·알림 자리
+		Pin(Root, RolePanel, FVector2D(0.f, 0.f), FVector2D(48.f, 30.f));   // 왼쪽 위 — D-51: 왼쪽 가운데는 속도 테이프 자리, 팀전엔 코인 판이 없음
 	}
 
 	// ── 관전 ──
@@ -269,7 +269,7 @@ void UFPGTeamHudWidget::BuildTree()
 			const FString Name = P && P->Tags.Num() ? P->Tags[0].ToString() : FString(TEXT("-"));
 			if (D && D->IsSpectator())
 			{
-				// 관전자 (D-41) — 누구를 보고 있는지 팀 이름과 함께
+				// 관전자 (D-58) — 누구를 보고 있는지 팀 이름과 함께
 				const int32 i = D->GetSpectateIndex();
 				const AFPGTeamMatchDirector::FMember* Mb = D->GetMembers().IsValidIndex(i) ? &D->GetMembers()[i] : nullptr;
 				const FFPGTeamRoleRow* Role = nullptr;
@@ -361,7 +361,8 @@ void UFPGTeamHudWidget::FeedMinimap(AFPGTeamMatchDirector* D)
 		K.World = P->GetActorLocation();
 		K.YawDeg = P->GetActorRotation().Yaw;
 		K.Color = D->GetTeamColor(Mb.Team);
-		K.Label = Mb.Name.Left(1);
+		K.Label = Mb.Name;   // 미니맵은 앞글자만, 전체 지도(M)는 이름 전체 (D-50)
+		K.Actor = const_cast<AFPGAircraftPawn*>(P);
 	}
 	// 탐지된 적 (D-40) — 우리 팀 레이더(역할 탐지 반경·스텔스)에 잡힌 적만
 	if (D->HasRoles())
@@ -377,6 +378,7 @@ void UFPGTeamHudWidget::FeedMinimap(AFPGTeamMatchDirector* D)
 			K.YawDeg = P->GetActorRotation().Yaw;
 			K.Color = D->GetTeamColor(Ms[i].Team);
 			K.bClampToEdge = true;
+			K.Actor = const_cast<AFPGAircraftPawn*>(P);
 		}
 	}
 	for (int32 Team = 0; Team < FPGTeamBattle::NumTeams; ++Team)
@@ -391,11 +393,36 @@ void UFPGTeamHudWidget::FeedMinimap(AFPGTeamMatchDirector* D)
 		K.bClampToEdge = true;
 	}
 	HudW->SetMinimapMarks(MoveTemp(Marks), Viewed->GetActorLocation(), 4000.f, D->GetTeamColor(MyTeam));
+
+	// 왼쪽 아군 현황 (D-53) — 나를 뺀 우리 팀, 역할 약칭·색 (역할이 없으면 이름 앞글자·팀 색)
+	const UFPGDataRegistry* Reg = FPGItems::Registry(this);
+	const AFPGAircraftPawn* MyPawn = D->GetMembers().IsValidIndex(D->GetPlayerIndex()) ? D->GetMembers()[D->GetPlayerIndex()].Pawn.Get() : nullptr;
+	const FVector From = Viewed->GetActorLocation();
+	TArray<FFPGHudMate> Mates;
+	for (int32 i = 0; i < D->GetMembers().Num(); ++i)
+	{
+		const AFPGTeamMatchDirector::FMember& Mb = D->GetMembers()[i];
+		if (Mb.Team != MyTeam || i == D->GetPlayerIndex()) { continue; }
+		FFPGHudMate& Mt = Mates.AddDefaulted_GetRef();
+		Mt.Name = Mb.Name;
+		Mt.BadgeColor = D->GetTeamColor(MyTeam);
+		Mt.Badge = Mb.Name.Left(1);
+		if (const FFPGTeamRoleRow* Role = (Reg && !Mb.RoleId.IsNone()) ? Reg->FindTeamRole(Mb.RoleId) : nullptr)
+		{
+			if (!Role->Short.IsEmpty()) { Mt.Badge = Role->Short; }
+			if (!Role->Color.IsEmpty()) { Mt.BadgeColor = Hex(*Role->Color); }
+		}
+		Mt.bAlive = Mb.bAlive;
+		Mt.bFocus = Mb.Pawn.Get() == Viewed && Viewed != MyPawn;
+		if (Mb.bAlive) { UFPGHudWidget::FillMateFromPawn(Mt, Mb.Pawn.Get(), From); }
+		if (Mt.bFocus) { Mt.DistanceM = -1.f; }
+	}
+	HudW->SetTeamRoster(MoveTemp(Mates));
 }
 
 void UFPGTeamHudWidget::FeedSpectatorMinimap(AFPGTeamMatchDirector* D, UFPGHudWidget* HudW)
 {
-	// 관전 지도 (D-41, 사용자 요구 2026-12-07) — 아군/적 대신 레드/블루 팀 색.
+	// 관전 지도 (D-58, 사용자 요구 2026-12-07) — 아군/적 대신 레드/블루 팀 색.
 	//   두 팀 모두 같은 표식(채운 삼각형 + 콜사인 앞글자), 스텔스 기체도 그대로 보임(숨김은 선수 지도에만),
 	//   거점 둘 다 같은 고리, 관전 대상이 지도 가운데(화살표 = 그 팀 색).
 	AFPGAircraftPawn* Viewed = D->GetSpectateTarget();
@@ -414,7 +441,8 @@ void UFPGTeamHudWidget::FeedSpectatorMinimap(AFPGTeamMatchDirector* D, UFPGHudWi
 		K.World = P->GetActorLocation();
 		K.YawDeg = P->GetActorRotation().Yaw;
 		K.Color = D->GetTeamColor(Mb.Team);
-		K.Label = Mb.Name.Left(1);
+		K.Label = Mb.Name;                        // 미니맵은 앞글자만, 전체 지도(M)는 이름 전체 (D-50)
+		K.Actor = const_cast<AFPGAircraftPawn*>(P);
 		K.bClampToEdge = true;                    // 멀리 있는 기체도 테두리에 방향 표시
 	}
 	for (int32 Team = 0; Team < FPGTeamBattle::NumTeams; ++Team)
@@ -429,6 +457,29 @@ void UFPGTeamHudWidget::FeedSpectatorMinimap(AFPGTeamMatchDirector* D, UFPGHudWi
 		K.bClampToEdge = true;
 	}
 	HudW->SetMinimapMarks(MoveTemp(Marks), Viewed->GetActorLocation(), 4000.f, D->GetTeamColor(ViewedTeam));
+
+	// 왼쪽 현황 (D-53) — 관전자는 보고 있는 기체의 팀 5칸, 보고 있는 칸 강조
+	const UFPGDataRegistry* Reg = FPGItems::Registry(this);
+	const FVector From = Viewed->GetActorLocation();
+	TArray<FFPGHudMate> Mates;
+	for (const AFPGTeamMatchDirector::FMember& Mb : D->GetMembers())
+	{
+		if (Mb.Team != ViewedTeam) { continue; }
+		FFPGHudMate& Mt = Mates.AddDefaulted_GetRef();
+		Mt.Name = Mb.Name;
+		Mt.BadgeColor = D->GetTeamColor(ViewedTeam);
+		Mt.Badge = Mb.Name.Left(1);
+		if (const FFPGTeamRoleRow* Role = (Reg && !Mb.RoleId.IsNone()) ? Reg->FindTeamRole(Mb.RoleId) : nullptr)
+		{
+			if (!Role->Short.IsEmpty()) { Mt.Badge = Role->Short; }
+			if (!Role->Color.IsEmpty()) { Mt.BadgeColor = Hex(*Role->Color); }
+		}
+		Mt.bAlive = Mb.bAlive;
+		Mt.bFocus = Mb.Pawn.Get() == Viewed;
+		if (Mb.bAlive) { UFPGHudWidget::FillMateFromPawn(Mt, Mb.Pawn.Get(), From); }
+		if (Mt.bFocus) { Mt.DistanceM = -1.f; }
+	}
+	HudW->SetTeamRoster(MoveTemp(Mates));
 }
 
 void UFPGTeamHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
@@ -506,7 +557,7 @@ UWidget* UFPGTeamResultsWidget::BuildSummary(AFPGTeamMatchDirector* D)
 	const bool bSpec = D->IsSpectator();
 	const FPGTeamBattle::FSeries& S = D->GetSeries();
 
-	// 머리 — 관전자는 승패 대신 이긴 팀 (D-41)
+	// 머리 — 관전자는 승패 대신 이긴 팀 (D-58)
 	{
 		UHorizontalBox* H = T->ConstructWidget<UHorizontalBox>();
 		const FText Head = W < 0 ? LOCTEXT("Draw", "무승부")

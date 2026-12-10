@@ -162,6 +162,7 @@ namespace FPGUi
 		if (Id == TEXT("SpeedTeam"))       { return LOCTEXT("Mode_SpeedTeam", "스피드 · 팀전"); }
 		if (Id == TEXT("BattleFFA"))       { return LOCTEXT("Mode_BattleFFA", "전투 · 개인전"); }
 		if (Id == TEXT("BattleTeam"))      { return LOCTEXT("Mode_BattleTeam", "전투 · 팀전"); }
+		if (Id == TEXT("Scenario"))        { return LOCTEXT("Mode_Scenario", "시나리오"); }
 		return FText::FromName(Id);
 	}
 

@@ -7,7 +7,7 @@
 //   판 사이  : DT_Mode.IntermissionSec 동안 대기 — 이때만 아이템을 바꿀 수 있습니다 (RequestSetItems).
 //   경기 끝  : 승리 팀 편대 비행 → VICTORY 폭죽 → 시상대 훈장 → 결과 화면(종료하기 · 스탯보기).
 //
-// 관전(D-41): 방에서 관전석에 앉았으면(또는 -FPGSpectate) 이 PC 의 기체는 숨겨 두고 경기에 넣지 않습니다.
+// 관전(D-58): 방에서 관전석에 앉았으면(또는 -FPGSpectate) 이 PC 의 기체는 숨겨 두고 경기에 넣지 않습니다.
 //             10기 모두 참가자이고, 카메라는 두 팀 기체를 돌려 봅니다 (←/→ 기체, ↑/↓ 팀).
 //             지도는 레드/블루 팀 색 · 스텔스 포함 전원 · 관전 대상이 가운데 (UFPGTeamHudWidget::FeedMinimap).
 //
@@ -92,9 +92,9 @@ public:
 	AFPGAircraftPawn* GetSpectateTarget() const { return SpectateTarget.Get(); }
 	/** 관전 대상의 참가자 번호 (없으면 −1). */
 	int32 GetSpectateIndex() const { return IndexOf(SpectateTarget.Get()); }
-	/** 이 PC 가 관전자인가 (D-41) — 참가자가 아니고 두 팀을 모두 봅니다. */
+	/** 이 PC 가 관전자인가 (D-58) — 참가자가 아니고 두 팀을 모두 봅니다. */
 	bool IsSpectator() const { return bSpectator; }
-	/** 관전 대상 바꾸기 (D-41) — Step ±1 = 살아 있는 다음/이전 기체, bSwitchTeam = 상대 팀 첫 기체. 관전자만. */
+	/** 관전 대상 바꾸기 (D-58) — Step ±1 = 살아 있는 다음/이전 기체, bSwitchTeam = 상대 팀 첫 기체. 관전자만. */
 	void CycleSpectate(int32 Step, bool bSwitchTeam = false);
 	/** 방 관전석 인원 (나 포함, 오프라인 스텁은 가짜 관전자 포함). */
 	int32 GetSpectatorCount() const { return SpectatorCount; }

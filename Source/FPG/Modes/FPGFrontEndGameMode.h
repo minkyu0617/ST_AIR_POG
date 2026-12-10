@@ -54,6 +54,12 @@ public:
 	/** 홈 화면으로 돌아갑니다 (어느 레벨에서든). bToLobby 면 타이틀을 건너뛰고 멀티 로비를 엽니다. */
 	static void OpenHome(const UObject* WorldContext, bool bToLobby = false);
 
+	/** 홈 화면의 시나리오 페이지로 돌아갑니다 (시나리오 결과의 "시나리오로", D-42). */
+	static void OpenScenarioHome(const UObject* WorldContext);
+
+	/** 시나리오 미션 출격 — 맵은 DT_Scenario.MapId, 기체·도색·부대는 프로필 (D-42). */
+	static void LaunchScenario(const UObject* WorldContext, FName MissionId);
+
 	/** 프로필의 출격 설정으로 경기 레벨을 엽니다. */
 	static void LaunchMatch(const UObject* WorldContext);
 
