@@ -50,7 +50,7 @@ struct FFPGRoomPlayer
 };
 
 /**
- * 관전자 (D-58) — 팀전 방에 최대 MaxSpectators 명. 선수 자리(Players)·팀·준비·출격 준비와 무관합니다.
+ * 관전자 (D-60) — 팀전 방에 최대 MaxSpectators 명. 선수 자리(Players)·팀·준비·출격 준비와 무관합니다.
  * 경기에서는 기체 없이 두 팀 기체를 돌려 보며, 지도에는 레드/블루 팀 색으로 모두(스텔스 포함) 보입니다.
  */
 struct FFPGRoomSpectator
@@ -73,7 +73,7 @@ struct FFPGRoomState
 	FName ModeId;
 	FName MapId;
 	TArray<FFPGRoomPlayer> Players;
-	/** 관전석 (D-58) — 최대 UFPGRoomSubsystem::MaxSpectators. */
+	/** 관전석 (D-60) — 최대 UFPGRoomSubsystem::MaxSpectators. */
 	TArray<FFPGRoomSpectator> Spectators;
 	EFPGRoomLock Lock = EFPGRoomLock::Open;
 	uint32 SettingsVersion = 0;
@@ -111,7 +111,7 @@ public:
 	static constexpr float StartDelaySec = 5.f;
 	/** 방 최대 인원 (docs/04 — 모드별 최대 10인). */
 	static constexpr int32 MaxPlayers = 10;
-	/** 관전석 수 (사용자 요구 2026-12-07 — 최대 4명, D-58). 선수 10명과 따로 셉니다. */
+	/** 관전석 수 (사용자 요구 2026-12-07 — 최대 4명, D-60). 선수 10명과 따로 셉니다. */
 	static constexpr int32 MaxSpectators = 4;
 
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
@@ -127,7 +127,7 @@ public:
 	bool IsLocalHost() const { return bInRoom && State.HostId == LocalPlayerId; }
 	const FFPGRoomPlayer* FindPlayer(const FString& Id) const;
 	const FFPGRoomSpectator* FindSpectator(const FString& Id) const;
-	/** 이 PC 의 사람이 관전석에 앉아 있는가 (D-58). */
+	/** 이 PC 의 사람이 관전석에 앉아 있는가 (D-60). */
 	bool IsLocalSpectator() const { return bInRoom && FindSpectator(LocalPlayerId) != nullptr; }
 	int32 NumBots() const;
 
@@ -139,7 +139,7 @@ public:
 	EFPGRoomReject RequestRemoveBot(const FString& Sender, uint32 Version);
 	EFPGRoomReject RequestStart(const FString& Sender);
 
-	// ── 관전 (D-58) — 팀전 방에서만, OPEN 일 때만 ──
+	// ── 관전 (D-60) — 팀전 방에서만, OPEN 일 때만 ──
 	/** 선수 자리 → 관전석. 빈 선수 자리는 봇이 채웁니다. 관전석이 가득(4)이면 Unsupported. */
 	EFPGRoomReject RequestSpectate(const FString& Sender);
 	/** 관전석 → 선수 자리. 선수가 가득이면 봇 하나를 내보내고 앉습니다. 사람만 10명이면 Unsupported. */

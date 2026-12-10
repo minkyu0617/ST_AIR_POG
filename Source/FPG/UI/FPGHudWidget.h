@@ -132,7 +132,7 @@ public:
 	}
 
 	/**
-	 * 관전자 (D-58) — 계기(고도·속도·HP·아이템)와 지도 방향을 이 기체 기준으로 그립니다. nullptr = 내 기체.
+	 * 관전자 (D-60) — 계기(고도·속도·HP·아이템)와 지도 방향을 이 기체 기준으로 그립니다. nullptr = 내 기체.
 	 * 팀전 관전 화면(UFPGTeamHudWidget)이 매 틱 넘깁니다.
 	 */
 	void SetViewPawnOverride(class AFPGAircraftPawn* InPawn) { ViewPawnOverride = InPawn; }

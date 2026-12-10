@@ -183,7 +183,7 @@ EFPGRoomReject UFPGRoomSubsystem::RequestChangeMode(const FString& Sender, FName
 	if (ModeId == State.ModeId)    { return EFPGRoomReject::None; }
 	const FName Before = State.ModeId;
 	State.ModeId = ModeId;
-	// 관전석은 팀전에만 (D-58) — 다른 모드로 바뀌면 관전하던 사람은 선수 자리로
+	// 관전석은 팀전에만 (D-60) — 다른 모드로 바뀌면 관전하던 사람은 선수 자리로
 	if (ModeId != FPGTeamBattle::ModeId()) { ClearSpectatorsForMode(); }
 	// 팀 모드면 번갈아 배정 (자동 균등 배분 — docs/04 §4.6-6)
 	for (int32 i = 0; i < State.Players.Num(); ++i) { State.Players[i].Team = IsTeamMode(ModeId) ? i % 2 : 0; }
@@ -292,7 +292,7 @@ EFPGRoomReject UFPGRoomSubsystem::RequestCancelStart(const FString& Sender)
 	return EFPGRoomReject::None;
 }
 
-// ── 관전 (D-58) ──────────────────────────────────────────
+// ── 관전 (D-60) ──────────────────────────────────────────
 
 void UFPGRoomSubsystem::SpectatorToast(FName Type, const FText& Title)
 {

@@ -1504,6 +1504,7 @@ void AFPGAircraftPawn::UpdateCameraFx(float DeltaSeconds)
 	if (!bCameraBaseSaved)
 	{
 		DefaultFov = Camera->FieldOfView;
+		if (CockpitCamera) { CockpitDefaultFov = CockpitCamera->FieldOfView; }
 		CameraBaseOffset = Camera->GetRelativeLocation();
 		bCameraBaseSaved = true;
 	}
@@ -1525,6 +1526,12 @@ void AFPGAircraftPawn::UpdateCameraFx(float DeltaSeconds)
 		}
 	}
 	Camera->SetFieldOfView(FMath::FInterpTo(Camera->FieldOfView, TargetFov, DeltaSeconds, Speed));
+	// 조종석 시점 (D-57) — 같은 줌을 조종석 카메라에도. 조준경은 같은 절대 시야, 니트로는 기본 시야 + 같은 폭.
+	if (CockpitCamera)
+	{
+		const float CockpitTarget = (Loadout && !bDead && Loadout->IsAiming()) ? TargetFov : CockpitDefaultFov + (TargetFov - DefaultFov);
+		CockpitCamera->SetFieldOfView(FMath::FInterpTo(CockpitCamera->FieldOfView, CockpitTarget, DeltaSeconds, Speed));
+	}
 
 	FVector Shake = FVector::ZeroVector;
 	if (CameraKick > 0.01f)
@@ -1537,4 +1544,9 @@ void AFPGAircraftPawn::UpdateCameraFx(float DeltaSeconds)
 		CameraKick = 0.f;
 	}
 	Camera->SetRelativeLocation(CameraBaseOffset + Shake);
+	// 조종석은 위치 대신 시선을 살짝 흔듭니다 (눈높이 위치는 ApplyViewMode 가 기체 모양에 맞춰 정함). 45 cm @ 9 m ≈ 3° → 조종석 1.5°
+	if (CockpitCamera && bCockpitCamActive)
+	{
+		CockpitCamera->SetRelativeRotation(FRotator(Shake.Z, Shake.Y, 0.f) * (1.5f / 45.f));
+	}
 }

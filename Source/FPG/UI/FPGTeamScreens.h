@@ -31,7 +31,7 @@ protected:
 private:
 	AFPGTeamMatchDirector* Director() const;
 	void FeedMinimap(AFPGTeamMatchDirector* D);
-	/** 관전자 지도 (D-58) — 레드/블루 팀 색 · 스텔스 포함 전원 · 관전 대상이 가운데. */
+	/** 관전자 지도 (D-60) — 레드/블루 팀 색 · 스텔스 포함 전원 · 관전 대상이 가운데. */
 	void FeedSpectatorMinimap(AFPGTeamMatchDirector* D, class UFPGHudWidget* HudW);
 	void SyncIntermission(AFPGTeamMatchDirector* D);
 	void TogglePick(FName ItemId);
@@ -46,7 +46,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UBorder> SpectateBorder;
 	UPROPERTY(Transient) TObjectPtr<UWidget> SpectateKeys;
 	FLinearColor SpectateEdge = FLinearColor::Transparent;
-	// 아군 시점 (D-59) — 오른쪽 작은 창 + 번호표
+	// 아군 시점 (D-61) — 오른쪽 작은 창 + 번호표
 	void SyncAllyView(AFPGTeamMatchDirector* D);
 	UPROPERTY(Transient) TObjectPtr<UWidget> AllyColumn;
 	UPROPERTY(Transient) TObjectPtr<UBorder> AllyFeedPanel;
