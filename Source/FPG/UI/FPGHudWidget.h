@@ -1,6 +1,11 @@
 // FPG — 인게임 HUD (docs/09 §9.4).
 //
 // 디자인: Claude Design 캔버스 "FPG HUD 디자인" → 인게임 HUD (2026-11-24).
+// D-51 (2026-12-08) 계기형 HUD 로 정리:
+//   - 속도(왼쪽)·고도(오른쪽) 세로 테이프를 중앙 60% 경계 바로 바깥에, 방위 테이프를 위 가운데에
+//   - 고도가 두 번 나오던 것(왼쪽 위 판 + 미니맵 옆 테이프)을 하나로, 오른쪽 아래 속도 판 제거
+//   - 아래 가운데는 HP 만, 무장 칸은 오른쪽 아래, 키 안내는 출격 10초 뒤 옅게
+//   - 선 색은 계기 민트(FPGHud::Gauge) 하나, 경고 색은 상태에만
 //
 // .uasset(위젯 블루프린트) 없이 C++ 만으로 위젯 트리를 만듭니다.
 //   - 텍스트·패널·게이지  → UMG 위젯 (RebuildWidget 에서 트리 구성)
@@ -15,6 +20,7 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "Gameplay/FPGSignals.h"
 #include "FPGHudWidget.generated.h"
 
 class UBorder;
@@ -54,6 +60,8 @@ struct FFPGMinimapMark
 	FString Label;
 	/** 범위 밖이면 테두리에 붙여 방향만 보여 줌 (거점). */
 	bool bClampToEdge = false;
+	/** 표식의 주인 (기체). 전체 지도에서 이 적에 "공격" 신호를 붙일 때 씁니다 (D-50). */
+	TWeakObjectPtr<AActor> Actor;
 };
 
 UCLASS()
@@ -100,7 +108,23 @@ public:
 		MinimapSelf = Self;
 		MinimapRangeM = FMath::Max(RangeM, 100.f);
 		MinimapSelfColor = SelfColor;
+		bMinimapFed = true;
 	}
+
+	// ── 전체 지도(M, D-50)가 같은 레이더 표식을 다시 씁니다 ──
+	const TArray<FFPGMinimapMark>& GetMinimapMarks() const { return MinimapMarks; }
+	FVector GetMinimapSelf() const { return MinimapSelf; }
+	FLinearColor GetMinimapSelfColor() const { return MinimapSelfColor; }
+	float GetHeadingDeg() const { return CachedYawDeg; }
+
+	// ── 팀 신호 (D-50) ──
+	/** 비행 중 신호 휠 (G 홀드). 마우스 움직임으로 방향을 고릅니다 — 비행 조작은 키보드라 마우스가 비어 있습니다. */
+	void BeginSignalWheel();
+	/** 휠을 닫고 고른 신호를 돌려줌. false = 취소. bTap = 짧게 눌렀다 뗌 (기본 핑). */
+	bool EndSignalWheel(EFPGSignal& OutKind);
+	bool IsSignalWheelOpen() const { return bWheelOpen; }
+	/** 신호 알림 한 줄 (보낸 사람 · 종류). 신호 거부 알림도 여기로. */
+	void PushSignalFeed(const FString& Line, const FLinearColor& Color, EFPGSignal Kind);
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
@@ -128,25 +152,30 @@ private:
 	void PaintAttitude(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
 	void PaintReticle(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
 	void PaintMinimap(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
-	void PaintAltitudeTape(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+	/** D-51 계기 테이프 — 속도(왼쪽)·고도(오른쪽)·방위(위), 부스트 막대. */
+	void PaintGaugeTapes(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+	void PaintHeadingTape(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
 	void PaintCriticalFrame(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
 	void PaintSafeZone(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+	void PaintSignals(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+	void TickSignals(float DeltaTime);
+	void HandleSignal(const FFPGSignal& S);
+	virtual void NativeConstruct() override;
+	virtual void NativeDestruct() override;
 
 	// ── 위젯 참조 ──
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> AltitudeText;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> ClimbText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> DistanceText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> BestText;
 	UPROPERTY(Transient) TObjectPtr<UProgressBar> RecordBar;
 	UPROPERTY(Transient) TObjectPtr<UWidget> DistancePanel;
 	bool bDistancePanelHidden = false;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> SpeedText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> HpStateText;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> HpValueText;
 	UPROPERTY(Transient) TObjectPtr<UProgressBar> HpBar;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> HpPenaltyText;
-	UPROPERTY(Transient) TObjectPtr<UProgressBar> BoostBar;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> BoostValueText;
+	/** 키 안내 — 출격 10초 뒤 옅어짐 (D-51). */
+	UPROPERTY(Transient) TObjectPtr<UWidget> PauseHint;
+	UPROPERTY(Transient) TObjectPtr<UWidget> WeaponHint;
 
 	UPROPERTY(Transient) TArray<TObjectPtr<USizeBox>> SlotBoxes;
 	UPROPERTY(Transient) TArray<TObjectPtr<UBorder>> SlotBorders;
@@ -185,6 +214,25 @@ private:
 	FVector MinimapSelf = FVector::ZeroVector;
 	float MinimapRangeM = 4000.f;
 	FLinearColor MinimapSelfColor = FLinearColor::Transparent;
+	bool bMinimapFed = false;
+
+	// 팀 신호 (D-50)
+	struct FSignalView
+	{
+		FFPGSignal Signal;
+		FVector World = FVector::ZeroVector;
+		/** 화면 위치 (위젯 좌표). bOnScreen=false 면 화면 가장자리 방향 화살표용 방향. */
+		FVector2f Screen = FVector2f::ZeroVector;
+		bool bOnScreen = false;
+		float DistanceM = 0.f;
+	};
+	TArray<FSignalView> SignalViews;
+	struct FFeedLine { FString Text; FLinearColor Color; EFPGSignal Kind; float At; };
+	TArray<FFeedLine> SignalFeed;
+	FDelegateHandle SignalHandle;
+	bool bWheelOpen = false;
+	float WheelOpenedAt = 0.f;
+	FVector2f WheelDelta = FVector2f::ZeroVector;
 	int32 LastCredits = -1;
 	int32 GainAmount = 0;
 	float GainUntil = -1.f;
@@ -199,6 +247,14 @@ private:
 	float CachedPitchDeg = 0.f;
 	float CachedYawDeg = 0.f;
 	float CachedAltitudeM = 0.f;
+	float CachedClimbMs = 0.f;
+	float CachedSpeedKmh = 0.f;
+	/** 부스트 막대 — 0 준비 · 1 사용 중 · 2 재충전. */
+	int32 CachedBoostState = 0;
+	float CachedBoostRatio = 1.f;
+	float CachedBoostSeconds = 0.f;
+	/** 이 기체로 출격한 시각 (PaintTime) — 키 안내를 옅게 할 때 씁니다. */
+	float SpawnedAt = 0.f;
 	bool bCachedCritical = false;
 	float PaintTime = 0.f;
 };

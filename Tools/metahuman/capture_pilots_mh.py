@@ -91,6 +91,51 @@ def apply_custom_groom(actor, name):
     return True
 
 
+# 블렌더에서 만든 비행복·제복 입혀 찍기 (2026-12-08 D-52) — FPG_CAP_OUTFIT=스태틱 메시 경로,
+# FPG_CAP_HIDEHAIR=1 이면 머리카락을 숨김(헬멧·모자 속으로 뚫고 나오지 않게). 의상 메시는 인물과 같은 원점 좌표로 만들어져
+# 액터 원점에 그대로 놓으면 맞음. 메타휴먼 기본 옷(ChaosCloth)은 숨김.
+OUTFIT = os.environ.get("FPG_CAP_OUTFIT", "").strip()
+HIDE_HAIR = os.environ.get("FPG_CAP_HIDEHAIR") == "1"
+# FPG_CAP_OUTFIT_ONLY=1 — 사람은 숨기고 옷만 (사용자 "의상을 바로 입혀보지 말고 의상 따로 렌더링해서 확인", 2026-12-08)
+OUTFIT_ONLY = os.environ.get("FPG_CAP_OUTFIT_ONLY") == "1"
+
+
+def apply_outfit(actor):
+    if not OUTFIT:
+        return
+    sm = unreal.load_asset(OUTFIT)
+    if sm is None:
+        log(f"의상 없음 {OUTFIT}")
+        return
+    a = EAS.spawn_actor_from_class(unreal.StaticMeshActor, actor.get_actor_location(), actor.get_actor_rotation())
+    a.static_mesh_component.set_static_mesh(sm)
+    a.static_mesh_component.set_mobility(unreal.ComponentMobility.MOVABLE)
+    for c in actor.get_components_by_class(unreal.PrimitiveComponent):
+        cn = c.get_class().get_name()
+        if "Cloth" in cn or (isinstance(c, unreal.SkeletalMeshComponent) and c.get_name() not in ("Body", "Face")):
+            c.set_visibility(False, True)
+            log(f"숨김 {c.get_name()}:{cn}")
+        if HIDE_HAIR and isinstance(c, unreal.GroomComponent) and c.get_name() in ("Hair", "Fuzz"):
+            c.set_visibility(False, True)
+            log(f"머리카락 숨김 {c.get_name()}")
+    # 재질: 슬롯 M_<키> → MI_Outfit_<키> (import_outfit.py 가 만든 것). team 은 부대 이름이 붙음
+    smc = a.static_mesh_component
+    team = OUTFIT.split(".")[0].rsplit("_", 1)[-1]
+    mdir = OUTFIT.rsplit("/", 1)[0] + "/Materials"
+    for i, sn in enumerate(smc.get_material_slot_names()):
+        key = str(sn)[2:] if str(sn).startswith("M_") else str(sn)
+        mp = f"{mdir}/MI_Outfit_{key}_{team}" if key == "team" else f"{mdir}/MI_Outfit_{key}"
+        cur = smc.get_material(i)
+        if unreal.EditorAssetLibrary.does_asset_exist(mp):
+            smc.set_material(i, unreal.load_asset(mp))
+        log(f"slot {i} {sn}: {cur.get_name() if cur else None} → {mp}")
+    if OUTFIT_ONLY:
+        for c in actor.get_components_by_class(unreal.PrimitiveComponent):
+            c.set_visibility(False, True)
+        log("사람 숨김 — 옷만 촬영")
+    log(f"의상 {OUTFIT} 입힘")
+
+
 def targets():
     env = os.environ.get("FPG_CAP_LIST", "").strip()
     if env:
@@ -305,6 +350,7 @@ class Runner:
                 apply_custom_groom(self.actor, name)
             if now - self.t < need:
                 return
+            apply_outfit(self.actor)
             head = head_location(self.actor)
             log(f"{name} head at {head}")
             comps = self.actor.get_components_by_class(unreal.ActorComponent)

@@ -15,6 +15,7 @@
 #include "FPGBotPilotComponent.generated.h"
 
 class AFPGAircraftPawn;
+enum class EFPGSignal : uint8;
 
 UCLASS(ClassGroup = (FPG), meta = (BlueprintSpawnableComponent))
 class FPG_API UFPGBotPilotComponent : public UActorComponent
@@ -45,8 +46,14 @@ public:
 	void SetObjective(const FVector& Location, double Radius, bool bAttack);
 	void ClearObjective() { bHasObjective = false; }
 
+	/**
+	 * 팀 신호 명령 (D-50, UFPGSignalSubsystem 이 가까운 아군 봇 몇 명에게 줌). Seconds 동안 목표보다 먼저 따릅니다.
+	 * 공격 + 적 기체 = 그 적을 쫓음 · 지원 요청 = Target(보낸 기체) 곁으로 · 위험 = 그 지점에서 물러남 · 그 밖 = 그 지점으로.
+	 */
+	void SetSignalOrder(EFPGSignal Kind, const FVector& Location, AActor* Target, float Seconds);
+
 private:
-	enum class EGoal : uint8 { Wander, Pickup, Shop, Repair, Fight, Objective };
+	enum class EGoal : uint8 { Wander, Pickup, Shop, Repair, Fight, Objective, Signal };
 
 	void Replan();
 	void UseItems();
@@ -79,4 +86,12 @@ private:
 	FVector AvoidDir = FVector::ZeroVector;
 	uint32 AvoidUntilFrame = 0;
 	FRandomStream Rng;
+
+	// 팀 신호 명령 (D-50)
+	uint8 SignalKind = 0;
+	FVector SignalLocation = FVector::ZeroVector;
+	TWeakObjectPtr<AActor> SignalTarget;
+	float SignalUntil = -1.f;
+	/** 신호를 받았을 때의 목표 위치 — 위험 신호면 여기서 물러날 방향을 정합니다. */
+	bool ApplySignalGoal(const FVector& Loc, float Now);
 };

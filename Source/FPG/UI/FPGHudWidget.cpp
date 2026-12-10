@@ -1,6 +1,11 @@
 #include "UI/FPGHudWidget.h"
 
 #include "UI/FPGHudStyle.h"
+#include "UI/FPGHudPaint.h"
+#include "UI/FPGSignalPaint.h"
+#include "Core/Audio/FPGSounds.h"
+#include "Blueprint/WidgetLayoutLibrary.h"
+#include "GameFramework/PlayerInput.h"
 #include "Combat/FPGHealthComponent.h"
 #include "Flight/FPGAircraftPawn.h"
 #include "Flight/FPGInputHandler.h"
@@ -40,6 +45,7 @@
 #define LOCTEXT_NAMESPACE "FPGHud"
 
 using namespace FPGHud;
+using namespace FPGHudPaint;
 
 namespace
 {
@@ -50,30 +56,35 @@ namespace
 
 	/** 화면 가장자리 여백 — 디자인 48px. */
 	constexpr float EdgeMargin = 48.f;
-	constexpr float AltPanelInnerWidth = 224.f;   // 고도·코인 패널 안쪽 폭 — 두 패널 가장자리를 맞춥니다
+	constexpr float AltPanelInnerWidth = 224.f;   // 코인 패널 안쪽 폭
 
-	// 미니맵·고도 테이프 (디자인 좌하단)
+	// 미니맵 (좌하단). D-51 — 옆 고도 테이프는 오른쪽 계기 테이프로 옮겼습니다.
 	constexpr float MinimapSize = 260.f;
-	constexpr float TapeGap = 14.f;
-	constexpr float TapeWidth = 64.f;
-	constexpr float TapePxPerMeter = 0.5f;   // 50px = 100m
+
+	// 계기 테이프 (D-51) — 속도(왼쪽)·고도(오른쪽). 중앙 60% 경계 바로 바깥에 붙입니다 (docs/09 §9.4).
+	constexpr float GaugeTapeWidth = 84.f;
+	constexpr float GaugeTapeHeight = 340.f;   // 아래 부스트 줄이 미니맵(위 772px)에 닿지 않게
+	constexpr float GaugeTapeGap = 14.f;            // 60% 경계와 테이프 안쪽 가장자리 사이
+	constexpr float SpeedTapeStep = 50.f;           // 눈금 50 km/h, 글자 100 마다
+	constexpr float AltTapeStep = 50.f;             // 눈금 50 m, 글자 100 마다
+	constexpr float TapeStepsVisible = 8.f;         // 테이프 높이에 보이는 눈금 칸 수
+
+	// 방위 테이프 (위 가운데, 목표판·점수판 아래)
+	constexpr float HeadingTapeWidth = 600.f;
+	constexpr float HeadingTapeSpanDeg = 100.f;
+	constexpr float HeadingTapeBaseY = 196.f;
 
 	// 인공수평선
-	constexpr float PitchPxPerDeg = 8.f;      // 10° = 80px
-	constexpr float RollArcRadius = 240.f;
+	constexpr float PitchPxPerDeg = 9.6f;     // 10° = 96px
+	constexpr float RollArcRadius = 250.f;   // 위쪽 방위 테이프와 겹치지 않게
 
-	// 아이템 슬롯
-	constexpr float SlotSize = 120.f;
-	constexpr float SlotSizeSelected = 132.f;
+	// 아이템 슬롯 (D-51 — 오른쪽 아래 무장 칸, 크기 고정 · 선택은 테두리)
+	constexpr float SlotSize = 116.f;
+	constexpr float SlotSizeSelected = 116.f;
 
-	FSlateBrush RoundedBrush(const FLinearColor& Fill, float Radius,
-		const FLinearColor& Outline = FLinearColor::Transparent, float OutlineWidth = 0.f)
-	{
-		FSlateRoundedBoxBrush Brush(Fill, Radius);
-		Brush.OutlineSettings.Color = FSlateColor(Outline);
-		Brush.OutlineSettings.Width = OutlineWidth;
-		return Brush;
-	}
+	/** 키 안내(Esc·발사·순환)는 출격 뒤 이만큼 보였다가 옅어집니다 (초). */
+	constexpr float HintFullSeconds = 10.f;
+	constexpr float HintDimOpacity = 0.35f;
 
 	UTextBlock* MakeText(UWidgetTree* Tree, const FText& Text, const FSlateFontInfo& Font, const FLinearColor& Color)
 	{
@@ -182,75 +193,6 @@ namespace
 		return FText::Format(LOCTEXT("KmFmt", "{0} km"), FText::AsNumber(Km, &Opt));
 	}
 
-	// ── 페인트 도우미 ──────────────────────────────────────
-	const FSlateBrush* WhiteBrush()
-	{
-		static const FSlateColorBrush Brush(FLinearColor::White);
-		return &Brush;
-	}
-
-	FPaintGeometry PaintAt(const FGeometry& Geo, const FVector2f& Pos, const FVector2f& Size)
-	{
-		return Geo.ToPaintGeometry(Size, FSlateLayoutTransform(Pos));
-	}
-
-	void Line(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geo,
-		const FVector2f& A, const FVector2f& B, const FLinearColor& Color, float Thickness)
-	{
-		TArray<FVector2f> Pts = { A, B };
-		FSlateDrawElement::MakeLines(Out, Layer, Geo.ToPaintGeometry(), MoveTemp(Pts),
-			ESlateDrawEffect::None, Color, true, Thickness);
-	}
-
-	void Poly(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geo,
-		TArray<FVector2f> Pts, const FLinearColor& Color, float Thickness)
-	{
-		FSlateDrawElement::MakeLines(Out, Layer, Geo.ToPaintGeometry(), MoveTemp(Pts),
-			ESlateDrawEffect::None, Color, true, Thickness);
-	}
-
-	void Circle(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geo,
-		const FVector2f& C, float R, const FLinearColor& Color, float Thickness, int32 Segments = 48)
-	{
-		TArray<FVector2f> Pts;
-		Pts.Reserve(Segments + 1);
-		for (int32 i = 0; i <= Segments; ++i)
-		{
-			const float A = 2.f * PI * i / Segments;
-			Pts.Add(C + FVector2f(FMath::Cos(A), FMath::Sin(A)) * R);
-		}
-		Poly(Out, Layer, Geo, MoveTemp(Pts), Color, Thickness);
-	}
-
-	void Box(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geo,
-		const FVector2f& Pos, const FVector2f& Size, const FLinearColor& Color)
-	{
-		FSlateDrawElement::MakeBox(Out, Layer, PaintAt(Geo, Pos, Size), WhiteBrush(), ESlateDrawEffect::None, Color);
-	}
-
-	FVector2f MeasureText(const FString& Str, const FSlateFontInfo& FontInfo)
-	{
-		if (!FSlateApplication::IsInitialized()) { return FVector2f::ZeroVector; }
-		const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-		return FVector2f(Measure->Measure(Str, FontInfo));
-	}
-
-	void Text(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geo, const FString& Str,
-		const FVector2f& Pos, const FSlateFontInfo& FontInfo, const FLinearColor& Color, float AlignX = 0.f, float AlignY = 0.f)
-	{
-		const FVector2f Size = MeasureText(Str, FontInfo);
-		const FVector2f TopLeft = Pos - FVector2f(Size.X * AlignX, Size.Y * AlignY);
-		FSlateDrawElement::MakeText(Out, Layer, PaintAt(Geo, TopLeft, Size + FVector2f(4.f, 4.f)), Str, FontInfo,
-			ESlateDrawEffect::None, Color);
-	}
-
-	/** 화면 좌표(y 아래) 기준 회전. Deg 양수 = 시계 방향. */
-	FVector2f Rotate(const FVector2f& V, float Deg)
-	{
-		const float R = FMath::DegreesToRadians(Deg);
-		const float C = FMath::Cos(R), S = FMath::Sin(R);
-		return FVector2f(V.X * C - V.Y * S, V.X * S + V.Y * C);
-	}
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -276,199 +218,70 @@ void UFPGHudWidget::BuildTree()
 	UCanvasPanel* Root = T->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("HudRoot"));
 	T->RootWidget = Root;
 
-	// ── 좌상단: 고도 ─────────────────────────────────────
-	{
-		UVerticalBox* V = T->ConstructWidget<UVerticalBox>();
-		V->AddChildToVerticalBox(MakeText(T, LOCTEXT("Altitude", "고도"), Font(20.f, "Medium"), InkSub()));
+	// D-51 계기형 HUD — 고도·속도는 NativePaint 의 계기 테이프(중앙 60% 경계 양옆)로 옮겼습니다.
+	//   왼쪽 위 고도 판 · 오른쪽 아래 속도 판 · 미니맵 옆 고도 테이프는 없앴습니다 (같은 값이 두 번 나오던 문제).
 
-		UHorizontalBox* Row = T->ConstructWidget<UHorizontalBox>();
-		AltitudeText = MakeText(T, FText::AsNumber(0), Numeric(64.f), Ink());
-		Row->AddChildToHorizontalBox(AltitudeText)->SetVerticalAlignment(VAlign_Bottom);
-		UHorizontalBoxSlot* Unit = Row->AddChildToHorizontalBox(MakeText(T, LOCTEXT("M", "m"), Numeric(26.f), InkSub()));
-		Unit->SetVerticalAlignment(VAlign_Bottom);
-		Unit->SetPadding(FMargin(8.f, 0.f, 0.f, 8.f));
-		V->AddChildToVerticalBox(Row);
-
-		ClimbText = MakeText(T, FText::GetEmpty(), Font(20.f), Climb());
-		V->AddChildToVerticalBox(ClimbText);
-
-		USizeBox* MinW = T->ConstructWidget<USizeBox>();
-		MinW->SetWidthOverride(AltPanelInnerWidth);
-		MinW->SetContent(V);
-		Place(Root, MakeGlassPlate(T, MinW, FMargin(20.f, 14.f, 20.f, 12.f), Climb()), FVector2D(0, 0), FVector2D(EdgeMargin, 40.f));
-	}
-
-	// ── 상단 중앙: 비행 거리 / 최고 기록 ─────────────────
+	// ── 상단 중앙: 비행 거리 / 최고 기록 (개인전만) ─────────
 	{
 		UVerticalBox* V = T->ConstructWidget<UVerticalBox>();
 		UHorizontalBox* Cols = T->ConstructWidget<UHorizontalBox>();
 
 		UVerticalBox* Left = T->ConstructWidget<UVerticalBox>();
 		Left->AddChildToVerticalBox(MakeText(T, LOCTEXT("Distance", "비행 거리"), Font(20.f, "Medium"), InkSub()));
-		DistanceText = MakeText(T, Km(0.0), Numeric(44.f), Ink());
+		DistanceText = MakeText(T, Km(0.0), Numeric(38.f), Ink());
 		Left->AddChildToVerticalBox(DistanceText);
 		Cols->AddChildToHorizontalBox(Left)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 
 		UVerticalBox* Right = T->ConstructWidget<UVerticalBox>();
 		Right->AddChildToVerticalBox(MakeText(T, LOCTEXT("Best", "최고 기록"), Font(20.f, "Medium"), InkSub()))
 			->SetHorizontalAlignment(HAlign_Right);
-		BestText = MakeText(T, LOCTEXT("NoRecord", "—"), Numeric(44.f), Record());
+		BestText = MakeText(T, LOCTEXT("NoRecord", "—"), Numeric(38.f), Record());
 		Right->AddChildToVerticalBox(BestText)->SetHorizontalAlignment(HAlign_Right);
 		Cols->AddChildToHorizontalBox(Right)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 
 		V->AddChildToVerticalBox(Cols);
 		RecordBar = MakeBar(T, Record(), 3.f);
-		V->AddChildToVerticalBox(Sized(T, RecordBar, 0.f, 6.f))->SetPadding(FMargin(0.f, 10.f, 0.f, 0.f));
+		V->AddChildToVerticalBox(Sized(T, RecordBar, 0.f, 6.f))->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
 
-		DistancePanel = Sized(T, MakeGlassPlate(T, V, FMargin(24.f, 14.f, 24.f, 16.f), Record()), 440.f, 0.f);
+		// 목표판·점수판과 같은 높이(위 18px)에서 시작 — 그 아래는 방위 테이프 자리
+		DistancePanel = Sized(T, MakePlate(T, V, FMargin(24.f, 10.f, 24.f, 12.f), Plate(), 10.f, Hex(TEXT("FFD27A"), 0.45f), 1.f), 440.f, 0.f);
 		DistancePanel->SetVisibility(bDistancePanelHidden ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
-		Place(Root, DistancePanel, FVector2D(0.5, 0), FVector2D(0.f, 40.f));
+		Place(Root, DistancePanel, FVector2D(0.5, 0), FVector2D(0.f, 18.f));
 	}
 
-	// ── 우상단: 일시정지 힌트 ────────────────────────────
+	// ── 우상단: 일시정지 힌트 — 출격 뒤 옅어짐 ─────────────
 	{
 		UHorizontalBox* H = T->ConstructWidget<UHorizontalBox>();
 		H->AddChildToHorizontalBox(MakeKeycap(T, KeyLabel(EKeys::Escape)))->SetVerticalAlignment(VAlign_Center);
 		UHorizontalBoxSlot* S = H->AddChildToHorizontalBox(MakeText(T, LOCTEXT("Pause", "일시정지"), Font(20.f), Hex(TEXT("DCEAF7"))));
 		S->SetPadding(FMargin(10.f, 0.f, 0.f, 0.f));
 		S->SetVerticalAlignment(VAlign_Center);
-		Place(Root, MakeGlassPlate(T, H, FMargin(16.f, 10.f), FLinearColor::Transparent, 10.f),
-			FVector2D(1, 0), FVector2D(-EdgeMargin, 40.f));
+		PauseHint = H;
+		Place(Root, H, FVector2D(1, 0), FVector2D(-EdgeMargin, 30.f));
 	}
 
-	// ── 우하단: 속도 ─────────────────────────────────────
-	{
-		UVerticalBox* V = T->ConstructWidget<UVerticalBox>();
-		V->AddChildToVerticalBox(MakeText(T, LOCTEXT("Speed", "속도"), Font(20.f, "Medium"), InkSub()))
-			->SetHorizontalAlignment(HAlign_Right);
-
-		UHorizontalBox* Row = T->ConstructWidget<UHorizontalBox>();
-		SpeedText = MakeText(T, FText::AsNumber(0), Numeric(80.f), Ink());
-		Row->AddChildToHorizontalBox(SpeedText)->SetVerticalAlignment(VAlign_Bottom);
-		UHorizontalBoxSlot* Unit = Row->AddChildToHorizontalBox(MakeText(T, LOCTEXT("Kmh", "km/h"), Numeric(26.f), InkSub()));
-		Unit->SetVerticalAlignment(VAlign_Bottom);
-		Unit->SetPadding(FMargin(8.f, 0.f, 0.f, 10.f));
-		V->AddChildToVerticalBox(Row)->SetHorizontalAlignment(HAlign_Right);
-
-		UHorizontalBox* Fire = T->ConstructWidget<UHorizontalBox>();
-		Fire->AddChildToHorizontalBox(MakeKeycap(T, KeyLabel(Keys.Fire)));
-		UHorizontalBoxSlot* FS = Fire->AddChildToHorizontalBox(MakeText(T, LOCTEXT("Fire", "발사"), Font(20.f), Hex(TEXT("DCEAF7"))));
-		FS->SetPadding(FMargin(8.f, 0.f, 0.f, 0.f));
-		FS->SetVerticalAlignment(VAlign_Center);
-		V->AddChildToVerticalBox(Fire)->SetHorizontalAlignment(HAlign_Right);
-
-		USizeBox* MinW = T->ConstructWidget<USizeBox>();
-		MinW->SetMinDesiredWidth(240.f);
-		MinW->SetContent(V);
-		UWidget* SpeedPlate = MakeGlassPlate(T, MinW, FMargin(24.f, 14.f, 24.f, 14.f), Boost());
-		Place(Root, SpeedPlate, FVector2D(1, 1), FVector2D(-EdgeMargin, -EdgeMargin));
-	}
-
-	// ── 하단 중앙: 아이템 슬롯 · HP · 부스트 ─────────────
+	// ── 하단 중앙: HP 하나만 (주변 시야로 읽히게 조준점 아래) ──
 	{
 		UVerticalBox* V = T->ConstructWidget<UVerticalBox>();
 
-		// 슬롯 줄
-		UHorizontalBox* SlotRow = T->ConstructWidget<UHorizontalBox>();
-		{
-			UVerticalBox* Cycle = T->ConstructWidget<UVerticalBox>();
-			Cycle->AddChildToVerticalBox(MakeKeycap(T, KeyLabel(Keys.CycleItem)))->SetHorizontalAlignment(HAlign_Center);
-			Cycle->AddChildToVerticalBox(MakeText(T, LOCTEXT("Cycle", "순환"), Font(20.f), Hex(TEXT("DCEAF7"))))
-				->SetHorizontalAlignment(HAlign_Center);
-			UHorizontalBoxSlot* CS = SlotRow->AddChildToHorizontalBox(Cycle);
-			CS->SetVerticalAlignment(VAlign_Bottom);
-			CS->SetPadding(FMargin(0.f, 0.f, 16.f, 0.f));
-		}
-		for (int32 i = 0; i < NumSlots; ++i)
-		{
-			UOverlay* O = T->ConstructWidget<UOverlay>();
-
-			// 아이템 썸네일 (게임 안 사진 부스 렌더) — 슬롯 위쪽
-			UImage* Icon = T->ConstructWidget<UImage>();
-			Icon->SetVisibility(ESlateVisibility::Collapsed);
-			UOverlaySlot* IcS = O->AddChildToOverlay(Icon);
-			IcS->SetHorizontalAlignment(HAlign_Center);
-			IcS->SetVerticalAlignment(VAlign_Top);
-			IcS->SetPadding(FMargin(0.f, 6.f, 0.f, 0.f));
-
-			// 등급 띠 — 하단 5px (색약 대응: 색 + 위치)
-			UImage* GradeBar = T->ConstructWidget<UImage>();
-			GradeBar->SetBrush(FSlateColorBrush(FLinearColor::White));
-			GradeBar->SetDesiredSizeOverride(FVector2D(1.f, 5.f));
-			GradeBar->SetVisibility(ESlateVisibility::Collapsed);
-			UOverlaySlot* GbS = O->AddChildToOverlay(GradeBar);
-			GbS->SetHorizontalAlignment(HAlign_Fill);
-			GbS->SetVerticalAlignment(VAlign_Bottom);
-			GbS->SetPadding(FMargin(3.f, 0.f, 3.f, 2.f));
-
-			// 쿨다운 음영 — 아래에서부터 남은 비율만큼
-			USizeBox* Shade = T->ConstructWidget<USizeBox>();
-			UBorder* ShadeFill = T->ConstructWidget<UBorder>();
-			ShadeFill->SetBrush(RoundedBrush(PlateDeep(), 10.f));
-			Shade->SetContent(ShadeFill);
-			Shade->SetHeightOverride(0.f);
-			UOverlaySlot* SS = O->AddChildToOverlay(Shade);
-			SS->SetHorizontalAlignment(HAlign_Fill);
-			SS->SetVerticalAlignment(VAlign_Bottom);
-
-			UOverlaySlot* IdxS = O->AddChildToOverlay(MakeText(T, FText::AsNumber(i + 1), Font(20.f), Hex(TEXT("FFFFFF"), 0.6f)));
-			IdxS->SetPadding(FMargin(8.f, 2.f));
-
-			UTextBlock* Count = MakeText(T, FText::GetEmpty(), Font(20.f, "Bold"), Ink());
-			UOverlaySlot* CntS = O->AddChildToOverlay(Count);
-			CntS->SetHorizontalAlignment(HAlign_Right);
-			CntS->SetPadding(FMargin(8.f, 2.f));
-
-			UTextBlock* Name = MakeText(T, FText::GetEmpty(), Font(20.f, "Medium"), Ink());
-			Name->SetJustification(ETextJustify::Center);
-			Name->SetAutoWrapText(true);
-			UOverlaySlot* NS = O->AddChildToOverlay(Name);
-			NS->SetHorizontalAlignment(HAlign_Center);
-			NS->SetVerticalAlignment(VAlign_Center);
-			NS->SetPadding(FMargin(6.f, 24.f, 6.f, 6.f));
-
-			UTextBlock* Cd = MakeText(T, FText::GetEmpty(), Numeric(28.f), Ink());
-			UOverlaySlot* CdS = O->AddChildToOverlay(Cd);
-			CdS->SetHorizontalAlignment(HAlign_Center);
-			CdS->SetVerticalAlignment(VAlign_Center);
-
-			UBorder* Frame = MakePlate(T, O, FMargin(0.f), Plate(), 12.f);
-			USizeBox* Box = Sized(T, Frame, SlotSize, SlotSize);
-
-			UHorizontalBoxSlot* BS = SlotRow->AddChildToHorizontalBox(Box);
-			BS->SetVerticalAlignment(VAlign_Bottom);
-			BS->SetPadding(FMargin(i == 0 ? 0.f : 10.f, 0.f, 0.f, 0.f));
-
-			SlotBoxes.Add(Box);
-			SlotBorders.Add(Frame);
-			SlotNameTexts.Add(Name);
-			SlotCountTexts.Add(Count);
-			SlotCooldownTexts.Add(Cd);
-			SlotCooldownShades.Add(Shade);
-			SlotIcons.Add(Icon);
-			SlotGradeBars.Add(GradeBar);
-		}
-		V->AddChildToVerticalBox(SlotRow)->SetHorizontalAlignment(HAlign_Center);
-
-		SlotSelectedText = MakeText(T, FText::GetEmpty(), Font(20.f, "Bold"), Select());
-		UVerticalBoxSlot* SelS = V->AddChildToVerticalBox(SlotSelectedText);
-		SelS->SetHorizontalAlignment(HAlign_Center);
-		SelS->SetPadding(FMargin(0.f, 6.f, 0.f, 0.f));
-
-		// HP
 		UHorizontalBox* HpHead = T->ConstructWidget<UHorizontalBox>();
 		HpHead->AddChildToHorizontalBox(MakeText(T, LOCTEXT("HP", "HP"), Numeric(22.f), Ink()))->SetVerticalAlignment(VAlign_Bottom);
 		HpStateText = MakeText(T, FText::GetEmpty(), Font(20.f, "Bold"), Climb());
 		UHorizontalBoxSlot* StS = HpHead->AddChildToHorizontalBox(HpStateText);
 		StS->SetPadding(FMargin(10.f, 0.f, 0.f, 0.f));
 		StS->SetVerticalAlignment(VAlign_Bottom);
+		// 패널티 문구는 상태 옆 한 줄로 (예: "손상 · 최고 속도 −10%")
+		HpPenaltyText = MakeText(T, FText::GetEmpty(), Font(20.f), HpDamaged());
+		UHorizontalBoxSlot* PnS = HpHead->AddChildToHorizontalBox(HpPenaltyText);
+		PnS->SetPadding(FMargin(10.f, 0.f, 0.f, 0.f));
+		PnS->SetVerticalAlignment(VAlign_Bottom);
 		HpHead->AddChildToHorizontalBox(T->ConstructWidget<USpacer>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-		HpValueText = MakeText(T, FText::GetEmpty(), Numeric(26.f), Ink());
+		HpValueText = MakeText(T, FText::GetEmpty(), Numeric(24.f), Ink());
 		HpHead->AddChildToHorizontalBox(HpValueText)->SetVerticalAlignment(VAlign_Bottom);
-		V->AddChildToVerticalBox(HpHead)->SetPadding(FMargin(0.f, 10.f, 0.f, 6.f));
+		V->AddChildToVerticalBox(HpHead)->SetPadding(FMargin(0.f, 0.f, 0.f, 6.f));
 
 		UOverlay* HpOverlay = T->ConstructWidget<UOverlay>();
-		HpBar = MakeBar(T, HpHealthy(), 4.f);
+		HpBar = MakeBar(T, HpHealthy(), 3.f);
 		{
 			// 오버레이 슬롯 기본값은 VAlign_Top — 진행 바는 원하는 높이가 0이라 그대로 두면 사라집니다.
 			UOverlaySlot* BarSlot = HpOverlay->AddChildToOverlay(HpBar);
@@ -497,33 +310,108 @@ void UFPGHudWidget::BuildTree()
 			TS->SetHorizontalAlignment(HAlign_Fill);
 			TS->SetVerticalAlignment(VAlign_Fill);
 		}
-		V->AddChildToVerticalBox(Sized(T, HpOverlay, 0.f, 18.f));
+		V->AddChildToVerticalBox(Sized(T, HpOverlay, 0.f, 12.f));
 
-		HpPenaltyText = MakeText(T, FText::GetEmpty(), Font(20.f), HpDamaged());
-		V->AddChildToVerticalBox(HpPenaltyText)->SetPadding(FMargin(0.f, 6.f, 0.f, 0.f));
+		Place(Root, Sized(T, V, 520.f, 0.f), FVector2D(0.5, 1), FVector2D(0.f, -EdgeMargin));
+	}
 
-		// 부스트
-		UHorizontalBox* BoostRow = T->ConstructWidget<UHorizontalBox>();
-		BoostRow->AddChildToHorizontalBox(MakeKeycap(T, KeyLabel(Keys.Boost)))->SetVerticalAlignment(VAlign_Center);
-		UHorizontalBoxSlot* BL = BoostRow->AddChildToHorizontalBox(MakeText(T, LOCTEXT("Boost", "부스트"), Font(20.f, "Medium"), Ink()));
-		BL->SetPadding(FMargin(12.f, 0.f));
-		BL->SetVerticalAlignment(VAlign_Center);
-		BoostBar = MakeBar(T, Boost(), 5.f);
-		UHorizontalBoxSlot* BB = BoostRow->AddChildToHorizontalBox(Sized(T, BoostBar, 0.f, 10.f));
-		BB->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-		BB->SetVerticalAlignment(VAlign_Center);
-		BoostValueText = MakeText(T, FText::GetEmpty(), Numeric(22.f), Ink());
-		UHorizontalBoxSlot* BV = BoostRow->AddChildToHorizontalBox(Sized(T, BoostValueText, 64.f, 0.f));
-		BV->SetPadding(FMargin(12.f, 0.f, 0.f, 0.f));
-		BV->SetVerticalAlignment(VAlign_Center);
-		V->AddChildToVerticalBox(BoostRow)->SetPadding(FMargin(0.f, 12.f, 0.f, 0.f));
+	// ── 우하단: 무장 칸 — 고른 무기 이름 · 키 안내 · 슬롯 4개 ──
+	{
+		UVerticalBox* V = T->ConstructWidget<UVerticalBox>();
 
-		Place(Root, Sized(T, V, 600.f, 0.f), FVector2D(0.5, 1), FVector2D(0.f, -EdgeMargin));
+		SlotSelectedText = MakeText(T, FText::GetEmpty(), Font(30.f, "Bold"), Ink());
+		V->AddChildToVerticalBox(SlotSelectedText)->SetHorizontalAlignment(HAlign_Right);
+
+		UHorizontalBox* Hint = T->ConstructWidget<UHorizontalBox>();
+		Hint->AddChildToHorizontalBox(MakeKeycap(T, KeyLabel(Keys.Fire)))->SetVerticalAlignment(VAlign_Center);
+		UHorizontalBoxSlot* FS = Hint->AddChildToHorizontalBox(MakeText(T, LOCTEXT("Fire", "발사"), Font(20.f), Hex(TEXT("DCEAF7"))));
+		FS->SetPadding(FMargin(8.f, 0.f, 18.f, 0.f));
+		FS->SetVerticalAlignment(VAlign_Center);
+		Hint->AddChildToHorizontalBox(MakeKeycap(T, KeyLabel(Keys.CycleItem)))->SetVerticalAlignment(VAlign_Center);
+		UHorizontalBoxSlot* CS = Hint->AddChildToHorizontalBox(MakeText(T, LOCTEXT("Cycle", "순환"), Font(20.f), Hex(TEXT("DCEAF7"))));
+		CS->SetPadding(FMargin(8.f, 0.f, 0.f, 0.f));
+		CS->SetVerticalAlignment(VAlign_Center);
+		WeaponHint = Hint;
+		V->AddChildToVerticalBox(Hint)->SetHorizontalAlignment(HAlign_Right);
+
+		UHorizontalBox* SlotRow = T->ConstructWidget<UHorizontalBox>();
+		for (int32 i = 0; i < NumSlots; ++i)
+		{
+			UOverlay* O = T->ConstructWidget<UOverlay>();
+
+			// 아이템 썸네일 (게임 안 사진 부스 렌더) — 슬롯 위쪽
+			UImage* Icon = T->ConstructWidget<UImage>();
+			Icon->SetVisibility(ESlateVisibility::Collapsed);
+			UOverlaySlot* IcS = O->AddChildToOverlay(Icon);
+			IcS->SetHorizontalAlignment(HAlign_Center);
+			IcS->SetVerticalAlignment(VAlign_Top);
+			IcS->SetPadding(FMargin(0.f, 22.f, 0.f, 0.f));
+
+			// 등급 띠 — 하단 5px (색약 대응: 색 + 위치)
+			UImage* GradeBar = T->ConstructWidget<UImage>();
+			GradeBar->SetBrush(FSlateColorBrush(FLinearColor::White));
+			GradeBar->SetDesiredSizeOverride(FVector2D(1.f, 4.f));
+			GradeBar->SetVisibility(ESlateVisibility::Collapsed);
+			UOverlaySlot* GbS = O->AddChildToOverlay(GradeBar);
+			GbS->SetHorizontalAlignment(HAlign_Fill);
+			GbS->SetVerticalAlignment(VAlign_Bottom);
+			GbS->SetPadding(FMargin(3.f, 0.f, 3.f, 2.f));
+
+			// 쿨다운 음영 — 아래에서부터 남은 비율만큼
+			USizeBox* Shade = T->ConstructWidget<USizeBox>();
+			UBorder* ShadeFill = T->ConstructWidget<UBorder>();
+			ShadeFill->SetBrush(RoundedBrush(PlateDeep(), 6.f));
+			Shade->SetContent(ShadeFill);
+			Shade->SetHeightOverride(0.f);
+			UOverlaySlot* SS = O->AddChildToOverlay(Shade);
+			SS->SetHorizontalAlignment(HAlign_Fill);
+			SS->SetVerticalAlignment(VAlign_Bottom);
+
+			UOverlaySlot* IdxS = O->AddChildToOverlay(MakeText(T, FText::AsNumber(i + 1), Font(20.f), Hex(TEXT("FFFFFF"), 0.6f)));
+			IdxS->SetPadding(FMargin(7.f, 0.f));
+
+			UTextBlock* Count = MakeText(T, FText::GetEmpty(), Font(20.f, "Bold"), Ink());
+			UOverlaySlot* CntS = O->AddChildToOverlay(Count);
+			CntS->SetHorizontalAlignment(HAlign_Right);
+			CntS->SetPadding(FMargin(7.f, 0.f));
+
+			UTextBlock* Name = MakeText(T, FText::GetEmpty(), Font(20.f, "Medium"), Ink());
+			Name->SetJustification(ETextJustify::Center);
+			Name->SetAutoWrapText(true);
+			UOverlaySlot* NS = O->AddChildToOverlay(Name);
+			NS->SetHorizontalAlignment(HAlign_Center);
+			NS->SetVerticalAlignment(VAlign_Center);
+			NS->SetPadding(FMargin(6.f, 24.f, 6.f, 6.f));
+
+			UTextBlock* Cd = MakeText(T, FText::GetEmpty(), Numeric(26.f), Ink());
+			UOverlaySlot* CdS = O->AddChildToOverlay(Cd);
+			CdS->SetHorizontalAlignment(HAlign_Center);
+			CdS->SetVerticalAlignment(VAlign_Center);
+
+			UBorder* Frame = MakePlate(T, O, FMargin(0.f), Plate(), 6.f);
+			USizeBox* Box = Sized(T, Frame, SlotSize, SlotSize);
+
+			UHorizontalBoxSlot* BS = SlotRow->AddChildToHorizontalBox(Box);
+			BS->SetVerticalAlignment(VAlign_Bottom);
+			BS->SetPadding(FMargin(i == 0 ? 0.f : 10.f, 0.f, 0.f, 0.f));
+
+			SlotBoxes.Add(Box);
+			SlotBorders.Add(Frame);
+			SlotNameTexts.Add(Name);
+			SlotCountTexts.Add(Count);
+			SlotCooldownTexts.Add(Cd);
+			SlotCooldownShades.Add(Shade);
+			SlotIcons.Add(Icon);
+			SlotGradeBars.Add(GradeBar);
+		}
+		V->AddChildToVerticalBox(SlotRow)->SetPadding(FMargin(0.f, 10.f, 0.f, 0.f));
+
+		Place(Root, V, FVector2D(1, 1), FVector2D(-EdgeMargin, -EdgeMargin));
 	}
 
 	// ── 아이템전 (docs/06 §6.9) — 모두 화면 가장자리. 중앙 60% 는 비웁니다 (docs/09 §9.4) ──
 	{
-		// 좌상단 고도 아래: 코인 · 경기 정보
+		// 좌상단: 코인 · 경기 정보 (D-51 — 고도 판이 빠진 자리)
 		UVerticalBox* V = T->ConstructWidget<UVerticalBox>();
 		UHorizontalBox* Row = T->ConstructWidget<UHorizontalBox>();
 		// 동전 아이콘 — 디자인 캔버스 "코인" 보드의 HUD 표기 (금색 원 + 밝은 테두리)
@@ -544,33 +432,33 @@ void UFPGHudWidget::BuildTree()
 		MatchText = MakeText(T, FText::GetEmpty(), Font(20.f), InkSub());
 		V->AddChildToVerticalBox(MatchText);
 		USizeBox* CoinW = T->ConstructWidget<USizeBox>();
-		CoinW->SetMinDesiredWidth(AltPanelInnerWidth);   // 고도 패널과 가장자리 맞춤, 긴 줄은 늘어남
+		CoinW->SetMinDesiredWidth(AltPanelInnerWidth);   // 긴 줄은 늘어남
 		CoinW->SetContent(V);
 		CreditsPlate = MakePlate(T, CoinW, FMargin(20.f, 10.f, 20.f, 10.f), Hex(TEXT("061222"), 0.5f), 14.f, Hex(TEXT("FFC23D"), 0.35f), 1.f);
 		CreditsPlate->SetVisibility(ESlateVisibility::Collapsed);
-		Place(Root, CreditsPlate, FVector2D(0, 0), FVector2D(EdgeMargin, 214.f));   // 고도 패널(높이 ~161) 아래 12px
+		Place(Root, CreditsPlate, FVector2D(0, 0), FVector2D(EdgeMargin, 30.f));
 
 		// 좌측: 내 알림 (획득·구매·사용)
 		ToastText = MakeText(T, FText::GetEmpty(), Font(20.f, "Medium"), Ink());
 		ToastPlate = MakePlate(T, ToastText, FMargin(16.f, 8.f), PlateDeep(), 12.f, Hex(TEXT("FFFFFF"), 0.12f), 1.f);
 		ToastPlate->SetVisibility(ESlateVisibility::Collapsed);
-		Place(Root, ToastPlate, FVector2D(0, 0), FVector2D(EdgeMargin, 318.f));
+		Place(Root, ToastPlate, FVector2D(0, 0), FVector2D(EdgeMargin, 136.f));   // 코인 판(높이 ~94) 아래
 
 		// 우상단: 킬 피드
 		KillFeedText = MakeText(T, FText::GetEmpty(), Font(20.f, "Medium"), Ink());
 		KillFeedText->SetJustification(ETextJustify::Right);
 		KillPlate = MakePlate(T, KillFeedText, FMargin(16.f, 8.f), PlateDeep(), 12.f, Hex(TEXT("FFFFFF"), 0.12f), 1.f);
 		KillPlate->SetVisibility(ESlateVisibility::Collapsed);
-		Place(Root, KillPlate, FVector2D(1, 0), FVector2D(-EdgeMargin, 104.f));
+		Place(Root, KillPlate, FVector2D(1, 0), FVector2D(-EdgeMargin, 86.f));   // 일시정지 힌트 아래
 
-		// 상단 중앙: 피격 경고 (W1 락온 · W2 조준 · W3 범위) · 봉인 · 차폐
+		// 아래 가운데 HP 위: 피격 경고 (W1 락온 · W2 조준 · W3 범위) · 봉인 · 차폐 — D-51: 위쪽은 방위 테이프 자리
 		WarnText = MakeText(T, FText::GetEmpty(), Font(26.f, "Bold"), Lock());
 		WarnText->SetJustification(ETextJustify::Center);
 		WarnPlate = MakePlate(T, WarnText, FMargin(20.f, 6.f), PlateDeep(), 8.f, Lock(), 2.f);
 		WarnPlate->SetVisibility(ESlateVisibility::Collapsed);
-		Place(Root, WarnPlate, FVector2D(0.5, 0), FVector2D(0.f, 160.f));
+		Place(Root, WarnPlate, FVector2D(0.5, 1), FVector2D(0.f, -132.f));
 
-		// 우측 중앙: 무기점 · 정비소
+		// 우하단 무장 칸 위: 무기점 · 정비소 (D-51 — 오른쪽 가운데는 고도 테이프 자리)
 		UVerticalBox* SV = T->ConstructWidget<UVerticalBox>();
 		ShopTitle = MakeText(T, FText::GetEmpty(), Font(24.f, "Bold"), Ink());
 		SV->AddChildToVerticalBox(ShopTitle)->SetPadding(FMargin(0.f, 0.f, 0.f, 6.f));
@@ -582,7 +470,7 @@ void UFPGHudWidget::BuildTree()
 		}
 		ShopPlate = MakePlate(T, SV, FMargin(20.f, 14.f), PlateDeep(), 12.f, Poi(), 2.f);
 		ShopPlate->SetVisibility(ESlateVisibility::Collapsed);
-		Place(Root, Sized(T, ShopPlate, 380.f, 0.f), FVector2D(1, 0.5), FVector2D(-EdgeMargin, -40.f));
+		Place(Root, Sized(T, ShopPlate, 380.f, 0.f), FVector2D(1, 1), FVector2D(-EdgeMargin, -278.f));
 	}
 
 	RefreshSlots();
@@ -643,9 +531,9 @@ void UFPGHudWidget::RefreshSlots()
 		{
 			if (IconTex)
 			{
-				const float W = Size - 12.f;
+				const float W = Size - 20.f;
 				SlotIcons[i]->SetBrushResourceObject(IconTex);
-				SlotIcons[i]->SetDesiredSizeOverride(FVector2D(W, W * 0.7f));
+				SlotIcons[i]->SetDesiredSizeOverride(FVector2D(W, W * 0.62f));
 				SlotIcons[i]->SetColorAndOpacity(bCooling ? FLinearColor(0.55f, 0.55f, 0.55f, 0.75f) : FLinearColor::White);
 				SlotIcons[i]->SetVisibility(ESlateVisibility::HitTestInvisible);
 			}
@@ -663,7 +551,7 @@ void UFPGHudWidget::RefreshSlots()
 		if (UOverlaySlot* NameSlot = Cast<UOverlaySlot>(SlotNameTexts[i]->Slot))
 		{
 			NameSlot->SetVerticalAlignment(IconTex ? VAlign_Bottom : VAlign_Center);
-			NameSlot->SetPadding(IconTex ? FMargin(4.f, 0.f, 4.f, 9.f) : FMargin(6.f, 24.f, 6.f, 6.f));
+			NameSlot->SetPadding(IconTex ? FMargin(3.f, 0.f, 3.f, 6.f) : FMargin(6.f, 24.f, 6.f, 6.f));
 		}
 		SlotNameTexts[i]->SetAutoWrapText(!IconTex);
 		SlotNameTexts[i]->SetShadowOffset(FVector2D(0.f, 1.f));
@@ -671,7 +559,7 @@ void UFPGHudWidget::RefreshSlots()
 
 		if (View.bEmpty)
 		{
-			SlotBorders[i]->SetBrush(RoundedBrush(Hex(TEXT("061222"), 0.22f), 12.f, Hex(TEXT("FFFFFF"), 0.18f), 1.f));
+			SlotBorders[i]->SetBrush(RoundedBrush(Hex(TEXT("061222"), 0.22f), 6.f, Hex(TEXT("FFFFFF"), 0.18f), 1.f));
 			SlotNameTexts[i]->SetText(LOCTEXT("EmptySlot", "비어 있음"));
 			SlotNameTexts[i]->SetColorAndOpacity(FSlateColor(Hex(TEXT("FFFFFF"), 0.65f)));
 			SlotCountTexts[i]->SetText(FText::GetEmpty());
@@ -679,8 +567,8 @@ void UFPGHudWidget::RefreshSlots()
 		else
 		{
 			SlotBorders[i]->SetBrush(bSelected
-				? RoundedBrush(PlateDeep(), 12.f, Select(), 3.f)
-				: RoundedBrush(Hex(TEXT("061222"), 0.5f), 12.f, Hex(TEXT("FFFFFF"), 0.2f), 1.f));
+				? RoundedBrush(PlateDeep(), 6.f, Select(), 3.f)
+				: RoundedBrush(Hex(TEXT("061222"), 0.5f), 6.f, Hex(TEXT("FFFFFF"), 0.2f), 1.f));
 			SlotNameTexts[i]->SetText(View.Name);
 			SlotNameTexts[i]->SetColorAndOpacity(FSlateColor(bCooling ? Hex(TEXT("FFFFFF"), 0.6f) : Ink()));
 			SlotCountTexts[i]->SetText(View.Count < 0 ? FText::FromString(TEXT("∞")) : FText::AsNumber(View.Count));
@@ -717,9 +605,10 @@ void UFPGHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 	PaintTime += InDeltaTime;
+	TickSignals(InDeltaTime);
 
 	const UFlightMovementComponent* Movement = GetMovement();
-	if (!Movement || !AltitudeText) { return; }
+	if (!Movement || !HpBar) { return; }
 
 	const FFPGMoveState State = Movement->GetStateSnapshot();
 	const FFPGFlightParams Params = Movement->GetEffectiveParams();
@@ -731,6 +620,7 @@ void UFPGHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		TrackedPawn = Pawn;
 		LastPawnLocation = State.Location;
 		DistanceCm = 0.0;
+		SpawnedAt = PaintTime;
 	}
 	const double Step = FVector::Dist(State.Location, LastPawnLocation);
 	// 순간이동(FPG.ResetAircraft 등)은 거리로 치지 않습니다.
@@ -742,20 +632,7 @@ void UFPGHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 
 	// ── 고도 · 승강률 ──
 	CachedAltitudeM = Movement->GetAltitudeMeters();
-	AltitudeText->SetText(FText::AsNumber(FMath::RoundToInt(CachedAltitudeM)));
-
-	const float ClimbMs = State.Velocity.Z / 100.f;
-	if (FMath::Abs(ClimbMs) < 0.5f)
-	{
-		ClimbText->SetText(LOCTEXT("Level", "수평"));
-		ClimbText->SetColorAndOpacity(FSlateColor(InkSub()));
-	}
-	else
-	{
-		ClimbText->SetText(FText::Format(ClimbMs > 0.f ? LOCTEXT("ClimbUp", "상승 +{0} m/s") : LOCTEXT("ClimbDown", "하강 −{0} m/s"),
-			FText::AsNumber(FMath::RoundToInt(FMath::Abs(ClimbMs)))));
-		ClimbText->SetColorAndOpacity(FSlateColor(ClimbMs > 0.f ? Climb() : InkSub()));
-	}
+	CachedClimbMs = State.Velocity.Z / 100.f;
 
 	// ── 거리 · 최고 기록 ──
 	const double DistKm = DistanceCm / 100000.0;
@@ -773,7 +650,15 @@ void UFPGHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	}
 
 	// ── 속도 ──
-	SpeedText->SetText(FText::AsNumber(FMath::RoundToInt(Movement->GetSpeed() * UUPerSecToKmh)));
+	CachedSpeedKmh = Movement->GetSpeed() * UUPerSecToKmh;
+
+	// ── 키 안내 — 출격(기체 바뀜) 뒤 10초 또렷, 그 뒤 옅게 ──
+	{
+		const float Since = PaintTime - SpawnedAt;
+		const float Op = Since < HintFullSeconds ? 1.f : FMath::Lerp(1.f, HintDimOpacity, FMath::Clamp(Since - HintFullSeconds, 0.f, 1.f));
+		if (PauseHint)  { PauseHint->SetRenderOpacity(Op); }
+		if (WeaponHint) { WeaponHint->SetRenderOpacity(Op); }
+	}
 
 	// ── HP ──
 	bCachedCritical = false;
@@ -827,8 +712,8 @@ void UFPGHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 		if (Parts.Num() > 0)
 		{
 			HpPenaltyText->SetVisibility(ESlateVisibility::HitTestInvisible);
-			HpPenaltyText->SetText(FText::FromString(FString::Join(Parts, TEXT(" · "))));
 			HpPenaltyText->SetColorAndOpacity(FSlateColor(Damage == EDamageState::Healthy ? Boost() : TextColor));
+			HpPenaltyText->SetText(FText::FromString(TEXT("· ") + FString::Join(Parts, TEXT(" · "))));
 		}
 		else
 		{
@@ -839,23 +724,24 @@ void UFPGHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	// ── 부스트 ──
 	const float BoostLeft = Movement->GetBoostRemaining();
 	const float BoostCd = Movement->GetBoostCooldownRemaining();
+	// 속도 테이프 아래에 그립니다 (PaintBoost). 값은 읽기만 (P3).
 	if (BoostLeft > 0.f)
 	{
-		BoostBar->SetPercent(BoostLeft / FMath::Max(Params.BoostDuration, 0.01f));
-		BoostBar->SetFillColorAndOpacity(Boost());
-		BoostValueText->SetText(FText::Format(LOCTEXT("SecFmt", "{0}s"), FText::AsNumber(FMath::RoundToFloat(BoostLeft * 10.f) / 10.f)));
+		CachedBoostRatio = BoostLeft / FMath::Max(Params.BoostDuration, 0.01f);
+		CachedBoostState = 1;
+		CachedBoostSeconds = BoostLeft;
 	}
 	else if (BoostCd > 0.f)
 	{
-		BoostBar->SetPercent(1.f - BoostCd / FMath::Max(Params.BoostCooldown, 0.01f));
-		BoostBar->SetFillColorAndOpacity(Hex(TEXT("8A96A8")));
-		BoostValueText->SetText(FText::Format(LOCTEXT("SecFmt", "{0}s"), FText::AsNumber(FMath::RoundToFloat(BoostCd * 10.f) / 10.f)));
+		CachedBoostRatio = 1.f - BoostCd / FMath::Max(Params.BoostCooldown, 0.01f);
+		CachedBoostState = 2;
+		CachedBoostSeconds = BoostCd;
 	}
 	else
 	{
-		BoostBar->SetPercent(1.f);
-		BoostBar->SetFillColorAndOpacity(Boost());
-		BoostValueText->SetText(LOCTEXT("BoostReady", "준비"));
+		CachedBoostRatio = 1.f;
+		CachedBoostState = 0;
+		CachedBoostSeconds = 0.f;
 	}
 
 	// ── 자세 (페인트용) ──
@@ -881,11 +767,15 @@ int32 UFPGHudWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Allott
 		PaintAttitude(AllottedGeometry, OutDrawElements, ++Layer);
 		PaintMinimap(AllottedGeometry, OutDrawElements, ++Layer);
 		Layer += 4;
-		PaintAltitudeTape(AllottedGeometry, OutDrawElements, Layer);
-		Layer += 2;
+		PaintGaugeTapes(AllottedGeometry, OutDrawElements, Layer);
+		Layer += 6;
+		PaintHeadingTape(AllottedGeometry, OutDrawElements, Layer);
+		Layer += 3;
 	}
 	PaintReticle(AllottedGeometry, OutDrawElements, ++Layer);
-	return Layer + 1;
+	Layer += 1;
+	PaintSignals(AllottedGeometry, OutDrawElements, Layer);
+	return Layer + 8;
 }
 
 void UFPGHudWidget::PaintReticle(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const
@@ -924,8 +814,9 @@ void UFPGHudWidget::PaintReticle(const FGeometry& Geo, FSlateWindowElementList& 
 void UFPGHudWidget::PaintAttitude(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const
 {
 	const FVector2f C = FVector2f(Geo.GetLocalSize()) * 0.5f;
-	const FLinearColor W = Ink();
-	const FLinearColor Dim = Hex(TEXT("FFFFFF"), 0.55f);
+	// D-51 — 계기 선 색 (조준점만 흰색으로 남겨 가장 먼저 눈에 띄게)
+	const FLinearColor W = Gauge();
+	const FLinearColor Dim = GaugeDim();
 
 	// 롤 아크 (고정) — 위쪽 ±60°
 	auto ArcPoint = [&](float Deg, float R) { return C + FVector2f(FMath::Sin(FMath::DegreesToRadians(Deg)), -FMath::Cos(FMath::DegreesToRadians(Deg))) * R; };
@@ -954,23 +845,37 @@ void UFPGHudWidget::PaintAttitude(const FGeometry& Geo, FSlateWindowElementList&
 		Poly(Out, Layer, Geo, { Tip, R, L, Tip }, W, 3.f);
 	}
 
-	const float HorizonY = FMath::Clamp(CachedPitchDeg * PitchPxPerDeg, -200.f, 200.f);
-	Line(Out, Layer, Geo, P(-300.f, HorizonY), P(-90.f, HorizonY), W, 3.f);
-	Line(Out, Layer, Geo, P(90.f, HorizonY),   P(300.f, HorizonY), W, 3.f);
+	const float HorizonY = FMath::Clamp(CachedPitchDeg * PitchPxPerDeg, -220.f, 220.f);
+	Line(Out, Layer, Geo, P(-360.f, HorizonY), P(-110.f, HorizonY), W, 3.f);
+	Line(Out, Layer, Geo, P(110.f, HorizonY),  P(360.f, HorizonY), W, 3.f);
+	// 안쪽 끝을 아래로 꺾어 "수평선"임을 사다리와 구별
+	Line(Out, Layer, Geo, P(-110.f, HorizonY), P(-110.f, HorizonY + 12.f), W, 3.f);
+	Line(Out, Layer, Geo, P(110.f, HorizonY),  P(110.f, HorizonY + 12.f), W, 3.f);
 
-	// 피치 사다리 ±10°
+	// 피치 사다리 ±10° — 위(+)는 실선, 아래(−)는 점선, 끝 꺾임이 수평선 쪽을 가리킴
 	for (const float LadderDeg : { 10.f, -10.f })
 	{
 		const float Y = (CachedPitchDeg - LadderDeg) * PitchPxPerDeg;
-		if (FMath::Abs(Y) > 220.f) { continue; }
-		for (float X = 70.f; X < 130.f; X += 18.f)
+		if (FMath::Abs(Y) > 250.f) { continue; }
+		if (LadderDeg > 0.f)
 		{
-			Line(Out, Layer, Geo, P(-X, Y), P(-(X + 10.f), Y), Dim, 2.f);
-			Line(Out, Layer, Geo, P(X, Y),  P(X + 10.f, Y),    Dim, 2.f);
+			Line(Out, Layer, Geo, P(-84.f, Y), P(-160.f, Y), Dim, 2.f);
+			Line(Out, Layer, Geo, P(84.f, Y),  P(160.f, Y),  Dim, 2.f);
 		}
+		else
+		{
+			for (float X = 84.f; X < 160.f; X += 20.f)
+			{
+				Line(Out, Layer, Geo, P(-X, Y), P(-(X + 11.f), Y), Dim, 2.f);
+				Line(Out, Layer, Geo, P(X, Y),  P(X + 11.f, Y),    Dim, 2.f);
+			}
+		}
+		const float Hook = LadderDeg > 0.f ? 10.f : -10.f;
+		Line(Out, Layer, Geo, P(-84.f, Y), P(-84.f, Y + Hook), Dim, 2.f);
+		Line(Out, Layer, Geo, P(84.f, Y),  P(84.f, Y + Hook),  Dim, 2.f);
 		const FString Label = FString::Printf(TEXT("%d"), static_cast<int32>(LadderDeg));
-		Text(Out, Layer, Geo, Label, P(-142.f, Y), Numeric(20.f), Dim, 1.f, 0.5f);
-		Text(Out, Layer, Geo, Label, P(142.f, Y),  Numeric(20.f), Dim, 0.f, 0.5f);
+		Text(Out, Layer, Geo, Label, P(-178.f, Y), Numeric(20.f), Dim, 1.f, 0.5f);
+		Text(Out, Layer, Geo, Label, P(178.f, Y),  Numeric(20.f), Dim, 0.f, 0.5f);
 	}
 }
 
@@ -980,7 +885,7 @@ void UFPGHudWidget::PaintMinimap(const FGeometry& Geo, FSlateWindowElementList& 
 	const float R = MinimapSize * 0.5f;
 	const FVector2f M(EdgeMargin + R, Size.Y - EdgeMargin - R);
 
-	static const FSlateBrush Disc = RoundedBrush(Hex(TEXT("061222"), 0.62f), R, Hex(TEXT("FFFFFF"), 0.22f), 2.f);
+	static const FSlateBrush Disc = RoundedBrush(Hex(TEXT("061222"), 0.55f), R, Hex(TEXT("A8F5DC"), 0.45f), 2.f);
 	// MakeBox 는 브러시의 TintColor 를 자동으로 곱하지 않습니다 — 직접 넘겨야 합니다.
 	// (빠뜨리면 흰 원으로 그려집니다. 2026-12-01 자동 촬영 테스트에서 발견)
 	FSlateDrawElement::MakeBox(Out, Layer, PaintAt(Geo, M - FVector2f(R, R), FVector2f(MinimapSize, MinimapSize)), &Disc,
@@ -995,8 +900,17 @@ void UFPGHudWidget::PaintMinimap(const FGeometry& Geo, FSlateWindowElementList& 
 	// docs/05 §5.3 — 기본은 기수 정렬(heading-up), North-up 은 옵션.
 	// 북쪽 = 월드 +X (M1 임시 규약 — 맵 데이터에 방위가 생기면 교체). Yaw 양수 = 화면 시계 방향.
 	const float MapRot = bMinimapNorthUp ? 0.f : -CachedYawDeg;
-	const FVector2f NorthPos = M + Rotate(FVector2f(0.f, -R + 24.f), MapRot);
+	// D-51 — 테두리 방위 눈금 (10° 마다, 90° 는 길게). 지도와 함께 돌아 위쪽 눈금이 곧 내 방위.
+	for (int32 D = 0; D < 360; D += 10)
+	{
+		const bool bMajor = (D % 90 == 0);
+		const FVector2f Dir = Rotate(FVector2f(0.f, -1.f), MapRot + D);
+		Line(Out, Layer + 1, Geo, M + Dir * (R - 1.f), M + Dir * (R - (bMajor ? 13.f : 6.f)), bMajor ? Gauge() : GaugeDim(), 2.f);
+	}
+	const FVector2f NorthPos = M + Rotate(FVector2f(0.f, -R + 26.f), MapRot);
 	Text(Out, Layer + 1, Geo, TEXT("N"), NorthPos, Numeric(20.f), Ink(), 0.5f, 0.5f);
+	// 축척 — 테두리가 나타내는 거리
+	Text(Out, Layer + 1, Geo, FString::Printf(TEXT("%.0f km"), MinimapRangeM / 1000.f), M + FVector2f(R + 10.f, R - 14.f), Numeric(18.f), GaugeDim(), 0.f, 0.5f);
 
 	// 플레이어 화살표 — 기수 정렬이면 항상 위, North-up 이면 기수 방향으로 회전
 	const float ArrowRot = bMinimapNorthUp ? CachedYawDeg : 0.f;
@@ -1052,45 +966,195 @@ void UFPGHudWidget::PaintMinimap(const FGeometry& Geo, FSlateWindowElementList& 
 		}
 	}
 
+	// 팀 신호 (D-50) — 범위 밖이면 테두리에 붙여 방향을 보여 줍니다
+	for (const FSignalView& V : SignalViews)
+	{
+		const FVector D = (V.World - MinimapSelf) / 100.f;
+		FVector2f P(float(D.Y), float(-D.X));
+		P *= Usable / MinimapRangeM;
+		if (P.Size() > Usable) { P *= Usable / P.Size(); }
+		const float Left = V.Signal.EndTime - PaintTime;
+		FPGSignalPaint::Marker(Out, Layer + 2, Geo, M + Rotate(P, MapRot), 11.f, V.Signal.Kind, V.Signal.Color, FMath::Clamp(Left, 0.25f, 1.f));
+	}
+
 	const FLinearColor SelfCol = MinimapSelfColor.A > 0.f ? MinimapSelfColor : Ink();
 	Poly(Out, Layer + 3, Geo, { A(0, -16), A(12, 12), A(0, 6), A(-12, 12), A(0, -16) }, SelfCol, 3.f);
 }
 
-void UFPGHudWidget::PaintAltitudeTape(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const
+namespace
+{
+	/** 그림자 글자 — 흰 구름·석양 위에서도 계기 숫자 윤곽이 남게 (UMG MakeText 의 그림자와 같은 값). */
+	void ShadowText(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geo, const FString& Str,
+		const FVector2f& Pos, const FSlateFontInfo& FontInfo, const FLinearColor& Color, float AlignX = 0.f, float AlignY = 0.f)
+	{
+		Text(Out, Layer, Geo, Str, Pos + FVector2f(0.f, 1.5f), FontInfo, FPGHud::Hex(TEXT("000814"), 0.55f * Color.A), AlignX, AlignY);
+		Text(Out, Layer + 1, Geo, Str, Pos, FontInfo, Color, AlignX, AlignY);
+	}
+
+	/** 사각 테두리 (선 4개). */
+	void Frame(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geo, const FVector2f& Pos, const FVector2f& Size, const FLinearColor& Color, float Thickness)
+	{
+		Poly(Out, Layer, Geo, { Pos, Pos + FVector2f(Size.X, 0.f), Pos + Size, Pos + FVector2f(0.f, Size.Y), Pos }, Color, Thickness);
+	}
+
+	/**
+	 * 세로 계기 테이프 하나 (D-51). bLeft = 화면 왼쪽(눈금이 오른쪽 = 화면 가운데를 향함).
+	 * 현재값 상자는 가운데 쪽으로 뾰족하게 — 눈이 조준점에서 옆으로만 움직이면 읽힙니다.
+	 */
+	void DrawTape(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geo, float X, float Top, bool bLeft,
+		float Value, float Step, const TCHAR* Title, const TCHAR* Unit, bool bKiloLabels, const FLinearColor& Accent)
+	{
+		const float W = GaugeTapeWidth, H = GaugeTapeHeight;
+		const float Cy = Top + H * 0.5f;
+		const float PxPerUnit = H / (Step * TapeStepsVisible);
+		const float Inner = bLeft ? X + W : X;
+		const float Dir = bLeft ? -1.f : 1.f;   // 눈금이 안쪽 가장자리에서 바깥으로 자라는 방향
+
+		Box(Out, Layer, Geo, FVector2f(X, Top), FVector2f(W, H), Hex(TEXT("04101C"), 0.28f));
+		Line(Out, Layer + 1, Geo, FVector2f(Inner, Top), FVector2f(Inner, Top + H), Gauge(), 2.f);
+
+		const int32 First = FMath::CeilToInt((Value - Step * TapeStepsVisible * 0.5f) / Step);
+		const int32 Last = FMath::FloorToInt((Value + Step * TapeStepsVisible * 0.5f) / Step);
+		for (int32 i = FMath::Max(First, 0); i <= Last; ++i)
+		{
+			const float V = i * Step;
+			const float Y = Cy - (V - Value) * PxPerUnit;
+			if (Y < Top + 4.f || Y > Top + H - 4.f || FMath::Abs(Y - Cy) < 26.f) { continue; }
+			const bool bNearBox = FMath::Abs(Y - Cy) < 38.f;   // 현재값 상자에 반쯤 가리는 글자는 생략
+			const bool bMajor = (i % 2 == 0);
+			Line(Out, Layer + 1, Geo, FVector2f(Inner, Y), FVector2f(Inner + Dir * (bMajor ? 18.f : 10.f), Y), bMajor ? Gauge() : GaugeDim(), 2.f);
+			if (bMajor && !bNearBox && Y - 12.f > Top && Y + 12.f < Top + H)
+			{
+				const FString Label = (bKiloLabels && V >= 1000.f) ? FString::Printf(TEXT("%.1fk"), V / 1000.f) : FString::Printf(TEXT("%d"), FMath::RoundToInt(V));
+				ShadowText(Out, Layer + 1, Geo, Label, FVector2f(bLeft ? Inner - 24.f : Inner + 24.f, Y), Numeric(20.f), GaugeDim(), bLeft ? 1.f : 0.f, 0.5f);
+			}
+		}
+
+		// 현재값 상자 — 바깥 끝 ~ 안쪽 가장자리 너머 뾰족한 꼬리
+		const float Outer = bLeft ? X - 14.f : X + W + 14.f;
+		const float Edge = Inner - Dir * 4.f;            // 상자 안쪽 모서리 (가장자리 너머 4px)
+		const float Tip = Inner - Dir * 16.f;            // 꼬리 끝
+		const float BoxL = FMath::Min(Outer, Edge), BoxR = FMath::Max(Outer, Edge);
+		Box(Out, Layer + 3, Geo, FVector2f(BoxL, Cy - 24.f), FVector2f(BoxR - BoxL, 48.f), GaugeBox());
+		Poly(Out, Layer + 4, Geo, { FVector2f(Outer, Cy - 24.f), FVector2f(Edge, Cy - 24.f), FVector2f(Tip, Cy), FVector2f(Edge, Cy + 24.f),
+			FVector2f(Outer, Cy + 24.f), FVector2f(Outer, Cy - 24.f) }, Accent, 2.5f);
+		const FString Now = FText::AsNumber(FMath::RoundToInt(Value)).ToString();
+		ShadowText(Out, Layer + 4, Geo, Now, FVector2f(BoxR - 8.f, Cy), Numeric(30.f), Ink(), 1.f, 0.5f);
+
+		// 제목 · 단위 (테이프 위) — "속도 km/h" / "고도 m", 바깥 가장자리에 맞춤
+		const FSlateFontInfo TitleFont = Font(20.f, "Bold");
+		const FSlateFontInfo UnitFont = Numeric(18.f);
+		const float TitleW = MeasureText(Title, TitleFont).X;
+		const float UnitW = MeasureText(Unit, UnitFont).X;
+		const float Ty = Top - 20.f;
+		if (bLeft)
+		{
+			ShadowText(Out, Layer + 1, Geo, Title, FVector2f(Outer, Ty), TitleFont, Gauge(), 0.f, 0.5f);
+			ShadowText(Out, Layer + 1, Geo, Unit, FVector2f(Outer + TitleW + 8.f, Ty), UnitFont, GaugeDim(), 0.f, 0.5f);
+		}
+		else
+		{
+			ShadowText(Out, Layer + 1, Geo, Unit, FVector2f(Outer, Ty), UnitFont, GaugeDim(), 1.f, 0.5f);
+			ShadowText(Out, Layer + 1, Geo, Title, FVector2f(Outer - UnitW - 8.f, Ty), TitleFont, Gauge(), 1.f, 0.5f);
+		}
+	}
+}
+
+void UFPGHudWidget::PaintGaugeTapes(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const
 {
 	const FVector2f Size = FVector2f(Geo.GetLocalSize());
-	const FVector2f Pos(EdgeMargin + MinimapSize + TapeGap, Size.Y - EdgeMargin - MinimapSize);
-	const FVector2f TapeSize(TapeWidth, MinimapSize);
-	const float CenterY = Pos.Y + TapeSize.Y * 0.5f;
+	const float Top = Size.Y * 0.5f - GaugeTapeHeight * 0.5f;
+	// 중앙 60% 경계(가로 20%·80%) 바로 바깥 (docs/09 §9.4)
+	const float LeftX = Size.X * 0.2f - GaugeTapeGap - GaugeTapeWidth;
+	const float RightX = Size.X * 0.8f + GaugeTapeGap;
 
-	static const FSlateBrush Bg = RoundedBrush(Plate(), 8.f, PlateEdge(), 1.f);
-	FSlateDrawElement::MakeBox(Out, Layer, PaintAt(Geo, Pos, TapeSize), &Bg,
-		ESlateDrawEffect::None, Bg.TintColor.GetSpecifiedColor());
-
-	// 50m 간격 눈금, 100m 마다 라벨
-	const float Alt = CachedAltitudeM;
-	const float RangeM = (TapeSize.Y * 0.5f - 6.f) / TapePxPerMeter;
-	const int32 First = FMath::CeilToInt((Alt - RangeM) / 50.f);
-	const int32 Last = FMath::FloorToInt((Alt + RangeM) / 50.f);
-	const FLinearColor TickColor = Hex(TEXT("FFFFFF"), 0.6f);
-	for (int32 i = First; i <= Last; ++i)
+	// 부스트 중엔 속도 상자를 부스트 색으로, 낮은 고도(150 m 아래)는 고도 상자를 경고 색으로 — 색 + 깜빡임
+	const FLinearColor SpeedAccent = CachedBoostState == 1 ? Boost() : Gauge();
+	FLinearColor AltAccent = Gauge();
+	if (CachedAltitudeM < 150.f)
 	{
-		const float M = i * 50.f;
-		const float Y = CenterY - (M - Alt) * TapePxPerMeter;
-		if (FMath::Abs(Y - CenterY) < 22.f) { continue; }   // 현재값 박스 자리
-		const bool bMajor = (i % 2 == 0);
-		Line(Out, Layer + 1, Geo, FVector2f(Pos.X + TapeSize.X - (bMajor ? 20.f : 12.f), Y), FVector2f(Pos.X + TapeSize.X, Y), TickColor, 2.f);
-		if (bMajor && Y - 10.f > Pos.Y && Y + 10.f < Pos.Y + TapeSize.Y)
+		AltAccent = HpCritical();
+		AltAccent.A = 0.6f + 0.4f * FMath::Abs(FMath::Sin(PaintTime * 5.f));
+	}
+	DrawTape(Out, Layer, Geo, LeftX, Top, true, CachedSpeedKmh, SpeedTapeStep, TEXT("속도"), TEXT("km/h"), false, SpeedAccent);
+	DrawTape(Out, Layer, Geo, RightX, Top, false, CachedAltitudeM, AltTapeStep, TEXT("고도"), TEXT("m"), true, AltAccent);
+
+	// ── 속도 테이프 아래: 부스트 ──
+	{
+		// 테이프보다 바깥으로 넓게 (글자 "부스트 준비" 가 테이프 폭에 안 들어감)
+		const float Y = Top + GaugeTapeHeight + 22.f;
+		const float X0 = LeftX - 56.f;
+		const float BarW = LeftX + GaugeTapeWidth - X0;
+		const FString State = CachedBoostState == 0 ? FString(TEXT("준비")) : FString::Printf(TEXT("%.1fs"), CachedBoostSeconds);
+		ShadowText(Out, Layer + 1, Geo, TEXT("부스트"), FVector2f(X0, Y), Font(20.f, "Bold"), Gauge(), 0.f, 0.5f);
+		ShadowText(Out, Layer + 1, Geo, State, FVector2f(X0 + BarW, Y), Numeric(20.f), CachedBoostState == 2 ? InkSub() : Ink(), 1.f, 0.5f);
+		const FVector2f BarPos(X0, Y + 18.f), BarSize(BarW, 8.f);
+		Box(Out, Layer, Geo, BarPos, BarSize, GaugeBox());
+		Box(Out, Layer + 1, Geo, BarPos, FVector2f(BarSize.X * FMath::Clamp(CachedBoostRatio, 0.f, 1.f), BarSize.Y),
+			CachedBoostState == 2 ? Hex(TEXT("8A96A8")) : Boost());
+		Frame(Out, Layer + 2, Geo, BarPos, BarSize, GaugeDim(), 1.f);
+		const FFPGKeyBindings Keys;
+		// 키 이름은 같은 줄 바깥쪽에 — 출격 10초 뒤 다른 키 안내와 함께 옅어짐
+		const float HintOp = FMath::Lerp(1.f, HintDimOpacity, FMath::Clamp(PaintTime - SpawnedAt - HintFullSeconds, 0.f, 1.f));
+		FLinearColor KeyC = GaugeDim(); KeyC.A *= HintOp;
+		ShadowText(Out, Layer + 1, Geo, KeyLabel(Keys.Boost).ToString(), FVector2f(X0 - 10.f, Y), Numeric(18.f), KeyC, 1.f, 0.5f);
+	}
+
+	// ── 고도 테이프 아래: 승강률 ──
+	{
+		const float Y = Top + GaugeTapeHeight + 22.f;
+		const float X = RightX;
+		if (FMath::Abs(CachedClimbMs) < 0.5f)
 		{
-			const FString Label = M >= 1000.f ? FString::Printf(TEXT("%.1fk"), M / 1000.f) : FString::Printf(TEXT("%d"), FMath::RoundToInt(M));
-			Text(Out, Layer + 1, Geo, Label, FVector2f(Pos.X + 6.f, Y), Numeric(20.f), Hex(TEXT("FFFFFF"), 0.7f), 0.f, 0.5f);
+			ShadowText(Out, Layer + 1, Geo, TEXT("수평"), FVector2f(X, Y), Font(20.f, "Medium"), InkSub(), 0.f, 0.5f);
+		}
+		else
+		{
+			const bool bUp = CachedClimbMs > 0.f;
+			const FLinearColor C = bUp ? Climb() : InkSub();
+			const float S = bUp ? -1.f : 1.f;
+			Poly(Out, Layer + 1, Geo, { FVector2f(X, Y - S * 5.f), FVector2f(X + 8.f, Y + S * 6.f), FVector2f(X + 16.f, Y - S * 5.f) }, C, 2.5f);
+			ShadowText(Out, Layer + 1, Geo, FString::Printf(TEXT("%d m/s"), FMath::RoundToInt(FMath::Abs(CachedClimbMs))), FVector2f(X + 26.f, Y), Numeric(20.f), C, 0.f, 0.5f);
+		}
+	}
+}
+
+void UFPGHudWidget::PaintHeadingTape(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const
+{
+	// 위 가운데 방위 — 북 = 월드 +X, Yaw 양수 = 시계 방향 (미니맵과 같은 M1 임시 규약)
+	const FVector2f Size = FVector2f(Geo.GetLocalSize());
+	const float Cx = Size.X * 0.5f;
+	const float Y = HeadingTapeBaseY;
+	const float Heading = FMath::Fmod(CachedYawDeg + 360.f, 360.f);
+	const float PxPerDeg = HeadingTapeWidth / HeadingTapeSpanDeg;
+	const float Half = HeadingTapeSpanDeg * 0.5f;
+
+	for (int32 D = FMath::CeilToInt((Heading - Half) / 5.f) * 5; D <= Heading + Half; D += 5)
+	{
+		const float Off = D - Heading;
+		const float X = Cx + Off * PxPerDeg;
+		const float Fade = FMath::Clamp((Half - FMath::Abs(Off)) / 12.f, 0.f, 1.f);   // 양끝은 옅게
+		const bool bMajor = (D % 15 == 0);
+		FLinearColor C = bMajor ? Gauge() : GaugeDim();
+		C.A *= Fade;
+		Line(Out, Layer, Geo, FVector2f(X, Y), FVector2f(X, Y - (bMajor ? 16.f : 9.f)), C, 2.f);
+		if (D % 30 == 0)
+		{
+			const int32 Dd = ((D % 360) + 360) % 360;
+			const TCHAR* Cardinal = Dd == 0 ? TEXT("N") : Dd == 90 ? TEXT("E") : Dd == 180 ? TEXT("S") : Dd == 270 ? TEXT("W") : nullptr;
+			const FString Label = Cardinal ? FString(Cardinal) : FString::Printf(TEXT("%02d"), Dd / 10);
+			FLinearColor Lc = Cardinal ? Ink() : GaugeDim();
+			Lc.A *= Fade;
+			ShadowText(Out, Layer, Geo, Label, FVector2f(X, Y - 32.f), Numeric(20.f), Lc, 0.5f, 0.5f);
 		}
 	}
 
-	// 현재값 박스
-	Box(Out, Layer + 1, Geo, FVector2f(Pos.X, CenterY - 18.f), FVector2f(TapeSize.X, 36.f), Ink());
-	Text(Out, Layer + 1, Geo, FString::Printf(TEXT("%d"), FMath::RoundToInt(Alt)), FVector2f(Pos.X + TapeSize.X * 0.5f, CenterY),
-		Numeric(22.f), Hex(TEXT("08121F")), 0.5f, 0.5f);
+	// 현재 방위 상자 + 위를 가리키는 꺾쇠
+	const FVector2f BoxPos(Cx - 38.f, Y + 8.f), BoxSize(76.f, 32.f);
+	Box(Out, Layer + 1, Geo, BoxPos, BoxSize, GaugeBox());
+	Frame(Out, Layer + 2, Geo, BoxPos, BoxSize, Gauge(), 2.f);
+	Poly(Out, Layer + 2, Geo, { FVector2f(Cx - 8.f, Y + 8.f), FVector2f(Cx, Y), FVector2f(Cx + 8.f, Y + 8.f) }, Gauge(), 2.5f);
+	ShadowText(Out, Layer + 2, Geo, FString::Printf(TEXT("%03d"), FMath::RoundToInt(Heading) % 360), FVector2f(Cx, Y + 24.f), Numeric(24.f), Ink(), 0.5f, 0.5f);
 }
 
 void UFPGHudWidget::PaintCriticalFrame(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const
@@ -1335,6 +1399,171 @@ void UFPGHudWidget::UpdateItemHud()
 			ShopLines[0]->SetText(FText::FromString(bFull ? TEXT("수리 완료 — HP 가득") : FString::Printf(TEXT("수리비 %d — 코인 부족"), Dock.RepairCost)));
 			ShopLines[0]->SetColorAndOpacity(FSlateColor(bFull ? Poi() : HpDamaged()));
 		}
+	}
+}
+
+// ─────────────────────────────────────────────────────────────
+// 팀 신호 (D-50) — 화면 마커 · 방향 화살표 · 알림 · 비행 중 신호 휠
+// ─────────────────────────────────────────────────────────────
+
+void UFPGHudWidget::NativeConstruct()
+{
+	Super::NativeConstruct();
+	if (UFPGSignalSubsystem* Sig = UFPGSignalSubsystem::Get(this))
+	{
+		SignalHandle = Sig->OnSignal.AddUObject(this, &UFPGHudWidget::HandleSignal);
+	}
+}
+
+void UFPGHudWidget::NativeDestruct()
+{
+	if (UFPGSignalSubsystem* Sig = UFPGSignalSubsystem::Get(this)) { Sig->OnSignal.Remove(SignalHandle); }
+	SignalHandle.Reset();
+	Super::NativeDestruct();
+}
+
+void UFPGHudWidget::HandleSignal(const FFPGSignal& S)
+{
+	const AFPGAircraftPawn* Me = Cast<AFPGAircraftPawn>(GetOwningPlayerPawn());
+	if (!UFPGSignalSubsystem::IsVisibleTo(S, Me)) { return; }
+	PushSignalFeed(FString::Printf(TEXT("%s: %s"), *S.SenderName, *FPGSignals::Label(S.Kind).ToString()), S.Color, S.Kind);
+	// 짧은 무전 소리 — 기본 핑은 레이더 삑 (docs/05 §5.4 "짧은 SFX")
+	FPGSounds::Play2D(this, S.Kind == EFPGSignal::Ping ? EFPGSfx::UI_Hover_Radar : EFPGSfx::Radio_Squelch, 0.8f);
+}
+
+void UFPGHudWidget::PushSignalFeed(const FString& Line, const FLinearColor& Color, EFPGSignal Kind)
+{
+	SignalFeed.Insert({ Line, Color, Kind, PaintTime }, 0);
+	if (SignalFeed.Num() > 4) { SignalFeed.SetNum(4); }
+}
+
+void UFPGHudWidget::BeginSignalWheel()
+{
+	bWheelOpen = true;
+	WheelOpenedAt = PaintTime;
+	WheelDelta = FVector2f::ZeroVector;
+}
+
+bool UFPGHudWidget::EndSignalWheel(EFPGSignal& OutKind)
+{
+	if (!bWheelOpen) { return false; }
+	bWheelOpen = false;
+	// 짧게 눌렀다 떼면 기본 핑, 휠을 열고 가운데에서 떼면 취소 (LoL 과 같음)
+	if (PaintTime - WheelOpenedAt < 0.22f && WheelDelta.Size() < FPGSignalPaint::WheelDeadZone)
+	{
+		OutKind = EFPGSignal::Ping;
+		return true;
+	}
+	return FPGSignalPaint::Pick(WheelDelta, OutKind);
+}
+
+void UFPGHudWidget::TickSignals(float DeltaTime)
+{
+	SignalViews.Reset();
+	SignalFeed.RemoveAll([this](const FFeedLine& L) { return PaintTime - L.At > 5.f; });
+
+	APlayerController* PC = GetOwningPlayer();
+	const AFPGAircraftPawn* Me = Cast<AFPGAircraftPawn>(GetOwningPlayerPawn());
+	// 팀전·시나리오가 아니면 미니맵에 기준점을 넣어 주는 쪽이 없습니다 — 내 기체 위치를 씁니다.
+	if (!bMinimapFed && Me) { MinimapSelf = Me->GetActorLocation(); }
+
+	if (bWheelOpen && PC)
+	{
+		float Dx = 0.f, Dy = 0.f;
+		PC->GetInputMouseDelta(Dx, Dy);
+		// 마우스 축 감도(DefaultInput.ini 0.07)를 걷어내 픽셀 단위로 — 커서가 숨어 있어도 휠이 손을 따라옵니다
+		const float Sx = PC->PlayerInput ? FMath::Max(PC->PlayerInput->GetMouseSensitivityX(), 0.001f) : 1.f;
+		const float Sy = PC->PlayerInput ? FMath::Max(PC->PlayerInput->GetMouseSensitivityY(), 0.001f) : 1.f;
+		WheelDelta += FVector2f(Dx / Sx, -Dy / Sy);
+		if (WheelDelta.Size() > FPGSignalPaint::WheelRadius) { WheelDelta = WheelDelta.GetSafeNormal() * FPGSignalPaint::WheelRadius; }
+	}
+
+	const UFPGSignalSubsystem* Sig = UFPGSignalSubsystem::Get(this);
+	if (!Sig || !PC || !Me) { return; }
+	TArray<FFPGSignal> Visible;
+	Sig->GetVisibleSignals(Me, Visible);
+	if (Visible.Num() == 0) { return; }
+
+	FVector CamLoc; FRotator CamRot;
+	PC->GetPlayerViewPoint(CamLoc, CamRot);
+	const FVector2f Size = FVector2f(GetCachedGeometry().GetLocalSize());
+	for (const FFPGSignal& S : Visible)
+	{
+		FSignalView& V = SignalViews.AddDefaulted_GetRef();
+		V.Signal = S;
+		V.World = S.GetLocation();
+		V.DistanceM = FVector::Dist(V.World, CamLoc) / 100.f;
+		FVector2D Pos;
+		const FVector Local = CamRot.UnrotateVector(V.World - CamLoc);   // X 앞 · Y 오른쪽 · Z 위
+		if (Local.X > 0.0 && UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(PC, V.World, Pos, false))
+		{
+			V.Screen = FVector2f(Pos);
+			V.bOnScreen = V.Screen.X >= 0.f && V.Screen.Y >= 0.f && V.Screen.X <= Size.X && V.Screen.Y <= Size.Y;
+		}
+		if (!V.bOnScreen)
+		{
+			FVector2f Dir(float(Local.Y), float(-Local.Z));
+			if (Dir.IsNearlyZero()) { Dir = FVector2f(0.f, 1.f); }
+			V.Screen = Dir.GetSafeNormal();
+		}
+	}
+}
+
+void UFPGHudWidget::PaintSignals(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const
+{
+	const FVector2f Size = FVector2f(Geo.GetLocalSize());
+	const FVector2f C = Size * 0.5f;
+
+	for (const FSignalView& V : SignalViews)
+	{
+		const FFPGSignal& S = V.Signal;
+		const float Age = PaintTime - S.StartTime;
+		const float Fade = FMath::Clamp(S.EndTime - PaintTime, 0.f, 1.f);
+		if (Fade <= 0.f) { continue; }
+		FLinearColor Col = S.Color; Col.A *= Fade;
+		const FString Dist = V.DistanceM >= 1000.f ? FString::Printf(TEXT("%.1f km"), V.DistanceM / 1000.f) : FString::Printf(TEXT("%d m"), FMath::RoundToInt(V.DistanceM));
+
+		if (V.bOnScreen)
+		{
+			// 생긴 직후 퍼지는 고리 — 눈이 신호를 찾게
+			if (Age < 1.2f) { Circle(Out, Layer, Geo, V.Screen, 18.f + Age * 50.f, FLinearColor(Col.R, Col.G, Col.B, Col.A * (1.f - Age / 1.2f)), 2.5f, 36); }
+			FPGSignalPaint::Marker(Out, Layer, Geo, V.Screen, 18.f, S.Kind, S.Color, Fade);
+			Text(Out, Layer + 2, Geo, FString::Printf(TEXT("%s · %s"), *S.SenderName, *FPGSignals::Label(S.Kind).ToString()),
+				V.Screen + FVector2f(0.f, 24.f), Font(20.f, "Bold"), Col, 0.5f, 0.f);
+			Text(Out, Layer + 2, Geo, Dist, V.Screen + FVector2f(0.f, 48.f), Numeric(18.f), FLinearColor(1.f, 1.f, 1.f, 0.85f * Fade), 0.5f, 0.f);
+		}
+		else
+		{
+			// 화면 밖 — 가장자리 방향 화살표 (docs/05 §5.4: 3초 동안 또렷하게, 그 뒤엔 흐리게 남김)
+			const FVector2f Half = C - FVector2f(90.f, 90.f);
+			const FVector2f D = V.Screen;
+			const float T = FMath::Min(Half.X / FMath::Max(FMath::Abs(D.X), 1e-3f), Half.Y / FMath::Max(FMath::Abs(D.Y), 1e-3f));
+			const FVector2f P = C + D * T;
+			const float A = Age < 3.f ? 1.f : 0.45f;
+			FLinearColor Ac = Col; Ac.A *= A;
+			FPGSignalPaint::Marker(Out, Layer, Geo, P, 16.f, S.Kind, S.Color, Fade * A);
+			const FVector2f Tip = P + D * 30.f;
+			const FVector2f Side(-D.Y, D.X);
+			Poly(Out, Layer + 2, Geo, { Tip, P + D * 20.f + Side * 8.f, P + D * 20.f - Side * 8.f, Tip }, Ac, 3.f);
+			Text(Out, Layer + 2, Geo, Dist, P - D * 30.f, Numeric(18.f), FLinearColor(1.f, 1.f, 1.f, 0.8f * Fade * A), 0.5f, 0.5f);
+		}
+	}
+
+	// 알림 — 미니맵 위 (좌하단, 중앙 60% 밖)
+	const FVector2f FeedBase(EdgeMargin, Size.Y - EdgeMargin - MinimapSize - 40.f);
+	for (int32 i = 0; i < SignalFeed.Num(); ++i)
+	{
+		const FFeedLine& L = SignalFeed[i];
+		const float A = FMath::Clamp(5.f - (PaintTime - L.At), 0.f, 1.f);
+		const FVector2f At = FeedBase - FVector2f(0.f, 34.f * i);
+		FPGSignalPaint::Marker(Out, Layer + 3, Geo, At + FVector2f(13.f, 0.f), 13.f, L.Kind, L.Color, A);
+		Text(Out, Layer + 4, Geo, L.Text, At + FVector2f(34.f, 0.f), Font(20.f, "Bold"), FLinearColor(L.Color.R, L.Color.G, L.Color.B, A), 0.f, 0.5f);
+	}
+
+	if (bWheelOpen)
+	{
+		const FLinearColor Mine = MinimapSelfColor.A > 0.f ? MinimapSelfColor : Select();
+		FPGSignalPaint::Wheel(Out, Layer + 4, Geo, C, WheelDelta, Mine, (PaintTime - WheelOpenedAt < 0.22f) ? FString(TEXT("여기")) : FString(TEXT("취소")));
 	}
 }
 

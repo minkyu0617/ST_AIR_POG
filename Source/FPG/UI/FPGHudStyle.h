@@ -37,6 +37,11 @@ namespace FPGHud
 	inline FLinearColor Lock()       { return Hex(TEXT("FF8A1F")); }
 	inline FLinearColor Poi()        { return Hex(TEXT("3DDC97")); }
 	inline FLinearColor Climb()      { return Hex(TEXT("8FF0C8")); }
+	/** 계기 선 색 (D-51 계기형 HUD) — 속도·고도·방위 테이프, 수평선, 미니맵 테두리. 흰 구름 위에서도 보이게 옅은 민트. */
+	inline FLinearColor Gauge()      { return Hex(TEXT("A8F5DC")); }
+	inline FLinearColor GaugeDim()   { return Hex(TEXT("A8F5DC"), 0.55f); }
+	/** 계기 숫자 상자 바탕 — 판 색보다 진하게 (숫자만 또렷이). */
+	inline FLinearColor GaugeBox()   { return Hex(TEXT("04101C"), 0.72f); }
 
 	// ── 타이포 ───────────────────────────────────────────────
 	// Slate 폰트 크기는 pt(96DPI 기준 1pt = 1.333px)입니다. 디자인 px 를 pt 로 바꿉니다.

@@ -108,6 +108,8 @@ public:
 		bool bAlly = false;
 		bool bBoss = false;
 		FString Name;
+		/** 표식 주인 — 전체 지도에서 신호를 붙일 때 (D-50) */
+		TWeakObjectPtr<AActor> Pawn;
 	};
 	void GetMarks(TArray<FMark>& Out) const;
 	/** 거점 — bOurs = 우리 쪽(맵 TeamBase 1), 아니면 적 쪽(0). */

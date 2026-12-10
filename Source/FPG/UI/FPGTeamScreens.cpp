@@ -255,7 +255,7 @@ void UFPGTeamHudWidget::BuildTree()
 				RolePanel->SetBrush(RoundedBrush(PlateDeep(), 10.f, C * FLinearColor(1, 1, 1, 0.7f), 1.5f));
 			}
 		});
-		Pin(Root, RolePanel, FVector2D(0.f, 0.55f), FVector2D(32.f, 0.f));   // 왼쪽 가운데 — 위쪽은 고도·크레딧·알림 자리
+		Pin(Root, RolePanel, FVector2D(0.f, 0.f), FVector2D(48.f, 30.f));   // 왼쪽 위 — D-51: 왼쪽 가운데는 속도 테이프 자리, 팀전엔 코인 판이 없음
 	}
 
 	// ── 관전 ──
@@ -335,7 +335,8 @@ void UFPGTeamHudWidget::FeedMinimap(AFPGTeamMatchDirector* D)
 		K.World = P->GetActorLocation();
 		K.YawDeg = P->GetActorRotation().Yaw;
 		K.Color = D->GetTeamColor(Mb.Team);
-		K.Label = Mb.Name.Left(1);
+		K.Label = Mb.Name;   // 미니맵은 앞글자만, 전체 지도(M)는 이름 전체 (D-50)
+		K.Actor = const_cast<AFPGAircraftPawn*>(P);
 	}
 	// 탐지된 적 (D-40) — 우리 팀 레이더(역할 탐지 반경·스텔스)에 잡힌 적만
 	if (D->HasRoles())
@@ -351,6 +352,7 @@ void UFPGTeamHudWidget::FeedMinimap(AFPGTeamMatchDirector* D)
 			K.YawDeg = P->GetActorRotation().Yaw;
 			K.Color = D->GetTeamColor(Ms[i].Team);
 			K.bClampToEdge = true;
+			K.Actor = const_cast<AFPGAircraftPawn*>(P);
 		}
 	}
 	for (int32 Team = 0; Team < FPGTeamBattle::NumTeams; ++Team)
