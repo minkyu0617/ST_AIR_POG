@@ -7,6 +7,8 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/Texture2D.h"
 #include "Core/Services/FPGDataRegistry.h"
+#include "Core/Services/FPGProfileSave.h"
+#include "Core/Services/FPGProfileSubsystem.h"
 #include "Core/Types/FPGDataRowTypes.h"
 #include "Engine/GameInstance.h"
 #include "Flight/FlightMovementComponent.h"
@@ -30,6 +32,7 @@
 #include "Gameplay/FPGPickupField.h"
 #include "Gameplay/FPGMatchDirector.h"
 #include "Gameplay/FPGTeamMatchDirector.h"
+#include "Gameplay/FPGScenarioDirector.h"
 #include "Gameplay/FPGMatchFlow.h"
 #include "Gameplay/FPGMatchStats.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -37,6 +40,8 @@
 #include "Items/FPGItemVisuals.h"
 #include "Core/Visual/FPGMaterials.h"
 #include "Flight/FPGAircraftBody.h"
+#include "Flight/FPGAircraftAudio.h"
+#include "UI/FPGHUD.h"
 #include "Squadron/FPGEmblem.h"
 #include "UI/FPGHUD.h"
 #include "UI/FPGLoadingScreen.h"
@@ -74,6 +79,14 @@ AFPGAircraftPawn::AFPGAircraftPawn()
 	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
 	Camera->SetupAttachment(SpringArm, USpringArmComponent::SocketName);
 	Camera->FieldOfView = 95.f;   // docs/03 §3.5의 FOV 70~110 범위 안
+
+	// 조종석 시점 (D-57) — 조종사 눈높이에 붙인 두 번째 카메라. 위치는 기체 모양에 맞춰 ApplyViewMode 가 정합니다.
+	// 지연 없이 기체에 고정 — 기수가 도는 만큼 화면이 돌아 "타고 있는" 느낌이 납니다.
+	CockpitCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("CockpitCamera"));
+	CockpitCamera->SetupAttachment(Hull);
+	CockpitCamera->SetUsingAbsoluteScale(true);
+	CockpitCamera->FieldOfView = 90.f;
+	CockpitCamera->SetAutoActivate(false);
 
 	Movement = CreateDefaultSubobject<UFlightMovementComponent>(TEXT("FlightMovement"));
 	Health = CreateDefaultSubobject<UFPGHealthComponent>(TEXT("Health"));
@@ -115,6 +128,15 @@ void AFPGAircraftPawn::BeginPlay()
 		}
 	}
 	if (BotPilot) { BotPilot->SetEnabled(bIsBot); }
+
+	// 효과음 (docs/18) — 엔진·무기·경보·피격·폭발. 소리만 냅니다 (P3).
+	// `-FPGNoSfx` = 기체 효과음 끄기 (문제 분리용).
+	if (GetNetMode() != NM_DedicatedServer && !UFPGAircraftAudioComponent::Of(this) && !FParse::Param(FCommandLine::Get(), TEXT("FPGNoSfx")))
+	{
+		UFPGAircraftAudioComponent* Sfx = NewObject<UFPGAircraftAudioComponent>(this, TEXT("Sfx"));
+		Sfx->RegisterComponent();
+		AddInstanceComponent(Sfx);
+	}
 
 	// 홈 화면 출격 옵션 — 맵 URL `?FPGPlayAircraft=AIRCRAFT_DART` (AFPGFrontEndGameMode::LaunchMatch).
 	// 서버(GameMode)의 옵션만 봅니다. 기체 ID 는 DT_Aircraft 에 있을 때만 받습니다.
@@ -263,6 +285,26 @@ void AFPGAircraftPawn::StartAfterLoading(bool bFromCommandLineMap)
 			if (AFPGTeamMatchDirector* D = GetWorld()->SpawnActor<AFPGTeamMatchDirector>(FVector::ZeroVector, FRotator::ZeroRotator, P))
 			{
 				D->StartMatch(this, /*bTest=*/false);
+			}
+		}
+		else if (PlayMode == FPGScenario::ModeId() && !bIsBot)
+		{
+			// 시나리오 (D-42) — 미션 진행자가 윙맨·적·컷신·결과를 맡습니다 (`?FPGMission=SC_A1_M1`).
+			const FName Mission(*UGameplayStatics::ParseOption(GM->OptionsString, TEXT("FPGMission")));
+			bool bScnTest = false;
+#if !UE_BUILD_SHIPPING
+			bScnTest = FParse::Param(FCommandLine::Get(), TEXT("FPGScenarioTest"));
+#endif
+			UE_LOG(LogTemp, Log, TEXT("FPG: 시나리오 출격 — %s, 기체 %s%s"), *Mission.ToString(), *AircraftId.ToString(), bScnTest ? TEXT(" (자동 테스트)") : TEXT(""));
+			FActorSpawnParameters P;
+			P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			if (AFPGScenarioDirector* D = GetWorld()->SpawnActor<AFPGScenarioDirector>(FVector::ZeroVector, FRotator::ZeroRotator, P))
+			{
+				if (!D->StartMission(this, Mission, bScnTest))
+				{
+					D->Destroy();
+					if (bScnTest) { FPlatformMisc::RequestExit(false, TEXT("FPGScenarioTest")); }   // 보고서 없음 = 실패
+				}
 			}
 		}
 		else if (PlayMode.StartsWith(TEXT("Battle")))
@@ -773,6 +815,8 @@ void AFPGAircraftPawn::Tick(float DeltaSeconds)
 
 	SimTime += DeltaSeconds;
 	UpdateExhaust(DeltaSeconds);   // 화면 효과만 — 시뮬레이션과 무관 (D-39)
+	UpdateCameraFx(DeltaSeconds);  // 조준경 줌 · 흔들림 (D-54)
+	TickViewMode();                // 시점 전환 — 화면 표시만 (D-57)
 
 	// ── 1. 입력 수집 ─────────────────────────────────────────
 	FFPGMove Move;
@@ -1017,6 +1061,10 @@ void AFPGAircraftPawn::TickItems(uint8& InOutFlags, float DeltaSeconds)
 		Loadout->HandleFireInput(bFire, bFire && !bPrevFire);
 		if (APlayerController* PC = Cast<APlayerController>(GetController()))
 		{
+			// 조준경 (docs/03 C-5, D-54) — 비행 중 우클릭(패드 R3) 누르고 있기. 지도(M)가 열려 있으면 우클릭은 핑.
+			const AFPGHUD* Hud = Cast<AFPGHUD>(PC->GetHUD());
+			const bool bMapOpen = Hud && Hud->IsFullMapOpen();
+			Loadout->SetAiming(bDevForceAim || (!bMapOpen && (PC->IsInputKeyDown(EKeys::RightMouseButton) || PC->IsInputKeyDown(EKeys::Gamepad_RightThumbstick))));
 			if (PC->WasInputKeyJustPressed(KeyBindings.CycleItem) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Top))
 			{
 				Loadout->CycleSelected();
@@ -1229,6 +1277,97 @@ void AFPGAircraftPawn::BuildBody(FName ForAircraft)
 	FPGAircraftBody::GetWingTips(ForAircraft, TipL, TipR);
 	Prop(Sphere, Make(this, EKind::Glow, FLinearColor(1.f, 0.08f, 0.05f) * 30.f), TipL, FVector(22.f), FRotator::ZeroRotator);
 	Prop(Sphere, Make(this, EKind::Glow, FLinearColor(0.1f, 1.f, 0.25f) * 30.f), TipR, FVector(22.f), FRotator::ZeroRotator);
+
+	// 새로 만든 부품에도 조종석 시점 숨김·눈높이를 다시 맞춥니다 (기체 교체 · 엠블럼 · 도장)
+	ApplyViewMode();
+}
+
+// ── 시점 모드 (D-57) ─────────────────────────────────────────
+
+void AFPGAircraftPawn::SetCockpitView(bool bOn)
+{
+	bCockpitView = bOn;
+	ApplyViewMode();
+}
+
+void AFPGAircraftPawn::ToggleViewMode()
+{
+	SetCockpitView(!bCockpitView);
+	// 마지막으로 고른 시점을 기억합니다 — 홈 화면 환경 설정 → 조작 과 같은 값
+	if (UFPGProfileSubsystem* Profiles = UFPGProfileSubsystem::Get(this))
+	{
+		Profiles->GetProfile()->Settings.bCockpitView = bCockpitView;
+		Profiles->Save();
+	}
+}
+
+void AFPGAircraftPawn::FPGSetView(const FString& Mode)
+{
+	SetCockpitView(Mode.Equals(TEXT("cockpit"), ESearchCase::IgnoreCase) || Mode == TEXT("1"));
+}
+
+void AFPGAircraftPawn::TickViewMode()
+{
+	if (bIsBot) { return; }
+	APlayerController* PC = Cast<APlayerController>(GetController());
+	if (!PC || !PC->IsLocalController()) { return; }
+
+	// 빙의 직후 한 번 — 프로필 값, 명령줄 `-FPGView=Cockpit|Chase` 가 있으면 그쪽
+	if (!bViewModeLoaded)
+	{
+		bViewModeLoaded = true;
+		bool bWant = false;
+		if (const UFPGProfileSubsystem* Profiles = UFPGProfileSubsystem::Get(this))
+		{
+			bWant = Profiles->GetProfile()->Settings.bCockpitView;
+		}
+		FString ViewArg;
+		if (FParse::Value(FCommandLine::Get(), TEXT("FPGView="), ViewArg))
+		{
+			bWant = ViewArg.Equals(TEXT("Cockpit"), ESearchCase::IgnoreCase);
+		}
+		SetCockpitView(bWant);
+	}
+
+	if (PC->WasInputKeyJustPressed(KeyBindings.ToggleView) || PC->WasInputKeyJustPressed(KeyBindings.PadToggleView))
+	{
+		ToggleViewMode();
+	}
+
+	// 격추된 동안은 추적 시점 — 내 기체가 터지는 모습이 보여야 합니다. 부활하면 조종석으로 돌아갑니다.
+	const bool bWantCam = bCockpitView && !(Health && Health->IsDead());
+	if (bWantCam != bCockpitCamActive) { ApplyViewMode(); }
+}
+
+void AFPGAircraftPawn::ApplyViewMode()
+{
+	const bool bDead = Health && Health->IsDead();
+	bCockpitCamActive = bCockpitView && !bDead;
+
+	// 조종사 눈높이 — 절차적 기체와 같은 비율(FPGAircraftBody 캐노피: 기수 쪽 x 0.36L ~ 뒤 0.06L, 높이 ~R).
+	// 캐노피 앞쪽 1/3 지점, 동체 윗면보다 조금 위. 조종석에서는 내 기체를 숨기므로 정확한 기체 안쪽 위치가 아니어도 됩니다.
+	if (CockpitCamera && Hull)
+	{
+		const FPGAircraftBody::FShape& Sh = FPGAircraftBody::ShapeFor(AircraftId);
+		const FVector EyeCm(Sh.L * 0.24f * FPGAircraftBody::Scale, 0.f, Sh.R * 1.05f * FPGAircraftBody::Scale);
+		// Hull 은 비균등 스케일(프로그래머 아트 원뿔) — 상대 위치가 스케일을 타므로 나눠서 넣습니다.
+		const FVector HullScale = Hull->GetRelativeScale3D();
+		CockpitCamera->SetRelativeLocation(FVector(EyeCm.X / FMath::Max(HullScale.X, KINDA_SMALL_NUMBER),
+		                                           EyeCm.Y / FMath::Max(HullScale.Y, KINDA_SMALL_NUMBER),
+		                                           EyeCm.Z / FMath::Max(HullScale.Z, KINDA_SMALL_NUMBER)));
+		CockpitCamera->SetRelativeRotation(FRotator::ZeroRotator);
+	}
+
+	// 카메라 하나만 켭니다 — 시점 대상(이 폰)이 처음 찾은 활성 카메라를 씁니다.
+	if (Camera) { Camera->SetActive(!bCockpitCamActive); }
+	if (CockpitCamera) { CockpitCamera->SetActive(bCockpitCamActive); }
+
+	// 내 화면에서만 내 기체를 숨깁니다(bOwnerNoSee — 이 폰을 통해 볼 때만 적용). 차폐 구는 효과 확인용이라 둡니다.
+	TInlineComponentArray<UPrimitiveComponent*> Prims(this);
+	for (UPrimitiveComponent* Prim : Prims)
+	{
+		if (Prim && Prim != ShieldBubble) { Prim->SetOwnerNoSee(bCockpitCamActive); }
+	}
 }
 
 void AFPGAircraftPawn::AttachEmblems(UStaticMeshComponent* Body, FName ForAircraft)
@@ -1348,4 +1487,54 @@ void AFPGAircraftPawn::FPGChangeAircraft(const FString& Id)
 {
 	FString Full = Id.StartsWith(TEXT("AIRCRAFT_")) ? Id : TEXT("AIRCRAFT_") + Id;
 	ChangeAircraft(FName(*Full.ToUpper()));
+}
+
+// ─────────────────────────────────────────────────────────────
+// 카메라 표시 (D-54) — 조준경 줌 · 니트로 시야 · 강한 무기 발사 흔들림. 판정과 무관.
+// ─────────────────────────────────────────────────────────────
+
+void AFPGAircraftPawn::AddCameraKick(float Strength)
+{
+	CameraKick = FMath::Clamp(CameraKick + Strength, 0.f, 1.5f);
+}
+
+void AFPGAircraftPawn::UpdateCameraFx(float DeltaSeconds)
+{
+	if (!Camera) { return; }
+	if (!bCameraBaseSaved)
+	{
+		DefaultFov = Camera->FieldOfView;
+		CameraBaseOffset = Camera->GetRelativeLocation();
+		bCameraBaseSaved = true;
+	}
+
+	float TargetFov = DefaultFov;
+	float Speed = 8.f;
+	const bool bDead = Health && Health->IsDead();
+	if (Loadout && !bDead)
+	{
+		if (Loadout->IsAiming())
+		{
+			TargetFov = FPGItems::Combat(this, TEXT("AIM_FOV_DEG"), 60.f);
+			Speed = 14.f;   // 0.15 초쯤에 확대
+		}
+		else
+		{
+			const FFPGFlightModifiers Buff = Loadout->GetBuffModifiers();
+			if (Buff.MaxSpeedMult > 1.01f || Buff.AccelMult > 1.01f) { TargetFov += 5.f; }   // 니트로·윈드 — 속도감
+		}
+	}
+	Camera->SetFieldOfView(FMath::FInterpTo(Camera->FieldOfView, TargetFov, DeltaSeconds, Speed));
+
+	FVector Shake = FVector::ZeroVector;
+	if (CameraKick > 0.01f)
+	{
+		Shake = FMath::VRand() * 45.f * CameraKick;
+		CameraKick = FMath::FInterpTo(CameraKick, 0.f, DeltaSeconds, 7.f);
+	}
+	else
+	{
+		CameraKick = 0.f;
+	}
+	Camera->SetRelativeLocation(CameraBaseOffset + Shake);
 }

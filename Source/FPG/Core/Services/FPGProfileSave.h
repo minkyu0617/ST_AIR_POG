@@ -33,13 +33,16 @@ struct FFPGUserSettings
 
 	// ── 사운드 (0~1) ──
 	UPROPERTY() float MasterVolume = 0.8f;
-	/** 음악·효과음 사운드 클래스가 아직 없습니다(M2). 값만 저장합니다. */
+	/** 배경 음악이 아직 없습니다(M2). 값만 저장합니다. */
 	UPROPERTY() float MusicVolume = 0.7f;
+	/** 효과음 — FPGSounds 가 재생할 때마다 곱합니다 (사운드 클래스는 M2). */
 	UPROPERTY() float SfxVolume = 0.9f;
 
 	// ── 조작 ── (키 리바인딩은 M2 — FFPGKeyBindings 가 Config 라 그때 여기서 덮어씁니다)
 	/** docs/05 §5.3 — 미니맵 북쪽 고정. 기본은 기수 정렬. */
 	UPROPERTY() bool bMinimapNorthUp = false;
+	/** v7: 시점 모드 (D-57) — false = 추적(3인칭) · true = 조종석(1인칭). 경기 중 V 로 바꾸면 여기 저장됩니다. */
+	UPROPERTY() bool bCockpitView = false;
 
 	// ── 화면 효과 (D-22 영화 톤 끄기 옵션) ──
 	UPROPERTY() bool bMotionBlur = true;
@@ -57,13 +60,25 @@ struct FFPGPilotOutfit
 	UPROPERTY() FName SuitId;
 };
 
+/** 시나리오 미션 하나의 기록 (D-42, docs/19). 클리어 1회 이상이면 다음 미션이 열립니다. */
+USTRUCT()
+struct FFPGScenarioRecord
+{
+	GENERATED_BODY()
+
+	UPROPERTY() int32 Clears = 0;
+	/** 최단 성공 시간 (초). 0 = 기록 없음. */
+	UPROPERTY() float BestTimeSec = 0.f;
+	UPROPERTY() int32 BestKills = 0;
+};
+
 UCLASS()
 class FPG_API UFPGProfileSave : public USaveGame
 {
 	GENERATED_BODY()
 
 public:
-	static constexpr int32 CurrentVersion = 4;
+	static constexpr int32 CurrentVersion = 7;
 
 	/** 반드시 첫 필드 (docs/17 §17.9). */
 	UPROPERTY() int32 SaveVersion = CurrentVersion;
@@ -106,4 +121,12 @@ public:
 	UPROPERTY() bool bTutorialDone = false;
 	/** 첫 출격 때 "조작 연습" 여부를 이미 물었는가. */
 	UPROPERTY() bool bAskedPractice = false;
+
+	// ── v5: 시나리오 모드 진행 (D-42, docs/19) — 값을 바꾸는 곳은 UFPGProfileSubsystem::RecordScenarioClear 하나 (P3) ──
+	UPROPERTY() TMap<FName, FFPGScenarioRecord> ScenarioRecords;
+	/** 시나리오 화면을 다시 열 때 고르고 있던 미션. */
+	UPROPERTY() FName LastScenarioMission;
+
+	// ── v6: 시나리오 소속 부대 (D-44) — DT_ScenarioFaction 행 ID(HAWKS·EAGLES). None = 아직 안 고름 → 시나리오 첫 화면에서 고르게 함 ──
+	UPROPERTY() FName ScenarioFaction;
 };

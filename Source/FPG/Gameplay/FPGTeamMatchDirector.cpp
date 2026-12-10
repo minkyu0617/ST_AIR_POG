@@ -105,7 +105,7 @@ void AFPGTeamMatchDirector::StartMatch(AFPGAircraftPawn* InPlayer, bool bTest)
 		IntermissionSec = FMath::Min(IntermissionSec, 5.f);
 	}
 
-	// 관전자 (D-41) — 방 관전석에 앉았거나 자동 테스트 -FPGSpectate
+	// 관전자 (D-58) — 방 관전석에 앉았거나 자동 테스트 -FPGSpectate
 	if (const UFPGRoomSubsystem* Room = UFPGRoomSubsystem::Get(this); Room && Room->IsInRoom() && Room->GetState().ModeId == FPGTeamBattle::ModeId())
 	{
 		bSpectator = Room->IsLocalSpectator();
@@ -119,7 +119,7 @@ void AFPGTeamMatchDirector::StartMatch(AFPGAircraftPawn* InPlayer, bool bTest)
 	ResolveBases();
 	BuildMembers(InPlayer);
 	BuildBaseVisuals();
-	// 아군 시점 창 (D-43) — 관전자는 이미 두 팀을 돌려 보므로 필요 없음
+	// 아군 시점 창 (D-59) — 관전자는 이미 두 팀을 돌려 보므로 필요 없음
 	if (!bSpectator && !AllyView.IsValid())
 	{
 		FActorSpawnParameters SP;
@@ -346,7 +346,7 @@ void AFPGTeamMatchDirector::UpdateVisibility()
 void AFPGTeamMatchDirector::UpdateNameTags()
 {
 	// 내 팀 레이더에 안 잡힌 적은 이름표를 숨깁니다 (기체 자체는 눈으로 보임 — 스텔스는 레이더 스텔스).
-	// 관전자는 두 팀 모두 봅니다 (스텔스 숨김은 선수 화면에만, D-41).
+	// 관전자는 두 팀 모두 봅니다 (스텔스 숨김은 선수 화면에만, D-58).
 	const int32 MyTeam = GetPlayerTeam();
 	for (int32 i = 0; i < Members.Num(); ++i)
 	{
@@ -567,7 +567,7 @@ void AFPGTeamMatchDirector::HandleDeath(int32 VictimIndex, AActor* Killer)
 	}
 	if (V.bPlayer)
 	{
-		// 작은 창으로 보던 아군이 있으면 그 아군을 화면 전체로 이어서 봅니다 (D-43)
+		// 작은 창으로 보던 아군이 있으면 그 아군을 화면 전체로 이어서 봅니다 (D-59)
 		AFPGAllyView* AV = AllyView.Get();
 		AFPGAircraftPawn* Watched = AV && AV->IsShowing() && !AV->IsTargetDown() ? AV->GetTarget() : nullptr;
 		const int32 Wi = IndexOf(Watched);
@@ -579,7 +579,7 @@ void AFPGTeamMatchDirector::HandleDeath(int32 VictimIndex, AActor* Killer)
 
 void AFPGTeamMatchDirector::UpdateSpectate()
 {
-	// 관전자 (D-41) — 보던 기체가 격추되면 같은 팀 다음 기체로, 그 팀이 전멸했으면 상대 팀으로
+	// 관전자 (D-58) — 보던 기체가 격추되면 같은 팀 다음 기체로, 그 팀이 전멸했으면 상대 팀으로
 	if (bSpectator)
 	{
 		const int32 Cur = IndexOf(SpectateTarget.Get());
@@ -642,7 +642,7 @@ void AFPGTeamMatchDirector::CycleSpectate(int32 Step, bool bSwitchTeam)
 
 void AFPGTeamMatchDirector::HandleSpectatorInput()
 {
-	// 관전 조작 (D-41) — 기체는 정지 상태라 비행 키가 비어 있습니다. UX 키 배치(밸런스 아님).
+	// 관전 조작 (D-58) — 기체는 정지 상태라 비행 키가 비어 있습니다. UX 키 배치(밸런스 아님).
 	APlayerController* PC = Player.IsValid() ? Cast<APlayerController>(Player->GetController()) : nullptr;
 	if (!PC || !PC->IsLocalController()) { return; }
 	auto Any = [PC](std::initializer_list<FKey> Keys) { for (const FKey& K : Keys) { if (PC->WasInputKeyJustPressed(K)) { return true; } } return false; };
@@ -652,7 +652,7 @@ void AFPGTeamMatchDirector::HandleSpectatorInput()
 }
 
 // ─────────────────────────────────────────────────────────────
-// 아군 시점 (D-43)
+// 아군 시점 (D-59)
 // ─────────────────────────────────────────────────────────────
 
 TArray<int32> AFPGTeamMatchDirector::GetAllySlots() const
@@ -1045,7 +1045,7 @@ void AFPGTeamMatchDirector::TestTick(float Now)
 	};
 	Once(0, Phase == EPhase::Round && Now - PhaseStart > 6.f, TEXT("ROUND"), true);
 	Once(1, Phase == EPhase::Round && Members.IsValidIndex(PlayerIndex) && !Members[PlayerIndex].bAlive, TEXT("SPECTATE"), true);
-	// 아군 시점 창 (D-43) — 판 시작 10초 뒤 살아 있는 첫 아군 창을 열고 1.5초 뒤 한 장, 3초 뒤 닫음
+	// 아군 시점 창 (D-59) — 판 시작 10초 뒤 살아 있는 첫 아군 창을 열고 1.5초 뒤 한 장, 3초 뒤 닫음
 	if (!bSpectator && Phase == EPhase::Round && AllyView.IsValid() && Members.IsValidIndex(PlayerIndex) && Members[PlayerIndex].bAlive)
 	{
 		if (AllyTestAt <= 0.f && Now - PhaseStart > 10.f)
@@ -1055,7 +1055,7 @@ void AFPGTeamMatchDirector::TestTick(float Now)
 		Once(9, AllyTestAt > 0.f && Now - AllyTestAt > 1.5f && AllyView->IsShowing(), TEXT("ALLY_VIEW"), true);
 		if (AllyTestAt > 0.f && Now - AllyTestAt > 3.f && (TestShots & (1u << 9))) { CloseAllyView(); }
 	}
-	// 관전자 테스트 (-FPGSpectate, D-41) — 4초마다 다음 기체, 상대 팀으로 넘어간 장면도 한 장
+	// 관전자 테스트 (-FPGSpectate, D-58) — 4초마다 다음 기체, 상대 팀으로 넘어간 장면도 한 장
 	if (bSpectator && Phase == EPhase::Round)
 	{
 		if (NextTestCycle <= 0.f) { NextTestCycle = Now + 4.f; }
@@ -1093,7 +1093,7 @@ void AFPGTeamMatchDirector::WriteReport() const
 			*Mb.AircraftId.ToString().Replace(TEXT("AIRCRAFT_"), TEXT("")), S.DistanceM / 1000.f, S.Damage, S.Evades, S.Blocked, S.DefenseKills,
 			S.Assists, S.Kills, S.Deaths, S.Captures, S.RoundsSurvived, Mb.bPlayer ? TEXT("  ← 나") : TEXT(""));
 	}
-	if (bSpectator) { Text += FString::Printf(TEXT("\n이 PC 는 관전자 (관전석 %d명, D-41)\n"), SpectatorCount); }
+	if (bSpectator) { Text += FString::Printf(TEXT("\n이 PC 는 관전자 (관전석 %d명, D-58)\n"), SpectatorCount); }
 	if (UFPGMatchStats* St = UFPGMatchStats::Get(this)) { St->WriteReport(MapId + TEXT("_Team"), Text); }
 	UE_LOG(LogFPGTeam, Display, TEXT("\n%s"), *Text);
 }

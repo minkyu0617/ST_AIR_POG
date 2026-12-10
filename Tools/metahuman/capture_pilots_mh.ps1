@@ -14,12 +14,14 @@
 param(
     [string]$EngineDir = 'D:\UE_5.8',
     [string[]]$Pilots = @('VEGA', 'ANVIL', 'KESTREL', 'MISTRAL', 'CIRCUIT', 'BLAZE', 'AURORA', 'RAVEN'),
+    [string]$Root = '/Game/FPG/Characters/Pilots',   # 시나리오 인물 시안은 /Game/FPG/Characters/Scenario (D-45)
     [string]$List = '',          # "이름=에셋경로;..." 를 주면 한 세션에서 그대로 찍음 (머리카락은 첫 사람만 정확)
     [double]$Warmup = 20,
     [double]$Wait = 150,     # 머리카락(그룸)이 다 올라오는 데 1~2분 — 짧으면 머리가 빠진 채 찍힘
     [double]$Exposure = 0,
     [switch]$Lineup,
     [switch]$FaceOnly,
+    [int]$Turn = 0,          # >0: 상반신을 한 바퀴 돌려 N장 (FPG_Pilot_<이름>_turn_00.png …) — 턴테이블 (D-45 3차)
     [int]$TimeoutSec = 1800
 )
 $ErrorActionPreference = 'Stop'
@@ -36,6 +38,7 @@ function Invoke-Capture([string]$TargetList) {
     $env:FPG_CAP_WAIT = "$Wait"
     $env:FPG_CAP_EV = "$Exposure"
     $env:FPG_CAP_FACEONLY = $(if ($FaceOnly) { '1' } else { '0' })
+    $env:FPG_CAP_TURN = "$Turn"
     $ArgList = @("`"$UProject`"", '/Engine/Maps/Entry', "-ExecCmds=`"py $Script`"", '-LiveCoding=false',
                  '-unattended', '-nosplash', '-log=FPGPilotCapture.log')
     $Proc = Start-Process -FilePath $Exe -ArgumentList $ArgList -PassThru
@@ -51,7 +54,7 @@ if ($List) {
     Invoke-Capture $List
 } else {
     foreach ($Cs in $Pilots) {
-        Invoke-Capture "$Cs=/Game/FPG/Characters/Pilots/MHC_$Cs.MHC_$Cs"
+        Invoke-Capture "$Cs=$Root/MHC_$Cs.MHC_$Cs"
     }
 }
 

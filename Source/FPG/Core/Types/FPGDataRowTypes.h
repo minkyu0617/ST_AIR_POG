@@ -453,3 +453,134 @@ struct FFPGSquadronPresetRow : public FTableRowBase
 	/** 가상 부대원 콜사인 `A;B;C` — 첫 번째가 부대장 */
 	UPROPERTY(EditAnywhere) FString Members;
 };
+
+/**
+ * DT_Scenario.csv — 시나리오 모드 미션 (D-42, docs/19). 막(Act)·순서(Order) 순으로 해금됩니다.
+ * 목록 문자열은 `;` 로 나눕니다. 수치는 밸런스 값이라 코드에 두지 않습니다 (P5).
+ */
+USTRUCT(BlueprintType)
+struct FFPGScenarioRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	/** 1~3 */
+	UPROPERTY(EditAnywhere) int32 Act = 1;
+	/** 막 안 순서 1~ */
+	UPROPERTY(EditAnywhere) int32 Order = 1;
+	UPROPERTY(EditAnywhere) FString ActTitle;
+	UPROPERTY(EditAnywhere) FString Title;
+	/** DT_MapLayout 의 MapId */
+	UPROPERTY(EditAnywhere) FName MapId;
+	/** Destroy · Survive · Boss · Reach · Defend */
+	UPROPERTY(EditAnywhere) FName Objective;
+	/** 0 = 제한 없음. 넘기면 실패 (생존·방어는 SurviveSec 이 곧 목표) */
+	UPROPERTY(EditAnywhere) float TimeLimitSec = 0.f;
+	UPROPERTY(EditAnywhere) float SurviveSec = 0.f;
+	UPROPERTY(EditAnywhere) int32 Lives = 3;
+	/** DT_Team 행 순서 — 플레이어·윙맨 / 적 */
+	UPROPERTY(EditAnywhere) int32 AllyTeam = 1;
+	UPROPERTY(EditAnywhere) int32 EnemyTeam = 0;
+	/** DT_ScenarioCast ID `;` — 윙맨 */
+	UPROPERTY(EditAnywhere) FString Wingmen;
+	/** 이름 있는 적 (DT_ScenarioCast) — 첫 파상부터 순서대로 이 이름을 씁니다 */
+	UPROPERTY(EditAnywhere) FString EnemyCast;
+	/** 이름 없는 적 기체 `;` (돌아가며) */
+	UPROPERTY(EditAnywhere) FString EnemyAircraft;
+	/** DT_Paint — 비우면 기본 도장 */
+	UPROPERTY(EditAnywhere) FName EnemyPaint;
+	/** 이름 없는 적의 이름표 (ASCII) — TARGET-3 */
+	UPROPERTY(EditAnywhere) FString EnemyName;
+	/** 적 체력 = 기체 BaseHP × % / 100 */
+	UPROPERTY(EditAnywhere) float EnemyHpPct = 100.f;
+	/** 파상별 적 수 `3;3;4`. 생존·방어는 마지막 파상을 반복합니다 */
+	UPROPERTY(EditAnywhere) FString Waves;
+	/** 에이스 (DT_ScenarioCast) — Boss 목표에서 이 적을 격추하면 성공 */
+	UPROPERTY(EditAnywhere) FName BossCast;
+	/** 비우면 BossCast 조종사의 짝 기체 (DT_Pilot.PairAircraft) */
+	UPROPERTY(EditAnywhere) FName BossAircraft;
+	UPROPERTY(EditAnywhere) float BossHpPct = 100.f;
+	/** 에이스가 함께 나오는 파상 (1부터) */
+	UPROPERTY(EditAnywhere) int32 BossWave = 1;
+	/** 돌파 링 개수 (Reach) */
+	UPROPERTY(EditAnywhere) int32 RingCount = 0;
+	/** 방어 거점 체력 (Defend) */
+	UPROPERTY(EditAnywhere) float DefendHP = 0.f;
+	/** 첫 클리어 보너스 (P8 — XP·Sky Coin 만) */
+	UPROPERTY(EditAnywhere) int32 FirstClearXp = 0;
+	UPROPERTY(EditAnywhere) int32 FirstClearCoin = 0;
+	/** 목표 한 줄 (브리핑·목표 패널) */
+	UPROPERTY(EditAnywhere) FString Summary;
+	/** 이 미션을 깨면 주인공(잭)이 받는 계급 — 비우면 진급 없음 (D-42 개편, 이야기용 글자 · 스탯 없음 P8) */
+	UPROPERTY(EditAnywhere) FString Rank;
+	/** 이 미션을 깨면 받는 훈장 — 비우면 없음 */
+	UPROPERTY(EditAnywhere) FString Medal;
+};
+
+/**
+ * DT_ScenarioFaction.csv — 시나리오 첫 화면에서 고르는 소속 부대 (D-44). 행 ID = HAWKS · EAGLES.
+ * 고른 행이 "우리"({ALLY}…), 다른 행이 "라이벌"({RIVAL}…)이 됩니다. 시나리오 문구의 토큰을 이 표로 바꿉니다.
+ */
+USTRUCT(BlueprintType)
+struct FFPGScenarioFactionRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	/** 선택 화면 순서 */
+	UPROPERTY(EditAnywhere) int32 Order = 0;
+	/** {ALLY} / {RIVAL} — 부대 이름 (ASCII) */
+	UPROPERTY(EditAnywhere) FString Unit;
+	/** {ALLY_CS} / {RIVAL_CS} — 무전 콜사인 앞부분 (ASCII, "EAGLE 2") */
+	UPROPERTY(EditAnywhere) FString Callsign;
+	/** {ALLY_NATION} / {RIVAL_NATION} — 소속 진영 */
+	UPROPERTY(EditAnywhere) FString Nation;
+	/** {ALLY_BIRD} / {RIVAL_BIRD} — 부대 상징 새 */
+	UPROPERTY(EditAnywhere) FString Bird;
+	/** DT_Squadron — 이 부대 인물들의 꼬리 엠블럼 */
+	UPROPERTY(EditAnywhere) FName Squadron;
+	/** RRGGBB — 선택 화면 강조색 */
+	UPROPERTY(EditAnywhere) FString Color;
+	/** 선택 화면 설명 */
+	UPROPERTY(EditAnywhere) FString Summary;
+};
+
+/** DT_ScenarioCast.csv — 시나리오 등장인물 (D-42). PilotId 는 메타휴먼 조종사 모델이 있는 인물만 (임시 대역 포함). */
+USTRUCT(BlueprintType)
+struct FFPGScenarioCastRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	/** 한글 이름 (비면 콜사인만) */
+	UPROPERTY(EditAnywhere) FString Name;
+	/** ASCII — 이름표·자막 머리 */
+	UPROPERTY(EditAnywhere) FString Callsign;
+	/** ALLY(플레이어 부대) · RIVAL(라이벌 부대) · ALLY_HQ · RIVAL_HQ · SERAK · NONE (D-44 — 어느 쪽이 HAWKS 인지는 플레이어가 고름) */
+	UPROPERTY(EditAnywhere) FName Faction;
+	UPROPERTY(EditAnywhere) FString Title;
+	/** RRGGBB — 자막 화자 색 */
+	UPROPERTY(EditAnywhere) FString Color;
+	/** DT_Pilot (비행하는 인물) */
+	UPROPERTY(EditAnywhere) FName PilotId;
+	/** DT_Squadron — 꼬리 엠블럼. ALLY·RIVAL 인물은 비우고 DT_ScenarioFaction 의 Squadron 을 씀 (D-44) */
+	UPROPERTY(EditAnywhere) FName Squadron;
+	/** DT_TeamRole — 부대 안 역할 (1군·2군이 역할 5종씩, D-42 개편). 지금은 표시·기획용 */
+	UPROPERTY(EditAnywhere) FName Role;
+	/** DT_Aircraft — 윙맨·적으로 날 때의 기체. 비우면 PilotId 의 짝 기체, 그것도 없으면 FALCON */
+	UPROPERTY(EditAnywhere) FName Aircraft;
+};
+
+/**
+ * DT_ScenarioLine.csv — 브리핑·컷신·무전 대사 한 줄 (D-42). 같은 미션·같은 Trigger 안에서는 CSV 순서대로 나옵니다.
+ * Trigger: Briefing · Intro · Start · Wave2 · Wave3 · Boss · Half · Danger · Ally · Win · Lose · Outro
+ * Text 의 {PLAYER} 는 플레이어 콜사인으로 바뀝니다.
+ */
+USTRUCT(BlueprintType)
+struct FFPGScenarioLineRow : public FTableRowBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere) FName MissionId;
+	UPROPERTY(EditAnywhere) FName Trigger;
+	/** DT_ScenarioCast */
+	UPROPERTY(EditAnywhere) FName Speaker;
+	UPROPERTY(EditAnywhere) FString Text;
+};

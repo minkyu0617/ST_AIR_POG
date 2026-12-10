@@ -7,6 +7,7 @@
 #include "Combat/FPGHealthComponent.h"
 #include "Core/Services/FPGDataRegistry.h"
 #include "Flight/FPGAircraftPawn.h"
+#include "Flight/FPGAircraftAudio.h"
 #include "Flight/FlightMovementComponent.h"
 #include "Items/FPGItemVisuals.h"
 
@@ -221,6 +222,10 @@ void UFPGLoadoutComponent::ResetForRespawn()
 	Selected = GunSlot;
 	SealedUntil = FlareUntil = BlindUntil = BuffUntil = HealUntil = -1.f;
 	for (float& W : WarnUntil) { W = -1.f; }
+	LockTarget.Reset();
+	LockCandidate.Reset();
+	LockProgress = 0.f;
+	LastActivatedItem = NAME_None;
 	History.Reset();
 	LastHitBy.Reset();
 	LastHitItem = NAME_None;
@@ -274,7 +279,21 @@ float UFPGLoadoutComponent::DealDamage(AActor* Victim, float Amount, AActor* Att
 		VL->LastHitAt = VL->GetWorld() ? VL->GetWorld()->GetTimeSeconds() : 0.f;
 		VL->LastHitItem = ItemId;
 	}
+	const bool bWasAlive = !P->GetHealth()->IsDead();
 	const float Applied = P->GetHealth()->ApplyCombatDamage(Amount, Attacker);
+	// 명중·격추 표시용 (D-54) — 쏜 쪽 HUD 의 흰 X · 빨간 X
+	if (Applied > 0.f && P != Attacker)
+	{
+		if (const AFPGAircraftPawn* AP = Cast<AFPGAircraftPawn>(Attacker))
+		{
+			if (UFPGLoadoutComponent* AL = AP->GetLoadout())
+			{
+				const float T = AL->Now();
+				AL->LastHitDealtAt = T;
+				if (bWasAlive && P->GetHealth()->IsDead()) { AL->LastKillAt = T; }
+			}
+		}
+	}
 	if (UFPGMatchStats* S = UFPGMatchStats::Get(P))
 	{
 		if (Applied > 0.f)
@@ -390,7 +409,15 @@ void UFPGLoadoutComponent::ActivateEffect(int32 Slot, FName ItemId, const FFPGIt
 		HealUntil = Now() + Row.Duration;
 		break;
 	case EFPGItemEffect::Shield:
-		if (GetPawn() && GetPawn()->GetHealth()) { GetPawn()->GetHealth()->GrantShield(Row.Duration); }
+		if (GetPawn() && GetPawn()->GetHealth())
+		{
+			GetPawn()->GetHealth()->GrantShield(Row.Duration);
+			// 기체를 감싸는 청색 반투명 구 (D-54) — 화면 효과만
+			if (AFPGFx* Bubble = AFPGFx::Bubble(GetWorld(), GetPawn()->GetActorLocation(), 2600.f, FPGItemVisuals::Hex(TEXT("5CC8FF")) * FLinearColor(1, 1, 1, 0.22f), Row.Duration))
+			{
+				Bubble->Follow(GetPawn());
+			}
+		}
 		break;
 	case EFPGItemEffect::SpeedBuff:  UseSpeedBuff(Row); break;
 	case EFPGItemEffect::Smoke:      UseSmoke(Row); break;
@@ -405,6 +432,99 @@ void UFPGLoadoutComponent::ActivateEffect(int32 Slot, FName ItemId, const FFPGIt
 		break;
 	default:
 		break;
+	}
+
+	// 발현 표시 (D-54) — HUD 가 이름 띠·슬롯 번쩍에 씁니다. 공격 아이템은 화면도 살짝 흔듭니다.
+	if (Slot != GunSlot)
+	{
+		LastActivatedItem = ItemId;
+		LastActivatedAt = Now();
+		LastActivatedSlot = Slot;
+		const EFPGItemEffect E = FPGItems::EffectOf(Row);
+		float Kick = 0.f;
+		switch (E)
+		{
+		case EFPGItemEffect::Rail:       Kick = 1.f; break;
+		case EFPGItemEffect::ChargeBeam: Kick = 0.8f; break;
+		case EFPGItemEffect::Warhead:    Kick = 0.6f; break;
+		case EFPGItemEffect::Emp:        Kick = 0.5f; break;
+		case EFPGItemEffect::Projectile:
+		case EFPGItemEffect::Flak:       Kick = 0.35f; break;
+		default: break;
+		}
+		if (Kick > 0.f && GetPawn()) { GetPawn()->AddCameraKick(Kick); }
+	}
+}
+
+bool UFPGLoadoutComponent::IsHealing() const
+{
+	return Now() < HealUntil;
+}
+
+void UFPGLoadoutComponent::TickLock(float DeltaTime)
+{
+	AActor* Prev = LockTarget.Get();
+	LockTarget.Reset();
+	bLockWeaponSelected = false;
+
+	const FFPGItemRow* Row = (Slots.IsValidIndex(Selected) && !Slots[Selected].IsEmpty()) ? RowOf(Slots[Selected].ItemId) : nullptr;
+	if (Row)
+	{
+		const EFPGItemEffect E = FPGItems::EffectOf(*Row);
+		bLockWeaponSelected = ((E == EFPGItemEffect::Projectile || E == EFPGItemEffect::Flak) && Row->RequiresLockOn) || E == EFPGItemEffect::Drones;
+	}
+	if (!bLockWeaponSelected)
+	{
+		LockCandidate.Reset();
+		LockProgress = 0.f;
+		LockMissedFor = 0.f;
+		return;
+	}
+
+	LockConeDeg = FPGItems::Combat(this, TEXT("LOCK_CONE_DEG"), 30.f) + (HasPerk(TEXT("MISSILE_PLUS")) ? FPGItems::Combat(this, TEXT("MISSILE_PLUS_CONE_DEG"), 10.f) : 0.f);
+	// 카트라이더 식 록온 (D-54) — 원뿔 안 대상을 LOCK_ACQUIRE_SEC 동안 붙잡아야 완료. 0 이면 예전처럼 즉시.
+	const float Acquire = FPGItems::Combat(this, TEXT("LOCK_ACQUIRE_SEC"), 0.8f);
+	const float Grace = FPGItems::Combat(this, TEXT("LOCK_GRACE_SEC"), 0.3f);
+	AFPGAircraftPawn* Cand = FindLockTarget(Row->Range);
+	if (Cand)
+	{
+		if (Cand != LockCandidate.Get()) { LockCandidate = Cand; LockProgress = 0.f; }
+		LockProgress = Acquire > 0.f ? FMath::Min(1.f, LockProgress + DeltaTime / Acquire) : 1.f;
+		LockMissedFor = 0.f;
+	}
+	else if (LockCandidate.IsValid() && LockProgress < 1.f && (LockMissedFor += DeltaTime) <= Grace)
+	{
+		// 조여드는 중에 원뿔 밖으로 잠깐 나감 — 진행은 멈춘 채로 기다립니다
+	}
+	else
+	{
+		LockCandidate.Reset();
+		LockProgress = 0.f;
+		LockMissedFor = 0.f;
+	}
+
+	if (AActor* C = LockCandidate.Get())
+	{
+		if (LockProgress >= 1.f) { LockTarget = C; }
+		// 추적이 시작되면 상대에게 W1 경고 — 조여드는 시간이 곧 상대의 반응 시간 (§6.7 원칙1)
+		if (AFPGAircraftPawn* CP = Cast<AFPGAircraftPawn>(C))
+		{
+			if (UFPGLoadoutComponent* CL = CP->GetLoadout()) { CL->Warn(EFPGWarn::Lock, 0.25f); }
+		}
+	}
+
+	// 록온 완료 상태에서 잃음 — 까닭을 남깁니다 (HUD "놓침")
+	if (Prev && !LockTarget.IsValid())
+	{
+		const AFPGAircraftPawn* PP = Cast<AFPGAircraftPawn>(Prev);
+		const UFPGLoadoutComponent* PL = PP ? PP->GetLoadout() : nullptr;
+		const bool bDead = PP && PP->GetHealth() && PP->GetHealth()->IsDead();
+		if (!bDead)
+		{
+			LockLoss.At = Now();
+			LockLoss.Where = Prev->GetActorLocation();
+			LockLoss.Reason = (PL && PL->IsFlaring()) ? TEXT("플레어") : (IsBlinded() ? TEXT("연막") : TEXT("범위 밖"));
+		}
 	}
 }
 
@@ -445,7 +565,9 @@ void UFPGLoadoutComponent::FireGun(const FFPGItemRow& Row)
 {
 	AFPGAircraftPawn* Me = GetPawn();
 	if (!Me) { return; }
-	const float Spread = FPGItems::Combat(this, TEXT("GUN_SPREAD_DEG"), 1.2f);
+	// 조준경(우클릭) — 탄퍼짐 −40% (docs/06 §6.2, D-54)
+	const float Spread = FPGItems::Combat(this, TEXT("GUN_SPREAD_DEG"), 1.2f)
+		* (bAiming ? FPGItems::Combat(this, TEXT("GUN_AIM_SPREAD_MULT"), 0.6f) : 1.f);
 	const float HitRadius = FPGItems::Combat(this, TEXT("GUN_HIT_RADIUS_M"), 7.f) * 100.f;
 	const FVector Start = Me->GetActorLocation() + Me->GetActorForwardVector() * 300.f;
 	const FVector Dir = FMath::VRandCone(Me->GetActorForwardVector(), FMath::DegreesToRadians(Spread));
@@ -462,12 +584,24 @@ void UFPGLoadoutComponent::FireGun(const FFPGItemRow& Row)
 	// GUN_PLUS (Vex) — 기총 피해 ×1.3
 	const float GunDmg = Row.Damage * (HasPerk(TEXT("GUN_PLUS")) ? FPGItems::Combat(this, TEXT("GUN_PLUS_DAMAGE_MULT"), 1.3f) : 1.f);
 	if (Hit) { DealDamage(Hit, GunDmg, Me, VulcanId); }
+	if (UFPGAircraftAudioComponent* Sfx = UFPGAircraftAudioComponent::Of(Me)) { Sfx->OnGunFired(); }
 
-	// 예광탄 — 셋 중 하나만 (액터 수 절약)
-	static int32 Counter = 0;
-	if ((++Counter % 3) == 0 || Hit)
+	// 발사 연출 (D-54) — 기수 섬광 매 발 + 앞으로 날아가는 짧은 예광탄 + 명중 불꽃. 판정 없음.
+	const FVector Vel = Me->GetFlightMovement() ? Me->GetFlightMovement()->GetStateSnapshot().Velocity : FVector::ZeroVector;
+	if (AFPGFx* Muzzle = AFPGFx::Flash(GetWorld(), Start, 320.f, FPGItemVisuals::Hex(TEXT("FFE7A8")) * 14.f, 0.05f))
 	{
-		AFPGFx::Beam(GetWorld(), Start, Start + Dir * FMath::Min(HitDist, 60000.f), FPGItemVisuals::Hex(TEXT("FFD27A")) * 6.f, 25.f, 0.06f);
+		Muzzle->SetDrift(Vel, 0.f);
+	}
+	const float TracerSpeed = FMath::Max(Row.ProjectileSpeed, 50000.f);
+	const float TracerLife = FMath::Clamp(FMath::Min(HitDist, 60000.f) / TracerSpeed, 0.05f, 0.35f);
+	if (AFPGFx* Tracer = AFPGFx::Beam(GetWorld(), Start, Start + Dir * 6000.f, FPGItemVisuals::Hex(TEXT("FFD27A")) * 8.f, 30.f, TracerLife))
+	{
+		Tracer->SetDrift(Dir * TracerSpeed + Vel, 0.f);
+		Tracer->SetHold();
+	}
+	if (Hit)
+	{
+		AFPGFx::Flash(GetWorld(), Start + Dir * HitDist, 700.f, FPGItemVisuals::Hex(TEXT("FFB35C")) * 16.f, 0.12f);
 	}
 }
 
@@ -477,7 +611,9 @@ void UFPGLoadoutComponent::FireProjectile(FName ItemId, const FFPGItemRow& Row)
 	if (!Me || !GetWorld()) { return; }
 	// GUIDED_ROCKETS (Raptor) — 로켓 포드도 약유도
 	const bool bGuidedRockets = !Row.RequiresLockOn && HasPerk(TEXT("GUIDED_ROCKETS"));
-	AActor* Target = (Row.RequiresLockOn || bGuidedRockets) ? FindLockTarget(Row.Range) : nullptr;
+	// 유도 무기는 록온을 마친 대상만 쫓습니다 (D-54) — 다 조여지기 전에 쏘면 무유도로 직진.
+	// 약유도 로켓(Raptor 특성)은 록온 없이 원뿔 안 대상을 바로 씁니다.
+	AActor* Target = Row.RequiresLockOn ? LockTarget.Get() : (bGuidedRockets ? FindLockTarget(Row.Range) : nullptr);
 	const bool bMissile = Row.RequiresLockOn;
 	const int32 Count = bMissile ? 1 : FMath::Max(1, FMath::RoundToInt(FPGItems::Combat(this, TEXT("ROCKET_BURST_COUNT"), 8.f)));
 	const float Spread = bMissile ? 0.f : FPGItems::Combat(this, TEXT("ROCKET_SPREAD_DEG"), 2.5f);
@@ -498,6 +634,8 @@ void UFPGLoadoutComponent::FireProjectile(FName ItemId, const FFPGItemRow& Row)
 			Proj->Launch(Me, Target, ItemId, Row.Damage, Row.ProjectileSpeed + Own, Row.Range, Turn, Fuse, bMissile);
 		}
 	}
+	// 미사일·로켓 포드 — 발사음 한 번 (로켓 8발도 한 번)
+	if (UFPGAircraftAudioComponent* Sfx = UFPGAircraftAudioComponent::Of(Me)) { Sfx->OnMissileFired(); }
 }
 
 void UFPGLoadoutComponent::FireBurstProjectile(FName ItemId, const FFPGItemRow& Row, bool bWarhead)
@@ -506,7 +644,7 @@ void UFPGLoadoutComponent::FireBurstProjectile(FName ItemId, const FFPGItemRow& 
 	if (!Me || !GetWorld()) { return; }
 	// 헤일스톰: 유도 없음, 느리고 큼, 닿거나 다시 누르면 반경 Row.Radius 폭발(아군 포함).
 	// 이지스: 락온 대상이 있으면 유도, 적 근처(FLAK_FUSE_M)에서 터져 반경 Row.Radius 안 적에게 피해.
-	AActor* Target = Row.RequiresLockOn ? FindLockTarget(Row.Range) : nullptr;
+	AActor* Target = Row.RequiresLockOn ? LockTarget.Get() : nullptr;
 	const float Turn = Target ? FPGItems::Combat(this, TEXT("MISSILE_TURN_DEG_PER_SEC"), 80.f) : 0.f;
 	const float Fuse = FPGItems::Combat(this, bWarhead ? TEXT("WARHEAD_FUSE_M") : TEXT("FLAK_FUSE_M"), bWarhead ? 25.f : 60.f) * 100.f;
 	const float Own = Me->GetFlightMovement() ? Me->GetFlightMovement()->GetSpeed() : 0.f;
@@ -523,6 +661,7 @@ void UFPGLoadoutComponent::FireBurstProjectile(FName ItemId, const FFPGItemRow& 
 			LiveWarhead = Proj;
 		}
 	}
+	if (UFPGAircraftAudioComponent* Sfx = UFPGAircraftAudioComponent::Of(Me)) { Sfx->OnMissileFired(); }
 }
 
 void UFPGLoadoutComponent::FireBeam(FName ItemId, const FFPGItemRow& Row, bool bPierce)
@@ -553,6 +692,18 @@ void UFPGLoadoutComponent::FireBeam(FName ItemId, const FFPGItemRow& Row, bool b
 	AFPGFx::Beam(GetWorld(), Start, Start + Dir * End,
 		bLaser ? FPGItemVisuals::Hex(TEXT("FF4D5E")) * 10.f : FPGItemVisuals::Hex(TEXT("5CE8FF")) * 10.f,
 		bLaser ? 220.f : 140.f, bLaser ? 0.35f : 0.25f);
+
+	// 발사 연출 (D-54) — 기수 섬광 · 레일건은 빔 둘레로 퍼지는 고리 셋
+	// 조종석 카메라 바로 앞이라 크게 하면 화면을 덮습니다 (1차 촬영) — 작게, 기수보다 앞에
+	AFPGFx::Flash(GetWorld(), Start + Dir * 600.f, bLaser ? 520.f : 420.f, (bLaser ? FPGItemVisuals::Hex(TEXT("FF4D5E")) : FPGItemVisuals::Hex(TEXT("5CE8FF"))) * 8.f, 0.12f);
+	if (!bLaser)
+	{
+		for (int32 i = 1; i <= 3; ++i)
+		{
+			AFPGFx::Burst(GetWorld(), Start + Dir * FMath::Min(End, 30000.f) * (0.18f * i), 1400.f + 500.f * i,
+				FPGItemVisuals::Hex(TEXT("5CE8FF")) * FLinearColor(1, 1, 1, 0.5f), 0.45f + 0.1f * i);
+		}
+	}
 
 	// 레일건 반동 — 자기 속도 감소 (docs/06 A7)
 	if (!bLaser) { Me->ScaleSpeed(FPGItems::Combat(this, TEXT("RAIL_SELF_SPEED_MULT"), 0.7f)); }
@@ -644,10 +795,19 @@ void UFPGLoadoutComponent::UseFlare(const FFPGItemRow& Row)
 	{
 		if (It->GetTarget() == Me) { It->Disperse(); ++Broken; }
 	}
-	for (int32 i = 0; i < 3; ++i)
+	if (UFPGAircraftAudioComponent* Sfx = UFPGAircraftAudioComponent::Of(Me)) { Sfx->OnFlare(); }
+	// 양옆 아래로 떨어지는 불꽃 8개 (D-54) — 기체 속도의 절반으로 따라오다 뒤로 처지며 떨어짐. 판정 없음.
+	const FVector MyVel = Me->GetFlightMovement() ? Me->GetFlightMovement()->GetStateSnapshot().Velocity : FVector::ZeroVector;
+	for (int32 i = 0; i < 8; ++i)
 	{
-		AFPGFx::Flash(GetWorld(), Me->GetActorLocation() - Me->GetActorForwardVector() * (1500.f + 900.f * i) + FMath::VRand() * 500.f,
-			700.f, FPGItemVisuals::Hex(TEXT("FFB35C")) * 14.f, 1.2f);
+		const float Side = (i % 2 == 0) ? 1.f : -1.f;
+		const FVector Out = Me->GetActorRightVector() * Side * FMath::FRandRange(1500.f, 3600.f) - Me->GetActorUpVector() * FMath::FRandRange(400.f, 1400.f);
+		if (AFPGFx* F = AFPGFx::Flash(GetWorld(), Me->GetActorLocation() - Me->GetActorForwardVector() * 600.f, 520.f,
+			FPGItemVisuals::Hex(TEXT("FFB35C")) * 18.f, 1.4f + 0.08f * i))
+		{
+			F->SetDrift(MyVel * 0.55f + Out, 1800.f);
+			F->SetHold();
+		}
 	}
 	if (UFPGMatchStats* S = UFPGMatchStats::Get(this))
 	{
@@ -693,6 +853,7 @@ void UFPGLoadoutComponent::UseRewind(const FFPGItemRow& Row)
 	const float Want = Now() - Row.Duration;
 	const FSample* Pick = &History[0];
 	for (const FSample& S : History) { if (S.Time <= Want) { Pick = &S; } }
+	AFPGFx::Burst(GetWorld(), Me->GetActorLocation(), 3000.f, FLinearColor(0.79f, 0.64f, 1.f, 0.5f), 0.6f);   // 떠난 자리 (D-54)
 	Me->TeleportAircraft(Pick->Location, Pick->Rotation);
 	AFPGFx::Burst(GetWorld(), Pick->Location, 3000.f, FLinearColor(0.79f, 0.64f, 1.f, 0.5f), 0.6f);
 }
@@ -708,25 +869,39 @@ void UFPGLoadoutComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 	if (!Me) { return; }
 	const float T = Now();
 
-	// 락온 대상 (선택 슬롯이 유도 무기일 때) — 상대에게 W1 경고
-	LockTarget.Reset();
-	if (Slots.IsValidIndex(Selected) && !Slots[Selected].IsEmpty())
-	{
-		if (const FFPGItemRow* Row = RowOf(Slots[Selected].ItemId))
-		{
-			const EFPGItemEffect E = FPGItems::EffectOf(*Row);
-			if ((E == EFPGItemEffect::Projectile && Row->RequiresLockOn) || E == EFPGItemEffect::Drones)
-			{
-				if (AFPGAircraftPawn* L = FindLockTarget(Row->Range))
-				{
-					LockTarget = L;
-					if (UFPGLoadoutComponent* LL = L->GetLoadout()) { LL->Warn(EFPGWarn::Lock, 0.25f); }
-				}
-			}
-		}
-	}
+	// 록온 추적 (선택 슬롯이 유도 무기일 때) — 상대에게 W1 경고 (D-54)
+	TickLock(DeltaTime);
 
 	if (!Me->HasAuthority()) { return; }
+
+	// 화면 효과 (D-54) — 레이저 충전 빛 공 · 수리 초록 고리. 판정 없음.
+	if (T >= NextChargeFx)
+	{
+		for (const FFPGSlotState& S : Slots)
+		{
+			if (S.IsEmpty() || S.ChargeUntil < 0.f) { continue; }
+			const FFPGItemRow* Row = RowOf(S.ItemId);
+			if (!Row) { continue; }
+			const EFPGItemEffect E = FPGItems::EffectOf(*Row);
+			if (E != EFPGItemEffect::ChargeBeam && E != EFPGItemEffect::Rail) { continue; }
+			const float Total = FMath::Max(E == EFPGItemEffect::ChargeBeam ? Row->Duration : Row->WarnBeforeFire, 0.05f);
+			const float K = FMath::Clamp(1.f - (S.ChargeUntil - T) / Total, 0.f, 1.f);
+			if (AFPGFx* Glow = AFPGFx::Flash(GetWorld(), Me->GetActorLocation() + Me->GetActorForwardVector() * 700.f, 300.f + 900.f * K,
+				(E == EFPGItemEffect::ChargeBeam ? FPGItemVisuals::Hex(TEXT("FF4D5E")) : FPGItemVisuals::Hex(TEXT("5CE8FF"))) * (6.f + 10.f * K), 0.12f))
+			{
+				Glow->Follow(Me, Me->GetActorForwardVector() * 700.f);
+			}
+		}
+		NextChargeFx = T + 0.08f;
+	}
+	if (T < HealUntil && T >= NextHealFx)
+	{
+		if (AFPGFx* Ring = AFPGFx::Burst(GetWorld(), Me->GetActorLocation(), 2400.f, FPGItemVisuals::Hex(TEXT("4BE3C1")) * FLinearColor(1, 1, 1, 0.35f), 0.7f))
+		{
+			Ring->Follow(Me);
+		}
+		NextHealFx = T + 0.5f;
+	}
 
 	// 충전·경고가 끝난 슬롯 발사 + 그동안 상대에게 W2·W3 경고
 	for (int32 i = 0; i < Slots.Num(); ++i)

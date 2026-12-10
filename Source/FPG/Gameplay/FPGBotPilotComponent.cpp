@@ -1,5 +1,6 @@
 #include "Gameplay/FPGBotPilotComponent.h"
 #include "Gameplay/FPGTeamMatchDirector.h"
+#include "Gameplay/FPGSignals.h"
 #include "Core/FPGActorIterator.h"
 
 #include "Gameplay/FPGItemRules.h"
@@ -38,6 +39,7 @@ const TCHAR* UFPGBotPilotComponent::GetGoalName() const
 	case EGoal::Repair: return TEXT("정비소");
 	case EGoal::Fight:  return TEXT("교전");
 	case EGoal::Objective: return bObjectiveAttack ? TEXT("거점 공격") : TEXT("거점 수비");
+	case EGoal::Signal: return TEXT("신호 대응");
 	default:            return TEXT("순찰");
 	}
 }
@@ -54,6 +56,51 @@ void UFPGBotPilotComponent::SetObjective(const FVector& Location, double Radius,
 	ObjectiveLocation = Location;
 	ObjectiveRadius = Radius;
 	ReplanIn = 0.f;
+}
+
+void UFPGBotPilotComponent::SetSignalOrder(EFPGSignal Kind, const FVector& Location, AActor* Target, float Seconds)
+{
+	SignalKind = static_cast<uint8>(Kind);
+	SignalLocation = Location;
+	SignalTarget = Target;
+	SignalUntil = (GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f) + Seconds;
+	ReplanIn = 0.f;
+}
+
+bool UFPGBotPilotComponent::ApplySignalGoal(const FVector& Loc, float Now)
+{
+	if (Now >= SignalUntil) { return false; }
+	const EFPGSignal Kind = static_cast<EFPGSignal>(SignalKind);
+	const AActor* T = SignalTarget.Get();
+	const FVector Point = T ? T->GetActorLocation() : SignalLocation;
+	const float Reach = Tune(TEXT("SIGNAL_REACH_RADIUS_M"), 300.f) * M;
+
+	if (Kind == EFPGSignal::Danger)
+	{
+		// 위험 — 그 지점 근처에 있으면 반대쪽으로 물러납니다. 충분히 멀면 신호를 끝냅니다.
+		const float Retreat = Tune(TEXT("SIGNAL_DANGER_RETREAT_M"), 2500.f) * M;
+		const FVector Away = (Loc - Point).GetSafeNormal2D();
+		if (FVector::Dist2D(Loc, Point) > Retreat || Away.IsNearlyZero()) { SignalUntil = -1.f; return false; }
+		Goal = EGoal::Signal;
+		GoalLocation = Point + Away * Retreat * 1.2f + FVector(0, 0, Loc.Z - Point.Z);
+		GoalRadius = Reach;
+		return true;
+	}
+	if (Kind == EFPGSignal::Assist && !T) { SignalUntil = -1.f; return false; }
+
+	Goal = EGoal::Signal;
+	GoalRadius = Reach;
+	if (FVector::Dist(Loc, Point) < Reach * 2.f)
+	{
+		// 도착 — 그 지점(보낸 사람) 둘레를 돕니다
+		const float A = Now * 0.35f + float(GetTypeHash(GetOwner()->GetName()) % 628) * 0.01f;
+		GoalLocation = Point + FVector(FMath::Cos(A), FMath::Sin(A), 0.f) * Reach;
+	}
+	else
+	{
+		GoalLocation = Point;
+	}
+	return true;
 }
 
 void UFPGBotPilotComponent::ResetForRespawn()
@@ -104,9 +151,24 @@ void UFPGBotPilotComponent::Replan()
 			}
 		}
 	}
+	// 팀 신호 (D-50) — 아군이 "공격" 으로 찍은 적은 거리와 관계없이 먼저 쫓습니다.
+	if (Now < SignalUntil && static_cast<EFPGSignal>(SignalKind) == EFPGSignal::Attack && !bFinalApproach)
+	{
+		AFPGAircraftPawn* Marked = Cast<AFPGAircraftPawn>(SignalTarget.Get());
+		if (Marked && Marked->GetHealth() && !Marked->GetHealth()->IsDead() && !Marked->IsHidden() && !UFPGLoadoutComponent::AreAllies(Me, Marked))
+		{
+			Best = Marked;
+		}
+		else if (SignalTarget.IsValid())
+		{
+			SignalUntil = -1.f;   // 찍은 적이 격추됨 — 명령 끝
+		}
+	}
 	Enemy = Best;
 
 	if (Best) { Goal = EGoal::Fight; return; }
+
+	if (ApplySignalGoal(Loc, Now)) { return; }
 
 	// ── 팀전 목표 (D-37) — 공격조는 상대 거점 링 한가운데로, 수비조는 우리 거점 둘레를 돕니다 ──
 	if (bHasObjective)

@@ -10,12 +10,16 @@
 #include "FPGHUD.generated.h"
 
 class UFPGHudWidget;
+class UFPGCockpitFrameWidget;
 class UFPGCountdownWidget;
 class UFPGPauseWidget;
 class UFPGResultsWidget;
 class UFPGScreenWidget;
 class UFPGTeamHudWidget;
 class UFPGTutorialWidget;
+class UFPGScenarioHudWidget;
+class UFPGFullMapWidget;
+enum class EFPGSignal : uint8;
 
 UCLASS()
 class FPG_API AFPGHUD : public AFPGDebugHUD
@@ -30,9 +34,25 @@ public:
 	/** 5:5 팀전 판 정보 화면 (AFPGTeamMatchDirector 가 경기를 시작할 때 부름). */
 	void ShowTeamHud();
 
+	/** 시나리오 미션 화면 — 목표 · 무전 · 컷신 (AFPGScenarioDirector 가 미션을 시작할 때 부름, D-42). */
+	void ShowScenarioHud();
+
 	/** ESC — 일시정지 메뉴 (docs/09 §9.1). 로딩 중·결과 화면에서는 무시합니다. */
 	void TogglePauseMenu();
 	bool IsPauseMenuOpen() const { return PauseWidget != nullptr; }
+
+	// ── 전체 지도 (M, D-50) ──
+	void ToggleFullMap();
+	void CloseFullMap();
+	bool IsFullMapOpen() const { return FullMapWidget != nullptr; }
+
+	// ── 팀 신호 (D-50) — 지도가 열려 있으면 지도 커서, 아니면 조준선 앞 ──
+	/** G 누름 — 신호 휠 열기. */
+	void BeginSignal();
+	/** G 뗌 — 고른 신호 보내기. */
+	void EndSignal();
+	/** 휠 없이 바로 (게임패드 D-패드 · `FPGSignal`). */
+	void QuickSignal(EFPGSignal Kind);
 
 	/** `FPGFlowShot` — 카운트다운·일시정지(3쪽)·결과 화면을 차례로 촬영 (명령줄 `-FPGFlowShot`). */
 	UFUNCTION(Exec)
@@ -74,12 +94,27 @@ protected:
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UFPGHudWidget> HudWidget;
+	/** 조종석 틀 (D-57) — HUD 아래. */
+	UPROPERTY(Transient) TObjectPtr<UFPGCockpitFrameWidget> CockpitFrame;
 
 	UPROPERTY(Transient) TObjectPtr<UFPGCountdownWidget> CountdownWidget;
 	UPROPERTY(Transient) TObjectPtr<UFPGPauseWidget> PauseWidget;
 	UPROPERTY(Transient) TObjectPtr<UFPGScreenWidget> ResultsWidget;
 	UPROPERTY(Transient) TObjectPtr<UFPGTeamHudWidget> TeamHudWidget;
 	UPROPERTY(Transient) TObjectPtr<UFPGTutorialWidget> TutorialWidget;
+	UPROPERTY(Transient) TObjectPtr<UFPGScenarioHudWidget> ScenarioHudWidget;
+	UPROPERTY(Transient) TObjectPtr<UFPGFullMapWidget> FullMapWidget;
+
+	/** 비행 중 신호 지점 — 조준선 근처의 보이는 적이면 그 적, 아니면 전방 일정 거리. 지원 요청은 내 기체. */
+	void SignalAtAim(EFPGSignal Kind);
+	void SendSignal(EFPGSignal Kind, const FVector& Location, AActor* Target);
+	bool CanOpenOverlay() const;
+
+	/** 개발용 `-FPGMapShot` — 경기가 시작되면 신호 4종을 보내고 비행 화면·전체 지도를 촬영, 봇 반응을 로그로 (D-50). */
+	void StartMapShot();
+	int32 MapShotStep = -1;
+	double MapShotWait = 0.0;
+	bool TickMapShot();
 
 	void ShowCountdown();
 	void ShowResults();

@@ -30,6 +30,7 @@ WAIT = float(os.environ.get("FPG_CAP_WAIT", "25"))
 EV = float(os.environ.get("FPG_CAP_EV", "0"))
 FACE_ONLY = os.environ.get("FPG_CAP_FACEONLY") == "1"
 SHOOT = float(os.environ.get("FPG_CAP_SHOOT", "8"))   # 샷마다 캡처를 반복하는 초
+TURN = int(os.environ.get("FPG_CAP_TURN", "0") or 0)   # >0 이면 한 바퀴 회전 사진 N장 (턴테이블, 2026-12-08 D-45 3차)
 
 
 def log(m):
@@ -140,6 +141,11 @@ def save(cap, rt, name, kind):
     log(f"saved {os.path.join(OUT, fn)}")
 
 
+def kind_done(runner):
+    """이 인물에서 이미 찍은 샷이 있나 — 회전 사진은 첫 장만 오래 기다리고 나머지는 짧게."""
+    return getattr(runner, "done_shots", 0) > 0
+
+
 class Runner:
     def __init__(self):
         self.items = targets()
@@ -225,29 +231,37 @@ class Runner:
                    f" vis={c.is_visible()}]" if isinstance(c, unreal.GroomComponent) else "")
                 for c in comps))
             self.shots = [(name, "face", unreal.Vector(head.x, head.y, head.z - 2), 95, 30, 1024, 1024)]
-            if not FACE_ONLY:
+            if TURN > 0:   # 전신을 돌려 가며 — 액터를 돌리고 카메라는 그대로 (2026-12-08 4차: 상반신 → 전신, 체형 확인용)
+                mid = unreal.Vector(head.x, head.y, (head.z + 10) / 2.0)
+                self.shots = [(name, f"turn_{k:02d}", mid, 290, 35, 720, 900, 360.0 * k / TURN) for k in range(TURN)]
+            elif not FACE_ONLY:
                 self.shots.append((name, "body", unreal.Vector(head.x, head.y, (head.z + 10) / 2.0), 330, 35, 768, 1152))
             self.state = "shoot"
             self.rt = None
             return
         if self.state == "shoot":
             if self.rt is None:
-                n, kind, at, dist, fov, w, h = self.shots[0]
+                n, kind, at, dist, fov, w, h = self.shots[0][:7]
+                if len(self.shots[0]) > 7:
+                    self.actor.set_actor_rotation(unreal.Rotator(0, 0, self.shots[0][7]), False)
                 self.rt = aim(self.cap, at, dist, fov, w, h)
                 self.t = now
                 self.frames = 0
                 return
             self.cap.capture_component2d.capture_scene()   # 몇 번 돌려 머리카락 리소스를 올림
             self.frames += 1
-            if now - self.t < SHOOT or self.frames < 60:
+            first = not kind_done(self)
+            if now - self.t < (SHOOT if first else min(SHOOT, 2.0)) or self.frames < (60 if first else 20):
                 return
             n, kind = self.shots[0][:2]
             save(self.cap, self.rt, n, kind)
+            self.done_shots = getattr(self, "done_shots", 0) + 1
             self.shots.pop(0)
             self.rt = None
             if self.shots:
                 return
             self.release()
+            self.done_shots = 0
             self.i += 1
             self.state = "spawn"
 

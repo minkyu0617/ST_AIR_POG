@@ -1,4 +1,5 @@
 #include "UI/FPGTeamSelectWidget.h"
+#include "Core/Audio/FPGSounds.h"
 
 #include "Core/Services/FPGDataRegistry.h"
 #include "Core/Services/FPGProfileSubsystem.h"
@@ -234,6 +235,8 @@ void UFPGTeamSelectWidget::SetActive(bool bInActive)
 	{
 		// 새로 열릴 때마다 처음 상태로 — 전투기 격자
 		ItemSlotEditing = -1;
+		// 출격 준비 화면이 열리는 순간 — 전투기 HUD 타깃 스캔 (docs/18 UI 스캔 ③)
+		FPGSounds::Play2D(this, EFPGSfx::UI_Scan_HUD, 1.f, 1.f, /*bUI=*/true);
 	}
 	if (AFPGPilotStudio* S = Preview ? Preview->GetStudio() : nullptr) { S->SetLive(bActive); }
 }

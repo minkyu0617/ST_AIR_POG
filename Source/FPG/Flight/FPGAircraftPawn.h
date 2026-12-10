@@ -112,10 +112,27 @@ public:
 
 	/** 시뮬레이션 정지 (아이템 실험실 테스트). 입력·아이템은 계속 처리. */
 	void SetFrozen(bool bInFrozen) { bFrozen = bInFrozen; }
+	/** 촬영용 (-FPGHudShot) — 우클릭 없이 조준경을 켭니다. */
+	void SetDevForceAim(bool b) { bDevForceAim = b; }
 
 	/** 경기 전 대기 (카운트다운) — 비행·발사·아이템 입력을 모두 막습니다. 서버. */
 	void SetPreMatchHold(bool bInHold) { bPreMatchHold = bInHold; }
 	bool IsInPreMatchHold() const { return bPreMatchHold; }
+
+	/**
+	 * 시점 모드 (D-57) — false = 추적(3인칭, 내 기체가 보임) · true = 조종석(1인칭).
+	 * 화면 표시 전용 (P3). 조종석에서는 내 화면에서만 내 기체를 숨기고(bOwnerNoSee) 조종석 카메라로 봅니다.
+	 * 다른 사람·관전 화면에는 영향이 없습니다. 격추된 동안은 폭발이 보이도록 추적 시점으로 잠시 돌아갑니다.
+	 */
+	void SetCockpitView(bool bOn);
+	bool IsCockpitView() const { return bCockpitView; }
+	/** 실제로 조종석 카메라를 쓰는 중인가 (조종석 모드 && 살아 있음). HUD 가 조종석 틀을 그릴지 정합니다. */
+	bool IsCockpitCameraActive() const { return bCockpitCamActive; }
+	/** 시점 전환 키(기본 V · 패드 왼쪽 스틱 누르기) — 프로필에 저장합니다. */
+	void ToggleViewMode();
+	/** 콘솔 `FPGSetView cockpit` / `chase` — 개발용. 명령줄 `-FPGView=Cockpit` 로도 시작 시 켭니다. */
+	UFUNCTION(Exec)
+	void FPGSetView(const FString& Mode);
 
 	/** 마지막 프레임의 입력 플래그 (EFPGInputFlags) — 튜토리얼이 "해 봤는지" 확인하는 데 씁니다. */
 	uint8 GetLastInputFlags() const { return LastInputFlags; }
@@ -124,6 +141,9 @@ public:
 	void ApplySpin(float YawDeg);
 	void ScaleSpeed(float Mult);
 	void ResetBoostCooldown();
+
+	/** 화면 흔들림 (D-54) — 강한 무기 발사. 0~1, 내 조종석 카메라만. 판정과 무관. */
+	void AddCameraKick(float Strength);
 	void TeleportAircraft(const FVector& Location, const FRotator& Rotation);
 	/** 부활 — 위치·HP·아이템 초기화 (크레딧 유지). */
 	void RespawnAt(const FVector& Location, const FRotator& Rotation);
@@ -165,6 +185,10 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, Category = "FPG")
 	TObjectPtr<UCameraComponent> Camera;
+
+	/** 조종석 카메라 (D-57) — 조종사 눈높이. 시점 모드에 따라 Camera 와 번갈아 켭니다. */
+	UPROPERTY(VisibleAnywhere, Category = "FPG")
+	TObjectPtr<UCameraComponent> CockpitCamera;
 
 	UPROPERTY(VisibleAnywhere, Category = "FPG")
 	TObjectPtr<UFlightMovementComponent> Movement;
@@ -275,9 +299,27 @@ private:
 
 	bool bIsBot = false;
 	bool bFrozen = false;
+	bool bDevForceAim = false;
+
+	// ── 시점 모드 (D-57) ──
+	bool bCockpitView = false;
+	bool bCockpitCamActive = false;
+	/** 로컬 플레이어가 빙의한 뒤 프로필의 시점 설정을 한 번 읽었는가. */
+	bool bViewModeLoaded = false;
+	/** 조종석 카메라 위치를 기체 모양에 맞추고, 카메라·내 기체 숨김을 현재 상태에 맞춥니다. BuildBody 뒤에도 부릅니다. */
+	void ApplyViewMode();
+	/** 매 틱 — 프로필 읽기 · 전환 키 · 격추 시 추적 시점 복귀. */
+	void TickViewMode();
 	bool bPreMatchHold = false;
 	uint8 LastInputFlags = 0;
 	bool bPrevFire = false;
+
+	/** 조준경 줌·니트로 시야·발사 흔들림 (D-54) — 카메라 표시만 */
+	void UpdateCameraFx(float DeltaSeconds);
+	float DefaultFov = 95.f;
+	float CameraKick = 0.f;
+	FVector CameraBaseOffset = FVector::ZeroVector;
+	bool bCameraBaseSaved = false;
 
 	/** 아이템·입력 처리 (시뮬레이션 직전). */
 	void TickItems(uint8& InOutFlags, float DeltaSeconds);
