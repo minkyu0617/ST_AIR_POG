@@ -16,17 +16,17 @@ from mathutils import Euler, Vector
 import make_aircraft as A
 
 DISPLAY = {   # D-33 표시 이름 · 역할 (D-38 세대)
-    "AIRCRAFT_FALCON": ("HALCYON", "균형형 다목적 전투기 · 4세대"),
+    "AIRCRAFT_FALCON": ("HALCYON", "균형형 다목적 전투기"),
     "AIRCRAFT_DART": ("STILETTO", "고속 요격 전투기"),
     "AIRCRAFT_BASTION": ("BULWARK", "대형 폭격 전투기"),
     "AIRCRAFT_SENTINEL": ("SENTINEL", "틸트로터 정찰기"),
-    "AIRCRAFT_WHISPER": ("MANTIS", "선회 특화 전투기 · 4.5세대"),
-    "AIRCRAFT_COMET": ("NOVA", "부스트 특화 전투기 · 4.5세대"),
-    "AIRCRAFT_VEX": ("BRAVADO", "돌격형 전투기 · 4세대"),
-    "AIRCRAFT_ZENITH": ("SOLSTICE", "고고도 전투기 · 5세대"),
-    "AIRCRAFT_PHANTOM": ("NOCTURNE", "전익 스텔스기 · 5세대"),
-    "AIRCRAFT_ARSENAL": ("WARDEN", "미사일 캐리어 · 4세대"),
-    "AIRCRAFT_RAPTOR": ("SERAPH", "제공 전투기 · 5세대"),
+    "AIRCRAFT_WHISPER": ("MANTIS", "선회 특화 전투기"),
+    "AIRCRAFT_COMET": ("NOVA", "부스트 특화 전투기"),
+    "AIRCRAFT_VEX": ("BRAVADO", "돌격형 전투기"),
+    "AIRCRAFT_ZENITH": ("SOLSTICE", "고고도 전투기"),
+    "AIRCRAFT_PHANTOM": ("NOCTURNE", "전익 스텔스기"),
+    "AIRCRAFT_ARSENAL": ("WARDEN", "미사일 캐리어"),
+    "AIRCRAFT_RAPTOR": ("SERAPH", "제공 전투기"),
 }
 STATS = [("Speed", "속도"), ("Accel", "가속"), ("Turn", "선회"), ("Durability", "내구"), ("BoostPower", "부스트")]
 BG0, BG1 = (30, 33, 37), (14, 16, 19)
@@ -64,7 +64,9 @@ def _glow(sid):
     spots += [(F.x(y), side * F.d(dx), F.d(z), r) for dx, y, z, r in sp.get("glow", []) for side in (1, -1)]     # 등 위 엔진
     for gx, gy, gz, r in spots:
         bpy.ops.mesh.primitive_circle_add(vertices=24, radius=r * 0.7, fill_type="NGON",
-                                          location=(gx + 0.6, gy, gz), rotation=(0, math.radians(90), 0))
+                                          location=(gx + 0.45, gy, gz), rotation=(0, math.radians(90), 0))
+        if sp.get("square_noz"):      # 납작한 노즐 안에 들어가게
+            bpy.context.object.scale = (0.45, 1.2, 1)
         bpy.context.object.data.materials.append(m)
 
 
@@ -135,7 +137,7 @@ def render_views(o, sid, out_dir):
         shots[name] = p
     Lm = max(dims.x, dims.y * 1.2)
     hero = (Lm * 0.95, -Lm * 0.85, Lm * 0.38)
-    sc.camera = _cam("C_hero", hero, _look(hero, (0.4, 0, -0.3)), lens=55)
+    sc.camera = _cam("C_hero", hero, _look(hero, (0.4, 0, -0.3)), lens=55 * min(1.0, 0.72 * Lm / dims.y))      # 날개가 넓은 기체도 화면 안에
     sc.render.resolution_x, sc.render.resolution_y = 2000, 1250
     p = os.path.join(out_dir, f"_sheet_{sid}_hero.png")
     sc.render.filepath = p
