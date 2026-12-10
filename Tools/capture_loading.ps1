@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   FPG startup loading screen capture - launches the game and saves loading screen screenshots.
 
@@ -15,6 +15,8 @@
 [CmdletBinding()]
 param(
     [string[]]$Maps = @('MAP_SEOUL'),
+    # 시나리오 에피소드 로딩(시즌 전환 표지, D-59) — 예: -Mission SC_A3_M1 -Maps MAP_SPACE
+    [string]$Mission = '',
     [string]$EngineDir = 'D:\UE_5.8',
     [string]$Level = '/Engine/Maps/Templates/Template_Default',
     [int]$TimeoutSec = 300
@@ -29,10 +31,12 @@ $Failed = @()
 
 foreach ($Map in $Maps) {
     Write-Host "=== $Map ===" -ForegroundColor Cyan
-    Get-ChildItem $ShotDir -Filter "FPG_LOADING_${Map}_*" -ErrorAction SilentlyContinue | Remove-Item
+    $Tag = if ($Mission) { $Mission } else { $Map }
+    Get-ChildItem $ShotDir -Filter "FPG_LOADING_${Tag}_*" -ErrorAction SilentlyContinue | Remove-Item
 
     $Args = @("`"$UProject`"", $Level, '-game', '-LiveCoding=false', '-windowed', '-ResX=1600', '-ResY=900',
               "-FPGMap=$Map", '-FPGLoadingShot', '-nosplash', "-log=FPGLoadingShot_$Map.log")
+    if ($Mission) { $Args += "-FPGLoadingMission=$Mission" }
     $Proc = Start-Process -FilePath $Exe -ArgumentList $Args -PassThru
     if (-not $Proc.WaitForExit($TimeoutSec * 1000)) {
         $Proc.Kill()
@@ -41,7 +45,7 @@ foreach ($Map in $Maps) {
         continue
     }
 
-    $Shots = @(Get-ChildItem $ShotDir -Filter "FPG_LOADING_${Map}_*.png" -ErrorAction SilentlyContinue)
+    $Shots = @(Get-ChildItem $ShotDir -Filter "FPG_LOADING_${Tag}_*.png" -ErrorAction SilentlyContinue)
     if ($Shots.Count -lt 1) {
         Write-Host "  no screenshots - see Saved/Logs/FPGLoadingShot_$Map.log" -ForegroundColor Red
         $Failed += $Map

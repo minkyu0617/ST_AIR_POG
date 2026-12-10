@@ -18,27 +18,51 @@ def read_strings():
         return {r['Key']: r['SourceString'] for r in csv.DictReader(f)}
 
 
+BOOT_ART = ROOT / 'Content' / 'Splash' / 'BootArt.png'   # 부팅 화면과 같은 새벽 이착륙장 (D-58, make_title_art.py)
+
+
 def main():
     s = read_strings()
     W, H = 640, 360
-    img = Image.new('RGB', (W, H))
-    d = ImageDraw.Draw(img)
-    top, bot, glow = (7, 20, 38), (30, 72, 120), (255, 200, 140)   # 홈 화면 새벽 하늘 (FPGMenuWidget 배경)
-    for y in range(H):
-        t = y / (H - 1)
-        c = [int(top[i] + (bot[i] - top[i]) * t) for i in range(3)]
-        if y > H * 0.72:
-            g = (y - H * 0.72) / (H * 0.28) * 0.35
-            c = [int(c[i] + (glow[i] - c[i]) * g) for i in range(3)]
-        d.line([(0, y), (W, y)], fill=tuple(c))
-    bold = ImageFont.truetype('C:/Windows/Fonts/segoeuib.ttf', 44)
-    reg = ImageFont.truetype('C:/Windows/Fonts/malgun.ttf', 18)
-    d.rectangle([40, 128, 104, 132], fill=(255, 210, 122))
-    d.text((38, 140), s['GAME_TITLE'], font=bold, fill=(255, 255, 255))
-    d.text((40, 200), s.get('GAME_TAGLINE', ''), font=reg, fill=(255, 210, 122))
+    if BOOT_ART.exists():
+        # 창이 뜨기 전 Windows 스플래시도 부팅 화면(FPGStartup)과 같은 그림·제목 배치로 — 넘어갈 때 끊기지 않게
+        img = Image.open(BOOT_ART).convert('RGB').resize((W, H), Image.LANCZOS)
+        k = W / 1920                                  # 부팅 화면(1080p 기준) 배치를 1/3 로
+        emblem = ROOT / 'Content' / 'Splash' / 'Emblem.png'   # py Tools/make_emblem.py (D-59)
+        top = 76
+        if emblem.exists():
+            e = Image.open(emblem).convert('RGBA')
+            e = e.resize((round(e.width * k), round(e.height * k)), Image.LANCZOS)
+            base = img.convert('RGBA')
+            base.alpha_composite(e, (round((W - e.width) / 2), round(18 * k)))
+            img = base.convert('RGB')
+            top = round((18 + 290 - 44) * k)
+        d = ImageDraw.Draw(img)
+        # 제목 두 줄 — 가운데 작은 단어까지 첫 줄 (FPGStartup SplitTitle 과 같은 규칙)
+        words = s['GAME_TITLE'].upper().split()
+        small = {'OF', 'THE', 'A', 'AN'}
+        last = max((i for i in range(1, len(words) - 1) if words[i] in small), default=None)
+        lines = [' '.join(words[:last + 1]), ' '.join(words[last + 1:])] if last else [' '.join(words)]
+        y = top
+        for n, line in enumerate(lines):
+            f = ImageFont.truetype('C:/Windows/Fonts/segoeui.ttf', round((104 if n == 0 else 124) * k * 0.95))
+            w = d.textlength(line, font=f)
+            x = (W - w) / 2
+            d.text((x, y - 1), line, font=f, fill=(255, 255, 255))
+            d.text((x, y), line, font=f, fill=(78, 92, 114))
+            y += round((104 if n == 0 else 124) * k * 1.0)
+    else:
+        img = Image.new('RGB', (W, H))
+        d = ImageDraw.Draw(img)
+        top, bot = (7, 20, 38), (30, 72, 120)
+        for y in range(H):
+            t = y / (H - 1)
+            d.line([(0, y), (W, y)], fill=tuple(int(top[i] + (bot[i] - top[i]) * t) for i in range(3)))
+        bold = ImageFont.truetype('C:/Windows/Fonts/segoeuib.ttf', 44)
+        d.text((38, 140), s['GAME_TITLE'], font=bold, fill=(255, 255, 255))
     OUT.parent.mkdir(parents=True, exist_ok=True)
     img.save(OUT)
-    print(f'{OUT} — {s["GAME_TITLE"]}')
+    print(f'{OUT} - {s["GAME_TITLE"]}')
 
 
 if __name__ == '__main__':
