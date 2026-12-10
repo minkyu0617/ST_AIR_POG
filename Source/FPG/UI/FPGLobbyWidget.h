@@ -2,7 +2,7 @@
 //
 // 홈 화면(UFPGMenuWidget)의 네 번째 페이지로 들어갑니다.
 //   방 밖 — 방 목록. 온라인 목록·빠른 시작·코드 입장은 M3(Steam 로비)라 비활성, "방 만들기"로 봇 방을 엽니다.
-//   방 안 — 맵·모드(방장만, OPEN 일 때만) · 참가자 · 관전석(팀전, 최대 4명, D-60) · 준비 · 게임 시작(전원 준비 후 방장) · 5초 카운트다운.
+//   방 안 — 맵·모드(방장만, OPEN 일 때만) · 참가자 · 관전석(팀전, 최대 4명, D-62) · 준비 · 게임 시작(전원 준비 후 방장) · 5초 카운트다운.
 //
 // 상태는 전부 UFPGRoomSubsystem 에 있고, 이 화면은 요청을 보내고 결과를 그리기만 합니다.
 // 🔴 P3 — 버튼 비활성은 편의. 거부는 방 서브시스템이 합니다 (docs/08 §8.4).
@@ -44,9 +44,9 @@ private:
 	UWidget* BuildBrowser();
 	UWidget* BuildRoom();
 	UWidget* BuildPlayerRow(int32 SeatIndex);
-	/** 관전석 4칸 + 관전하기/선수로 참가 + (방장) 가짜 관전자 ＋/－ (D-60). */
+	/** 관전석 4칸 + 관전하기/선수로 참가 + (방장) 가짜 관전자 ＋/－ (D-62). */
 	UWidget* BuildSpectatorRow();
-	/** 관전자의 출격 준비 대기 화면 (D-60). */
+	/** 관전자의 출격 준비 대기 화면 (D-62). */
 	UWidget* BuildSpectatorWait();
 
 	void HandleToast(const FFPGRoomToast& Toast);

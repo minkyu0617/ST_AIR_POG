@@ -288,7 +288,7 @@ void UFPGTeamHudWidget::BuildTree()
 			const FString Name = P && P->Tags.Num() ? P->Tags[0].ToString() : FString(TEXT("-"));
 			if (D && D->IsSpectator())
 			{
-				// 관전자 (D-60) — 누구를 보고 있는지 팀 이름과 함께
+				// 관전자 (D-62) — 누구를 보고 있는지 팀 이름과 함께
 				const int32 i = D->GetSpectateIndex();
 				const AFPGTeamMatchDirector::FMember* Mb = D->GetMembers().IsValidIndex(i) ? &D->GetMembers()[i] : nullptr;
 				const FFPGTeamRoleRow* Role = nullptr;
@@ -315,7 +315,7 @@ void UFPGTeamHudWidget::BuildTree()
 		Pin(Root, SpectatePanel, FVector2D(0.5f, 0.70f));
 	}
 
-	// ── 아군 시점 (D-61) — 오른쪽 가운데 작은 창(숫자 키로 연 아군 시점). 번호는 왼쪽 아군 현황(D-53) 칸에 ──
+	// ── 아군 시점 (D-63) — 오른쪽 가운데 작은 창(숫자 키로 연 아군 시점). 번호는 왼쪽 아군 현황(D-53) 칸에 ──
 	{
 		UVerticalBox* Col = T->ConstructWidget<UVerticalBox>();
 
@@ -480,7 +480,7 @@ void UFPGTeamHudWidget::FeedMinimap(AFPGTeamMatchDirector* D)
 	const AFPGAircraftPawn* MyPawn = D->GetMembers().IsValidIndex(D->GetPlayerIndex()) ? D->GetMembers()[D->GetPlayerIndex()].Pawn.Get() : nullptr;
 	const FVector From = Viewed->GetActorLocation();
 	TArray<FFPGHudMate> Mates;
-	// 아군 시점 번호(D-61) — 칸 순서 = 숫자 키 1~4 (GetAllySlots 와 같은 순서). 작은 창으로 보는 아군도 테두리 강조
+	// 아군 시점 번호(D-63) — 칸 순서 = 숫자 키 1~4 (GetAllySlots 와 같은 순서). 작은 창으로 보는 아군도 테두리 강조
 	const int32 ViewedSlot = D->GetViewedAllySlot();
 	int32 SlotNo = 0;
 	for (int32 i = 0; i < D->GetMembers().Num(); ++i)
@@ -507,7 +507,7 @@ void UFPGTeamHudWidget::FeedMinimap(AFPGTeamMatchDirector* D)
 
 void UFPGTeamHudWidget::FeedSpectatorMinimap(AFPGTeamMatchDirector* D, UFPGHudWidget* HudW)
 {
-	// 관전 지도 (D-60, 사용자 요구 2026-12-07) — 아군/적 대신 레드/블루 팀 색.
+	// 관전 지도 (D-62, 사용자 요구 2026-12-07) — 아군/적 대신 레드/블루 팀 색.
 	//   두 팀 모두 같은 표식(채운 삼각형 + 콜사인 앞글자), 스텔스 기체도 그대로 보임(숨김은 선수 지도에만),
 	//   거점 둘 다 같은 고리, 관전 대상이 지도 가운데(화살표 = 그 팀 색).
 	AFPGAircraftPawn* Viewed = D->GetSpectateTarget();
@@ -643,7 +643,7 @@ UWidget* UFPGTeamResultsWidget::BuildSummary(AFPGTeamMatchDirector* D)
 	const bool bSpec = D->IsSpectator();
 	const FPGTeamBattle::FSeries& S = D->GetSeries();
 
-	// 머리 — 관전자는 승패 대신 이긴 팀 (D-60)
+	// 머리 — 관전자는 승패 대신 이긴 팀 (D-62)
 	{
 		UHorizontalBox* H = T->ConstructWidget<UHorizontalBox>();
 		const FText Head = W < 0 ? LOCTEXT("Draw", "무승부")

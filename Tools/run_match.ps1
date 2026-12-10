@@ -15,7 +15,7 @@
   .\Tools\run_match.ps1
   .\Tools\run_match.ps1 -Map MAP_KENYA -Bots 4 -MatchTime 240 -NoLab
   .\Tools\run_match.ps1 -Team -Map MAP_SEOUL -RoundTime 40 -RoundsToWin 2
-  .\Tools\run_match.ps1 -Team -Spectate -Map MAP_SEOUL     # spectator view (D-60): no own aircraft, cycles both teams
+  .\Tools\run_match.ps1 -Team -Spectate -Map MAP_SEOUL     # spectator view (D-62): no own aircraft, cycles both teams
 #>
 [CmdletBinding()]
 param(
