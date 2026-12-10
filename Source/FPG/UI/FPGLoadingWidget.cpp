@@ -23,8 +23,30 @@
 #include "Core/Services/FPGDataRegistry.h"
 #include "Core/Types/FPGDataRowTypes.h"
 #include "Engine/GameInstance.h"
+#include "Misc/Paths.h"
 
 #define LOCTEXT_NAMESPACE "FPGLoading"
+
+namespace
+{
+	/**
+	 * 한글 표시 폰트 (D-59) — Content/Fonts 의 TTF 를 직접 읽음(SIL OFL 1.1, Content/Fonts/README.md).
+	 * 파일이 없으면 기본 폰트 Bold. 크기는 디자인 px (Font() 와 같은 0.75 환산).
+	 */
+	FSlateFontInfo DisplayFont(const TCHAR* File, float Px)
+	{
+		const FString Path = FPaths::ConvertRelativePathToFull(FPaths::ProjectContentDir() / TEXT("Fonts") / File);
+		if (FPaths::FileExists(Path))
+		{
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			return FSlateFontInfo(Path, FMath::RoundToInt(Px * 0.75f));
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
+		return FCoreStyle::GetDefaultFontStyle("Bold", FMath::RoundToInt(Px * 0.75f));
+	}
+	const TCHAR* EpisodeFontFile = TEXT("BlackHanSans-Regular.ttf");   // 에피소드 제목 — 굵은 제목체
+	const TCHAR* SeasonFontFile  = TEXT("NotoSansKR-Bold.ttf");        // 시즌 제목
+}
 
 using namespace FPGHud;
 
@@ -207,8 +229,8 @@ void UFPGLoadingWidget::BuildTree()
 		UVerticalBoxSlot* RuleSlot = SeasonCard->AddChildToVerticalBox(Sized(T, Rule, 120.f, 2.f));
 		RuleSlot->SetHorizontalAlignment(HAlign_Center);
 		RuleSlot->SetPadding(FMargin(0.f, 14.f, 0.f, 14.f));
-		FSlateFontInfo TF = Font(76.f, "Bold");
-		TF.LetterSpacing = 40;
+		FSlateFontInfo TF = DisplayFont(SeasonFontFile, 60.f);
+		TF.LetterSpacing = 120;
 		SeasonTitle = MakeText(T, FText::GetEmpty(), TF, Ink());
 		SeasonTitle->SetShadowOffset(FVector2D(0.f, 3.f));
 		SeasonTitle->SetShadowColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.6f));
@@ -216,7 +238,7 @@ void UFPGLoadingWidget::BuildTree()
 		SeasonCard->SetVisibility(ESlateVisibility::Collapsed);
 
 		UCanvasPanelSlot* S = Root->AddChildToCanvas(SeasonCard);
-		S->SetAnchors(FAnchors(0.5f, 0.17f));
+		S->SetAnchors(FAnchors(0.5f, 0.31f));
 		S->SetAlignment(FVector2D(0.5f, 0.f));
 		S->SetAutoSize(true);
 	}
@@ -225,6 +247,14 @@ void UFPGLoadingWidget::BuildTree()
 	{
 		UVerticalBox* V = T->ConstructWidget<UVerticalBox>();
 
+		// 에피소드 표지 (D-59) — 시나리오 시즌 전환 로딩에서만 "EPISODE 1"
+		{
+			FSlateFontInfo EF = Font(24.f, "Bold");
+			EF.LetterSpacing = 450;
+			EpisodeKicker = MakeText(T, FText::GetEmpty(), EF, Select());
+			EpisodeKicker->SetVisibility(ESlateVisibility::Collapsed);
+			V->AddChildToVerticalBox(EpisodeKicker)->SetPadding(FMargin(6.f, 0.f, 0.f, 4.f));
+		}
 		TitleText = MakeText(T, FText::GetEmpty(), Numeric(88.f), Ink());
 		V->AddChildToVerticalBox(TitleText);
 		SubtitleText = MakeText(T, FText::GetEmpty(), Font(22.f, "Medium"), InkSub());
@@ -335,14 +365,24 @@ void UFPGLoadingWidget::SetScenarioMission(FName MissionId)
 	if (SeasonTitle)  { SeasonTitle->SetText(FText::FromString(Row->ActTitle)); }
 	if (SeasonCard)   { SeasonCard->SetVisibility(ESlateVisibility::HitTestInvisible); }
 
-	// 아래 큰 제목은 에피소드 이름, 부제는 "Season 3, Episode 1 · 맵"
-	if (TitleText)    { TitleText->SetText(FText::FromString(Row->Title)); }
-	if (SubtitleText)
+	// 아래 = 에피소드 — 금색 "EPISODE 1" + 굵은 제목체 큰 이름. 시즌·맵 이름은 위 표지에 있으니 부제는 숨김
+	if (EpisodeKicker)
 	{
-		SubtitleText->SetText(FText::Format(LOCTEXT("EpisodeSub", "Season {0}, Episode {1} · {2}"),
-			FText::AsNumber(Row->Act), FText::AsNumber(Row->Order), GetMapDisplayName(Row->MapId)));
+		EpisodeKicker->SetText(FText::Format(LOCTEXT("EpisodeKicker", "EPISODE {0}"), FText::AsNumber(Row->Order)));
+		EpisodeKicker->SetVisibility(ESlateVisibility::HitTestInvisible);
 	}
-	if (KickerText)   { KickerText->SetText(LOCTEXT("KickerSeason", "새 시즌")); }
+	if (TitleText)
+	{
+		FSlateFontInfo F = DisplayFont(EpisodeFontFile, 132.f);
+		F.LetterSpacing = 60;
+		TitleText->SetFont(F);
+		TitleText->SetText(FText::FromString(Row->Title));
+		TitleText->SetShadowOffset(FVector2D(0.f, 4.f));
+		TitleText->SetShadowColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.65f));
+	}
+	if (SubtitleText) { SubtitleText->SetText(FText::GetEmpty()); }   // 빈 줄로 남겨 게이지와 간격 유지
+	// 왼쪽 위 단계 표지는 숨김 — 시즌 표지가 위 가운데에 있음 (사용자 요청)
+	if (KickerText && KickerText->GetParent()) { KickerText->GetParent()->SetVisibility(ESlateVisibility::Collapsed); }
 }
 
 void UFPGLoadingWidget::ShowTip(int32 Index)

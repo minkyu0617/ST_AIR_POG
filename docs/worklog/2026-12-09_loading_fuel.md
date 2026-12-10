@@ -41,3 +41,10 @@
 - 촬영: `.\Tools\capture_loading.ps1 -Maps MAP_SPACE -Mission SC_A3_M1` (`-FPGLoadingMission=`).
 - 확인: 빌드 성공 · 데이터 검사 통과 · 자동화 테스트 43개 통과 · 촬영 확인.
 - 남은 일: Season 1 → 2 전환 그림은 없음(미결정).
+
+## 수정 — 시즌 전환 로딩 화면 다듬기 (D-59)
+대장 피드백: 시즌 제목을 아래로 · 왼쪽 아래 Season 3 중복과 "우주" 삭제 · 에피소드 제목 「도약 회랑」을 잘 보이게 · 폰트 변경 · 왼쪽 위 "새 시즌" 삭제.
+- 시즌 표지("SEASON 3" + 「그분이 오기 전에」)를 화면 31% 높이로 내림, 시즌 제목 폰트 Noto Sans KR Bold.
+- 왼쪽 아래: 금색 "EPISODE 1" + 큰 「도약 회랑」(Black Han Sans · 검은고딕), 부제 없음. 왼쪽 위 표지 없음.
+- 폰트 파일 `Content/Fonts/` (SIL OFL 1.1) — 출시 전 OFL 전문·크레딧 고지 필요 (`Content/Fonts/README.md`).
+- 확인: 빌드 · 데이터 검사 · 자동화 테스트 43개 통과 · 촬영 확인.

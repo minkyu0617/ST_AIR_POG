@@ -836,6 +836,7 @@ UBT가 생성한 `.vsconfig`의 요구 컴포넌트(`Component.Unreal.Ide`, `Com
 | **근거** | 3막은 외계 행성 본진으로 가는 우주 전투(D-42) — 우주 이착륙장 그림이 이야기 전환과 맞음. 그림 선택을 코드가 아닌 CSV 에 둬서(P5 정신) 시즌 1→2 등 다른 전환에도 바로 쓸 수 있게 |
 | **한계** | Season 1 → 2(「침공」 첫 에피소드) 에는 아직 그림 없음. 그림은 D-56 과 같은 임시본(시안 확대). 시즌 표지는 정지 화면(등장 연출 없음) |
 | **미결정** | ① Season 1 → 2 전환에도 표지·그림을 넣을지(어떤 그림) ② Season 3 의 다른 에피소드도 우주 그림으로 할지 |
+| **수정 (2026-12-09)** | 사용자 피드백: "시즌 타이틀은 좀 더 하위로 내려줘. 그리고 Season 3가 중앙에 표현이 되어 있는데 왼쪽 아래에 또 나와서 이상해. 그리고 우주는 왜 들어간거야? Episode 타이틀인 \"도약 회랑\"을 잘 표현해줘. 텍스트 폰트도 좀 변경해줘." · "왼쪽 위에 새시즌 표시도 빼줘." → ① 시즌 표지를 화면 높이 17% → 31% 로 내림 ② 왼쪽 아래 부제("Season 3, Episode 1 · 우주")와 왼쪽 위 "새 시즌" 표지 삭제 ③ 에피소드 = 금색 "EPISODE 1" + 큰 「도약 회랑」 ④ **한글 폰트** — 에피소드 제목 **Black Han Sans(검은고딕)**, 시즌 제목 **Noto Sans KR Bold**. 둘 다 SIL OFL 1.1, `Content/Fonts/` 에 TTF 로 두고 코드가 직접 읽음(패키징 `StageAsUFS=Fonts`). ⚠️ 출시 전 OFL 전문·크레딧 고지 필요([Content/Fonts/README](../Content/Fonts/README.md)) |
 | **영향 문서** | 코드 `UFPGLoadingWidget::SetScenarioMission` · `UFPGLoadingScreenSubsystem::Begin`(미션 인자) · `AFPGAircraftPawn`(URL `FPGMission`, 촬영용 `-FPGLoadingMission=`) · `FFPGScenarioRow::LoadingArt` · 데이터 `DT_Scenario.csv` · 검사 E10 · 테스트 `FPG.Scenario` · [17 데이터 스키마](17_data_schema.md) · 촬영 `capture_loading.ps1 -Maps MAP_SPACE -Mission SC_A3_M1` · 작업 정리 [worklog/2026-12-09_loading_fuel](worklog/2026-12-09_loading_fuel.md) |
 
 ## 설계 검토 시 확인된 원안의 공백 (요약)
