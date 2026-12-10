@@ -184,6 +184,20 @@ GEN["AIRCRAFT_SENTINEL"] = "g4"
 FIN_CANT["AIRCRAFT_SENTINEL"] = 20
 FINS_OVERRIDE["AIRCRAFT_SENTINEL"] = lambda f: [(dx, math.copysign(32, dx), *r) for dx, c, *r in f]
 
+# D-61 6차 (2026-12-10, 대장 "HALCYON은 이 이미지대로"): 쌍발·쌍수직꼬리·각진 흡입구·앞날개·날개 아래 미사일 4발.
+# 시안 측면 590px · 상면 540px → 캔버스 218px. 시안 속 회사명·기체명·국적 표식은 쓰지 않음.
+A.SPEC["AIRCRAFT_FALCON"] = dict(L=15.0, hT=1.0, hB=1.0, intake="none", nose_acc=0.0,
+    fus=[(0, 8), (4.5, 22), (8.5, 42), (11.5, 62), (14.5, 80), (18, 92), (24, 106), (29, 125), (30, 145), (30, 170), (27, 192), (21, 212), (18, 226)],
+    ztop=[(-4.2, 8), (2.6, 26), (7.0, 41), (12.0, 52), (15.6, 63), (16.3, 76), (14.4, 97), (12.0, 119), (9.4, 156), (7.8, 185), (6.0, 211), (4.5, 226)],
+    zch=[(-4.7, 8), (-2.5, 35), (0.0, 75), (0.6, 110), (0.2, 150), (-0.8, 190), (-1.2, 226)],
+    zbot=[(-5.2, 8), (-9.6, 26), (-12.6, 45), (-14.4, 71), (-15.0, 100), (-15.4, 137), (-13.0, 172), (-9.5, 198), (-6.5, 226)],
+    belly=0.4, keel=(76, 84, 118, 146, 8.5), sharp_plan=True, droop=4.6, can=(62, 7.7, 21), can_up=1.2,
+    surf=[([(18, 111), (78, 176), (75, 190), (36, 207), (18, 207)], 0.05, 0.1, 0.9),       # 주익
+          ([(14, 188), (50, 227), (47, 240), (25, 246), (14, 238)], 0.05, -0.04, 1.0),       # 수평꼬리
+          ([(13, 76), (41, 116), (40, 120), (13, 103)], 0.05, 0.02, 1.0)],                   # 앞날개
+    fins=[(20, 32, 186, 222, 212, 232, 2.4, 0.02), (-20, -32, 186, 222, 212, 232, 2.4, 0.02)],
+    pods=[], noz=[(9.7, -0.04, 0.40), (-9.7, -0.04, 0.40)], nozy=238)
+EXTRA_SURF.pop("AIRCRAFT_FALCON", None)
 A.SPEC["AIRCRAFT_BASTION"] = dict(L=19.0, hT=0.5, hB=0.42, intake="none", nose_acc=0.0, chine=True,
     fus=[(0, 8), (7, 30), (14, 60), (24, 92), (34, 130), (36, 165), (28, 200), (18, 220)],     # 날개와 이어지는 블렌디드 동체
     surf=[([(30, 94), (54, 128), (98, 176), (96, 188), (62, 184), (30, 190)], 0.045, 0.0, 0.93),   # 큰 크랭크드 델타
@@ -201,6 +215,8 @@ STYLE_COLORS.update(V4)
 
 # 형상 덧붙임 (캔버스 px): rotor (dx, y, 반지름 m, 날 수) · pod (dx, 앞 y, 뒤 y, 반지름 m, z×R) · bigm (dx, 앞 y, 길이 m, 반지름 m, z×R) · ball (y, z×R, 반지름 m)
 EXTRA = {
+    "AIRCRAFT_FALCON": dict(duct=[((7.7, -2.6), (24.0, 0.6), (19.0, -11.2), (10.5, -12.6))], hump=[(9.7, 152, 228, 6.4, -0.02), (0, 205, 240, 3.4, 0.0)],
+                            bigm=[(50.5, 138, 4.0, 0.16, -0.20), (38, 130, 4.0, 0.16, -0.165)]),
     # D-61 5차: 시안 측면·후면·상면처럼 나셀을 세워(VTOL 자세) 로터가 위를 봄 — 나셀은 날개 중간, 바깥 날개가 그 너머로 이어짐
     "AIRCRAFT_SENTINEL": dict(tilt=[(48, 142, 2.75, 3)], ball=[(23, -0.33, 0.3)]),
     "AIRCRAFT_BASTION": dict(pod=[(22, 116, 180, 0.9, 0.3)],          # 동체 등에 반쯤 묻힌 엔진 (받침 없음)
@@ -326,6 +342,26 @@ def _rot_new(bm, n0, piv, M):
         v.co = piv + M @ (v.co - piv)
 
 
+def cheek_duct(bm, F, quad, y0=84, y1=160):
+    """동체 옆 각진 흡입구 (시안 정면): quad = 안위·바깥위·바깥아래·안아래 (dx, z) px. 윗입술이 앞으로 나온 비스듬한 입구."""
+    def ring(y, grow, shrink, side, rake=0.0):
+        cx = sum(p[0] for p in quad) / 4
+        cz = sum(p[1] for p in quad) / 4
+        pts = []
+        for i, (dx, z) in enumerate(quad):
+            dx2, z2 = cx + (dx - cx) * shrink + (grow if i in (1, 2) else 0), cz + (z - cz) * shrink
+            yy = y + rake * (0.6 - z) / 12.0 - (4 * rake / 8 if i in (1,) else 0)
+            pts.append(Vector((F.x(yy), side * F.d(dx2), F.d(z2))))
+        return pts
+    for side in (1, -1):
+        for rings, mat, cap in (([ring(y0, 0, 1.0, side, 8), ring(y0 + 14, 1.6, 1.0, side, 4), ring(y0 + 36, 3.0, 0.98, side), ring(y1, 1.0, 0.85, side)], A.BODY, False),
+                                ([ring(y0, 0, 1.0, side, 8), ring(y0 + 0.6, 0, 0.9, side, 8), ring(y0 + 22, 0, 0.82, side, 8)], A.METAL, True)):
+            fs = A.ring_loft(bm, rings, mat, cap0=False, cap1=cap, smooth=False)
+            if side > 0:
+                for f in fs:
+                    f.normal_flip()
+
+
 def tilt_nacelle(bm, x, y, r, n):
     """세운 틸트로터 나셀 (시안 측면·후면): 앞뒤로 넓고 좌우로 얇은 둥근 상자 + 위를 보는 로터."""
     up = Matrix.Rotation(-math.pi / 2, 3, 'Y')        # +X → +Z
@@ -405,6 +441,11 @@ def extras(bm, sid, F, R):
     for dx, py, r, n, *zr in e.get("rotor", []):
         for side in (1, -1):
             prop(bm, F.x(py) + 0.4, side * F.d(dx), (zr[0] if zr else 0.0) * R, r, n)
+    for quad in e.get("duct", []):
+        cheek_duct(bm, F, quad)
+    for dx, y0, y1, r, zr in e.get("hump", []):         # 등 위로 드러난 엔진 몸통
+        for side in ((1, -1) if dx else (1,)):
+            A.body_of_rev(bm, F.x((y0 + y1) / 2), side * F.d(dx), zr * R, F.d((y1 - y0) / 2), F.d(r), A.BODY, seg=28, tail=0.82, nose=0.12)
     for dx, py, r, n in e.get("tilt", []):
         for side in (1, -1):
             tilt_nacelle(bm, F.x(py), side * F.d(dx), r, n)
@@ -652,8 +693,8 @@ def proc_material(name, col, rough, metal, panel=True, nose_x=None, decal=None, 
         it.extension = "CLIP"
         it.interpolation = "Cubic"
         L.new(uv.outputs[0], it.inputs[0])
-        side = math_("GREATER_THAN", math_("ABSOLUTE", math_("SUBTRACT", math_("MULTIPLY", math_("ABSOLUTE", nsep.outputs[1]), ca),
-                                                                     math_("MULTIPLY", math_("ABSOLUTE", nsep.outputs[2]), sa))), 0.6)
+        side = math_("GREATER_THAN", math_("ABSOLUTE", math_("ADD", math_("MULTIPLY", math_("ABSOLUTE", nsep.outputs[1]), ca),
+                                                                     math_("MULTIPLY", math_("ABSOLUTE", nsep.outputs[2]), sa))), 0.9)
         a = math_("MULTIPLY", it.outputs["Alpha"], side)
         mixd = N.new("ShaderNodeMix")
         mixd.data_type = "RGBA"

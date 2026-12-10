@@ -314,7 +314,7 @@ def bot_at(s, F, y):
     return F.d(interp(s["fus"], y)) * s["hB"]
 
 
-def shoulder_section(w, top, bot, k, seg=56):
+def shoulder_section(w, top, bot, k, seg=56, belly=None, keel=None):
     """등은 둥글고 어깨가 날개 쪽으로 오목하게 흘러내리는 단면 (k=0 타원 → 1 완전한 어깨). z=0 이 옆 모서리(차인)."""
     pts = []
     for j in range(seg):
@@ -322,6 +322,12 @@ def shoulder_section(w, top, bot, k, seg=56):
         u, v = math.cos(a), math.sin(a)
         bell = (1 + math.cos(math.pi * abs(u) ** 1.25)) / 2
         z = top * ((1 - k) * v + k * bell) if v >= 0 else -bot * abs(v) ** (1 - 0.15 * k)
+        if v < 0 and belly is not None:      # 각진 배: 가운데 belly 폭은 평평, 거기서 옆 모서리까지 비스듬한 면
+            t = min(1.0, (1 - abs(u)) / (1 - belly))
+            z = (1 - k) * z + k * (-bot * (1 - (1 - t) ** 1.25))
+            if keel:                         # 흡입구 자리: 배 폭을 keel(비율)까지 좁혀 덕트가 들어갈 자리를 비움
+                ub, m = keel
+                z = (1 - m) * z + m * (-bot * min(1.0, max(0.04, (ub * 1.25 - abs(u)) / (ub * 0.45))))
         pts.append((w * u, z))
     return pts
 
@@ -367,8 +373,13 @@ def build(bm, sid):
         if "zch" in s:       # 옆 모서리(차인) 높이까지 주면 어깨 단면
             zc = F.d(interp(s["zch"], y))
             k = min(max((y - 30) / 60, 0.0), 1.0)
+            keel = None
+            if "keel" in s:
+                ka, kb, kc, kd, kw = s["keel"]      # y: 시작 · 완전 · 완전 끝 · 끝, 반폭 px
+                m = min(max((y - ka) / (kb - ka), 0.0), 1.0) * min(max((kd - y) / (kd - kc), 0.0), 1.0)
+                keel = (F.d(kw) / w, m) if m > 0 else None
             rings.append([Vector((x, py, pz + zc)) for py, pz in
-                          shoulder_section(w, max(zt - zc, 0.01), max(zc - zb, 0.01), k * k * (3 - 2 * k))])
+                          shoulder_section(w, max(zt - zc, 0.01), max(zc - zb, 0.01), k * k * (3 - 2 * k), belly=s.get("belly"), keel=keel)])
             continue
         rings.append([Vector((x, py, pz + zc)) for py, pz in SECTION(w, top, bot, seg, chine=chine)])
     nose_acc = s.get("nose_acc", 0.0)
