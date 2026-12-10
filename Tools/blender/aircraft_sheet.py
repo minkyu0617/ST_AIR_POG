@@ -61,7 +61,7 @@ def _glow(sid):
     o = nt.nodes.new("ShaderNodeOutputMaterial")
     nt.links.new(e.outputs[0], o.inputs[0])
     spots = [(xn, F.d(dx), zr * R, r) for dx, zr, r in sp["noz"]]
-    spots += [(F.x(y), side * F.d(dx), F.d(z), r) for dx, y, z, r in sp.get("glow", []) for side in (1, -1)]     # 등 위 엔진
+    spots += [(F.x(y), side * F.d(dx), F.d(z), r) for dx, y, z, r in sp.get("glow", []) for side in ((1, -1) if dx else (1,))]     # 등 위 엔진
     for gx, gy, gz, r in spots:
         bpy.ops.mesh.primitive_circle_add(vertices=24, radius=r * 0.7, fill_type="NGON",
                                           location=(gx + 0.45, gy, gz), rotation=(0, math.radians(90), 0))
@@ -137,7 +137,7 @@ def render_views(o, sid, out_dir):
         shots[name] = p
     Lm = max(dims.x, dims.y * 1.2)
     hero = (Lm * 0.95, -Lm * 0.85, Lm * 0.38)
-    sc.camera = _cam("C_hero", hero, _look(hero, (0.4, 0, -0.3)), lens=55 * min(1.0, 0.72 * Lm / dims.y))      # 날개가 넓은 기체도 화면 안에
+    sc.camera = _cam("C_hero", hero, _look(hero, (0.4, 0, -0.3)), lens=55 * min(1.0, 0.56 * Lm / dims.y))      # 날개가 넓은 기체도 화면 안에
     sc.render.resolution_x, sc.render.resolution_y = 2000, 1250
     p = os.path.join(out_dir, f"_sheet_{sid}_hero.png")
     sc.render.filepath = p
