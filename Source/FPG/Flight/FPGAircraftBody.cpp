@@ -319,7 +319,7 @@ namespace FPGAircraftBody
 		// Tools/blender/make_aircraft_real.py STYLE_COLORS (sRGB) — 텍스처를 다시 구우면 같이 맞추십시오.
 		struct FBaked { const TCHAR* Body; const TCHAR* Wing; const TCHAR* Acc; };
 		static const TMap<FName, FBaked> Baked = {
-			{ TEXT("AIRCRAFT_FALCON"),  { TEXT("4B525A"), TEXT("434950"), TEXT("2C3035") } },   // v4 건메탈 (D-60)
+			{ TEXT("AIRCRAFT_FALCON"),  { TEXT("9AA3AB"), TEXT("8D969E"), TEXT("2F96DA") } },
 			{ TEXT("AIRCRAFT_DART"),    { TEXT("A7ADB3"), TEXT("989FA6"), TEXT("E24A3B") } },
 			{ TEXT("AIRCRAFT_BASTION"), { TEXT("6E7563"), TEXT("646B59"), TEXT("D9A441") } },
 			{ TEXT("AIRCRAFT_WHISPER"), { TEXT("5D5F70"), TEXT("545667"), TEXT("B57BFF") } },
