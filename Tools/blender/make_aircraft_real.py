@@ -198,16 +198,21 @@ A.SPEC["AIRCRAFT_FALCON"] = dict(L=15.0, hT=1.0, hB=1.0, intake="none", nose_acc
     fins=[(20, 32, 186, 222, 212, 232, 2.4, 0.02), (-20, -32, 186, 222, 212, 232, 2.4, 0.02)],
     pods=[], noz=[(9.7, -0.04, 0.40), (-9.7, -0.04, 0.40)], nozy=238)
 EXTRA_SURF.pop("AIRCRAFT_FALCON", None)
-A.SPEC["AIRCRAFT_BASTION"] = dict(L=19.0, hT=0.5, hB=0.42, intake="none", nose_acc=0.0, chine=True,
-    fus=[(0, 8), (7, 30), (14, 60), (24, 92), (34, 130), (36, 165), (28, 200), (18, 220)],     # 날개와 이어지는 블렌디드 동체
-    surf=[([(30, 94), (54, 128), (98, 176), (96, 188), (62, 184), (30, 190)], 0.045, 0.0, 0.93),   # 큰 크랭크드 델타
-          ([(20, 198), (50, 210), (48, 222), (20, 218)], 0.05, 0.05, 1.0)],
-    can=(48, 6, 15), fins=[(18, 0, 168, 204, 196, 214, 2.7, 0.45), (-18, 0, 168, 204, 196, 214, 2.7, 0.45)],
-    pods=[],                                            # 등 위 엔진은 EXTRA 의 engine_pod 로
-    noz=[(7, 0.0, 0.42), (-7, 0.0, 0.42)], nozy=222)
+# D-61 7차 (2026-12-10, 대장 "BULWARK은 이걸로"): 정면·측면·후면 기준 (상면·하면 시안에는 SENTINEL 프롭이 섞여 있어 평면 윤곽만 참고).
+A.SPEC["AIRCRAFT_BASTION"] = dict(L=19.0, hT=1.0, hB=1.0, intake="none", nose_acc=0.0,
+    fus=[(0, 8), (6, 22), (10.5, 40), (15, 58), (21, 76), (29, 94), (36, 112), (40, 135), (40, 165), (35, 190), (28, 212), (23, 226)],
+    ztop=[(-4.2, 8), (4.4, 25), (8.8, 35), (11.4, 46), (12.6, 62), (12.4, 95), (11.5, 130), (10.0, 172), (7.5, 196), (4.0, 226)],
+    zch=[(-4.7, 8), (-2.0, 35), (0.0, 70), (0.6, 110), (0.2, 150), (-0.6, 190), (-1.0, 226)],
+    zbot=[(-5.3, 8), (-10.5, 25), (-13.6, 38), (-15.2, 62), (-17.0, 82), (-19.2, 117), (-18.0, 147), (-13.0, 172), (-8.0, 196), (-5.0, 226)],
+    belly=0.42, bell=0.9, glow=[(27, 172, 11.0, 0.46)], sharp_plan=True, droop=5.5, can=(39, 6.5, 15), can_up=0.8,
+    surf=[([(22, 93), (92, 176), (92, 187), (60, 191), (22, 204)], 0.055, 0.04, 0.93),     # 주익
+          ([(20, 196), (48, 214), (51, 230), (36, 234), (20, 224)], 0.05, -0.02, 1.0),       # 수평꼬리
+          ([(14, 76), (44, 110), (44, 116), (14, 104)], 0.05, 0.0, 1.0)],                    # 앞날개
+    fins=[(26, 0, 188, 224, 217, 235, 2.6, 0.0), (-26, 0, 188, 224, 217, 235, 2.6, 0.0)],
+    pods=[], noz=[(17.5, -0.02, 0.33), (-17.5, -0.02, 0.33), (8, -0.02, 0.33), (-8, -0.02, 0.33)], nozy=235)   # 4발 노즐
 GEN["AIRCRAFT_BASTION"] = "g5"
-FIN_CANT["AIRCRAFT_BASTION"] = 24
-FINS_OVERRIDE["AIRCRAFT_BASTION"] = lambda f: [(dx, math.copysign(24, dx), *r) for dx, c, *r in f]
+FIN_CANT["AIRCRAFT_BASTION"] = 40
+FINS_OVERRIDE["AIRCRAFT_BASTION"] = lambda f: [(dx, math.copysign(40, dx), *r) for dx, c, *r in f]
 PODS_OVERRIDE.pop("AIRCRAFT_BASTION", None)
 V4["AIRCRAFT_SENTINEL"] = ("4B525A", "434950", "2C3035")
 V4["AIRCRAFT_BASTION"] = ("4E555C", "464C53", "2C3035")
@@ -215,12 +220,14 @@ STYLE_COLORS.update(V4)
 
 # 형상 덧붙임 (캔버스 px): rotor (dx, y, 반지름 m, 날 수) · pod (dx, 앞 y, 뒤 y, 반지름 m, z×R) · bigm (dx, 앞 y, 길이 m, 반지름 m, z×R) · ball (y, z×R, 반지름 m)
 EXTRA = {
-    "AIRCRAFT_FALCON": dict(duct=[((7.7, -2.6), (24.0, 0.6), (19.0, -11.2), (10.5, -12.6))], hump=[(9.7, 152, 228, 6.4, -0.02), (0, 205, 240, 3.4, 0.0)],
+    "AIRCRAFT_FALCON": dict(duct=[((7.7, -2.6), (24.0, 0.6), (19.0, -11.2), (10.5, -12.6), 84, 160, 22)], hump=[(9.7, 152, 228, 6.4, -0.02), (0, 205, 240, 3.4, 0.0)],
                             bigm=[(50.5, 138, 4.0, 0.16, -0.20), (38, 130, 4.0, 0.16, -0.165)]),
     # D-61 5차: 시안 측면·후면·상면처럼 나셀을 세워(VTOL 자세) 로터가 위를 봄 — 나셀은 날개 중간, 바깥 날개가 그 너머로 이어짐
     "AIRCRAFT_SENTINEL": dict(tilt=[(48, 142, 2.75, 3)], ball=[(23, -0.33, 0.3)]),
-    "AIRCRAFT_BASTION": dict(pod=[(22, 116, 180, 0.9, 0.3)],          # 동체 등에 반쯤 묻힌 엔진 (받침 없음)
-                             bigm=[(46, 132, 5.2, 0.3, -0.18), (74, 150, 4.2, 0.26, -0.15), (20, 104, 6.2, 0.24, -0.5)]),
+    "AIRCRAFT_BASTION": dict(pod=[(27, 94, 172, 0.74, 0.2)],                             # 등 위 대형 엔진
+                             duct=[((13.5, -4.5), (21.0, -3.0), (18.5, -12.5), (12.5, -14.5), 70, 112, 2)],   # 배 양옆 좁은 보조 흡입구
+                             hump=[(17.5, 160, 226, 5.2, -0.02), (8, 160, 226, 5.2, -0.02)],
+                             bigm=[(37, 88, 7.4, 0.36, -0.26), (55, 116, 5.6, 0.34, -0.28)]),
 }
 
 apply_style()
@@ -342,7 +349,7 @@ def _rot_new(bm, n0, piv, M):
         v.co = piv + M @ (v.co - piv)
 
 
-def cheek_duct(bm, F, quad, y0=84, y1=160):
+def cheek_duct(bm, F, quad, y0=84, y1=160, depth=22):
     """동체 옆 각진 흡입구 (시안 정면): quad = 안위·바깥위·바깥아래·안아래 (dx, z) px. 윗입술이 앞으로 나온 비스듬한 입구."""
     def ring(y, grow, shrink, side, rake=0.0):
         cx = sum(p[0] for p in quad) / 4
@@ -355,7 +362,7 @@ def cheek_duct(bm, F, quad, y0=84, y1=160):
         return pts
     for side in (1, -1):
         for rings, mat, cap in (([ring(y0, 0, 1.0, side, 8), ring(y0 + 14, 1.6, 1.0, side, 4), ring(y0 + 36, 3.0, 0.98, side), ring(y1, 1.0, 0.85, side)], A.BODY, False),
-                                ([ring(y0, 0, 1.0, side, 8), ring(y0 + 0.6, 0, 0.9, side, 8), ring(y0 + 22, 0, 0.82, side, 8)], A.METAL, True)):
+                                ([ring(y0, 0, 1.0, side, 8), ring(y0 + 0.6, 0, 0.9, side, 8), ring(y0 + depth, 0, 0.82 if depth > 10 else 0.88, side, 8)], A.METAL, True)):
             fs = A.ring_loft(bm, rings, mat, cap0=False, cap1=cap, smooth=False)
             if side > 0:
                 for f in fs:
@@ -395,19 +402,19 @@ def engine_pod(bm, x0, x1, y, z, r):
     fs = A.ring_loft(bm, inner, A.METAL, cap0=False, cap1=True)
     for f in fs:
         f.normal_flip()
-    A.body_of_rev(bm, x0 - 0.45, y, z, 0.25, r * 0.22, A.METAL, seg=12, tail=1.0, nose=0.9)
+    A.body_of_rev(bm, x0 - 0.2, y, z, 0.25, r * 0.22, A.WING, seg=12, tail=1.0, nose=0.9)
     for k in range(14):
         a = 2 * math.pi * k / 14
         d = Vector((0, math.cos(a), math.sin(a)))
         tg = Vector((0, -math.sin(a), math.cos(a)))
-        c0 = Vector((x0 - 0.5, y, z)) + d * r * 0.2
-        c1 = Vector((x0 - 0.5, y, z)) + d * r * 0.8
+        c0 = Vector((x0 - 0.25, y, z)) + d * r * 0.2
+        c1 = Vector((x0 - 0.25, y, z)) + d * r * 0.8
         w = tg * 0.12 + Vector((0.08, 0, 0))
         A.ring_loft(bm, [[c0 + w, c0 - w, c0 - w + Vector((-0.04, 0, 0))], [c1 + w, c1 - w, c1 - w + Vector((-0.04, 0, 0))]],
-                    A.METAL, smooth=False)
+                    A.WING, smooth=False)          # 정면에서 팬이 보이게 밝은 쪽 재질
     A.nozzle(bm, x1 - 0.05, y, z, r * 0.66)
     if z - r < 1.0:      # 동체에 묻힌 엔진은 받침 대신 아래로 흘러내리는 덮개
-        A.body_of_rev(bm, (x0 + x1) / 2, y * 0.92, z - r * 0.45, L * 0.55, r * 0.85, A.BODY, seg=24, flat=0.7, tail=0.4, nose=0.35)
+        A.body_of_rev(bm, (x0 + x1) / 2 - L * 0.03, y * 0.95, z - r * 0.85, L * 0.36, r * 1.15, A.BODY, seg=24, flat=0.6, tail=0.4, nose=0.35)
         return
     # 받침(파일런): 엔진 아래에서 동체 등으로
     py = [Vector((x0 - L * 0.15, y * 0.95, z - r * 0.6)), Vector((x1 + L * 0.1, y * 0.95, z - r * 0.6)),
@@ -418,7 +425,8 @@ def engine_pod(bm, x0, x1, y, z, r):
 def big_missile(bm, x_front, y, z, ln, r):
     xc = x_front - ln / 2
     A.body_of_rev(bm, xc, y, z, ln / 2, r, A.WING, seg=14, tail=1.0, nose=0.22)
-    A.body_of_rev(bm, xc + ln / 2 - 0.5, y, z, 0.5, r * 1.01, A.ACCENT, seg=14, tail=1.0, nose=0.95)
+    hn = max(0.5, r * 2.6)
+    A.body_of_rev(bm, xc + ln / 2 - hn, y, z, hn, r * 1.01, A.ACCENT, seg=14, tail=1.0, nose=0.95)
     xt = x_front - ln
     for k in range(4):
         a = math.pi / 4 + k * math.pi / 2
@@ -441,8 +449,8 @@ def extras(bm, sid, F, R):
     for dx, py, r, n, *zr in e.get("rotor", []):
         for side in (1, -1):
             prop(bm, F.x(py) + 0.4, side * F.d(dx), (zr[0] if zr else 0.0) * R, r, n)
-    for quad in e.get("duct", []):
-        cheek_duct(bm, F, quad)
+    for *quad, y0, y1, depth in e.get("duct", []):
+        cheek_duct(bm, F, quad, y0, y1, depth)
     for dx, y0, y1, r, zr in e.get("hump", []):         # 등 위로 드러난 엔진 몸통
         for side in ((1, -1) if dx else (1,)):
             A.body_of_rev(bm, F.x((y0 + y1) / 2), side * F.d(dx), zr * R, F.d((y1 - y0) / 2), F.d(r), A.BODY, seg=28, tail=0.82, nose=0.12)

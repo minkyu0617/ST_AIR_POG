@@ -314,13 +314,13 @@ def bot_at(s, F, y):
     return F.d(interp(s["fus"], y)) * s["hB"]
 
 
-def shoulder_section(w, top, bot, k, seg=56, belly=None, keel=None):
+def shoulder_section(w, top, bot, k, seg=56, belly=None, keel=None, bexp=1.25):
     """등은 둥글고 어깨가 날개 쪽으로 오목하게 흘러내리는 단면 (k=0 타원 → 1 완전한 어깨). z=0 이 옆 모서리(차인)."""
     pts = []
     for j in range(seg):
         a = 2 * math.pi * j / seg
         u, v = math.cos(a), math.sin(a)
-        bell = (1 + math.cos(math.pi * abs(u) ** 1.25)) / 2
+        bell = (1 + math.cos(math.pi * abs(u) ** bexp)) / 2
         z = top * ((1 - k) * v + k * bell) if v >= 0 else -bot * abs(v) ** (1 - 0.15 * k)
         if v < 0 and belly is not None:      # 각진 배: 가운데 belly 폭은 평평, 거기서 옆 모서리까지 비스듬한 면
             t = min(1.0, (1 - abs(u)) / (1 - belly))
@@ -379,7 +379,7 @@ def build(bm, sid):
                 m = min(max((y - ka) / (kb - ka), 0.0), 1.0) * min(max((kd - y) / (kd - kc), 0.0), 1.0)
                 keel = (F.d(kw) / w, m) if m > 0 else None
             rings.append([Vector((x, py, pz + zc)) for py, pz in
-                          shoulder_section(w, max(zt - zc, 0.01), max(zc - zb, 0.01), k * k * (3 - 2 * k), belly=s.get("belly"), keel=keel)])
+                          shoulder_section(w, max(zt - zc, 0.01), max(zc - zb, 0.01), k * k * (3 - 2 * k), belly=s.get("belly"), keel=keel, bexp=s.get("bell", 1.25))])
             continue
         rings.append([Vector((x, py, pz + zc)) for py, pz in SECTION(w, top, bot, seg, chine=chine)])
     nose_acc = s.get("nose_acc", 0.0)

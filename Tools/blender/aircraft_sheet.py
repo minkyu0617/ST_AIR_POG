@@ -60,9 +60,11 @@ def _glow(sid):
     e.inputs["Strength"].default_value = 18.0
     o = nt.nodes.new("ShaderNodeOutputMaterial")
     nt.links.new(e.outputs[0], o.inputs[0])
-    for dx, zr, r in sp["noz"]:
+    spots = [(xn, F.d(dx), zr * R, r) for dx, zr, r in sp["noz"]]
+    spots += [(F.x(y), side * F.d(dx), F.d(z), r) for dx, y, z, r in sp.get("glow", []) for side in (1, -1)]     # 등 위 엔진
+    for gx, gy, gz, r in spots:
         bpy.ops.mesh.primitive_circle_add(vertices=24, radius=r * 0.7, fill_type="NGON",
-                                          location=(xn + 0.6, F.d(dx), zr * R), rotation=(0, math.radians(90), 0))
+                                          location=(gx + 0.6, gy, gz), rotation=(0, math.radians(90), 0))
         bpy.context.object.data.materials.append(m)
 
 
