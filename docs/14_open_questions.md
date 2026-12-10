@@ -839,6 +839,24 @@ UBT가 생성한 `.vsconfig`의 요구 컴포넌트(`Component.Unreal.Ide`, `Com
 | **수정 (2026-12-09)** | 사용자 피드백: "시즌 타이틀은 좀 더 하위로 내려줘. 그리고 Season 3가 중앙에 표현이 되어 있는데 왼쪽 아래에 또 나와서 이상해. 그리고 우주는 왜 들어간거야? Episode 타이틀인 \"도약 회랑\"을 잘 표현해줘. 텍스트 폰트도 좀 변경해줘." · "왼쪽 위에 새시즌 표시도 빼줘." → ① 시즌 표지를 화면 높이 17% → 31% 로 내림 ② 왼쪽 아래 부제("Season 3, Episode 1 · 우주")와 왼쪽 위 "새 시즌" 표지 삭제 ③ 에피소드 = 금색 "EPISODE 1" + 큰 「도약 회랑」 ④ **한글 폰트** — 에피소드 제목 **Black Han Sans(검은고딕)**, 시즌 제목 **Noto Sans KR Bold**. 둘 다 SIL OFL 1.1, `Content/Fonts/` 에 TTF 로 두고 코드가 직접 읽음(패키징 `StageAsUFS=Fonts`). ⚠️ 출시 전 OFL 전문·크레딧 고지 필요([Content/Fonts/README](../Content/Fonts/README.md)) |
 | **영향 문서** | 코드 `UFPGLoadingWidget::SetScenarioMission` · `UFPGLoadingScreenSubsystem::Begin`(미션 인자) · `AFPGAircraftPawn`(URL `FPGMission`, 촬영용 `-FPGLoadingMission=`) · `FFPGScenarioRow::LoadingArt` · 데이터 `DT_Scenario.csv` · 검사 E10 · 테스트 `FPG.Scenario` · [17 데이터 스키마](17_data_schema.md) · 촬영 `capture_loading.ps1 -Maps MAP_SPACE -Mission SC_A3_M1` · 작업 정리 [worklog/2026-12-09_loading_fuel](worklog/2026-12-09_loading_fuel.md) |
 
+### D-60. 전투기 v4 마감 — 무광 건메탈 · 패널 선 · 주황 정비 표식 🟡 **디자인 시안 · 게임 미반영** (2026-12-09)
+| | |
+|---|---|
+| **문제** | 사용자 요청(2026-12-09, 이미지 3장): "지금 있는 전투기 디자인들을 이런 식으로 세련되게 개선해줘." |
+| **결정** | 모든 기체를 같은 마감(무광 건메탈 · 촘촘한 패널 선 · 주황 정비 표식 · 꼬리 번호)으로 통일. 기체 구분은 색이 아니라 실루엣으로 |
+| **미결정** | 주황 표식을 11종 공통으로 둘지 기체별 색으로 나눌지 (지금은 공통) |
+| **영향 문서** | `Tools/blender/make_aircraft_real.py` `V4` · `aircraft_sheet.py`(신규) · 작업 정리 [worklog/2026-12-10_aircraft_design_v4](worklog/2026-12-10_aircraft_design_v4.md) |
+
+### D-61. 전투기 11종 새 형상 · 정찰기 SENTINEL 신규 · 3D 격납고 🟡 **디자인 시안 · 사용자 확인 대기 · 게임 미반영** (2026-12-10)
+| | |
+|---|---|
+| **문제** | 사용자 요청(2026-12-10): "정찰기 컨셉의 전투기가 필요해" · "BULWARK는 SKY-HAMMER 기준으로" · "HALCYON은 이 이미지대로" · "나머지들도 디자인 개선해줘" · "3D렌더링해서 회전하며 볼 수 있게" |
+| **결정** | ① SENTINEL · HALCYON · BULWARK 는 사용자 이미지의 네 면 윤곽을 재서 맞춤 ② 나머지 8종은 같은 문법으로 역할이 보이게 새로 설계 ③ SENTINEL 로터는 **위를 보는 자세**(사용자 결정) ④ 웹 뷰어 "전투기 3D 격납고" |
+| **한계** | Unreal 임포트 전. BULWARK · NOVA 는 엔진 위치가 여러 줄이라 불꽃 코드(`FModelFit`) 확장 필요 |
+| **미결정** | ① 게임 반영 시점 ② SENTINEL 을 11번째 기체로 넣을지 HAULER 자리에 넣을지(D-33) ③ SENTINEL 능력치 — 제안 22/16/26/14/22 |
+| **외부 확인** | ⚠️ HALCYON 은 F-22, NOVA 는 SR-71 과 닮음 — **출시 전 권리 확인**. 사용자 이미지의 출처 · 사용권도 함께 확인 |
+| **영향 문서** | `Tools/blender/make_aircraft.py` · `make_aircraft_real.py` · `SourceArt/Aircraft/Sheets/` · `SourceArt/Aircraft/Viewer/` · 작업 정리 [worklog/2026-12-10_aircraft_design_v4](worklog/2026-12-10_aircraft_design_v4.md) |
+
 ## 설계 검토 시 확인된 원안의 공백 (요약)
 
 이 프로젝트 설계 과정에서 원 요구사항에 **명시되지 않아 설계자가 판단해 채운 항목**입니다. 의도와 다르면 알려주세요.
