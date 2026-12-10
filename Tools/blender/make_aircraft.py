@@ -300,6 +300,20 @@ def nozzle(bm, x, y, z, r, square=False, seg=20):
 # 기체 하나
 # ─────────────────────────────────────────────────────────────
 
+def top_at(s, F, y):
+    """동체 윗면 높이 (m)."""
+    if "ztop" in s:
+        return F.d(interp(s["ztop"], y))
+    return F.d(interp(s["fus"], y)) * s["hT"]
+
+
+def bot_at(s, F, y):
+    """동체 아랫면 깊이 (m, 양수)."""
+    if "zbot" in s:
+        return -F.d(interp(s["zbot"], y))
+    return F.d(interp(s["fus"], y)) * s["hB"]
+
+
 def build(bm, sid):
     s = SPEC[sid]
     F = Frame(s)
@@ -320,8 +334,13 @@ def build(bm, sid):
         tail_k = 1.0 if t < 0.85 else 1.0 - 0.25 * (t - 0.85) / 0.15
         top = w * s["hT"] * (1.0 if t > 0.1 else (0.75 + 2.5 * t)) * tail_k
         bot = w * s["hB"] * tail_k
+        zc = 0.0
+        if "ztop" in s:      # 측면도 윗선·아랫선을 따로 줌 (px, 위 + / 아래 -) — 폭(fus)과 높이를 분리
+            zt, zb = F.d(interp(s["ztop"], y)), F.d(interp(s["zbot"], y))
+            top = bot = max((zt - zb) / 2, 0.02)
+            zc = (zt + zb) / 2
         x = F.x(y)
-        rings.append([Vector((x, py, pz)) for py, pz in SECTION(w, top, bot, seg, chine=chine)])
+        rings.append([Vector((x, py, pz + zc)) for py, pz in SECTION(w, top, bot, seg, chine=chine)])
     nose_acc = s.get("nose_acc", 0.0)
     if nose_acc > 0:
         k = next(i for i, t in enumerate(ts) if t >= nose_acc)
@@ -331,7 +350,7 @@ def build(bm, sid):
         ring_loft(bm, rings, BODY)
 
     def fus_top(y):
-        return F.d(interp(fus, y)) * s["hT"]
+        return top_at(s, F, y)
 
     # ── 캐노피 ──
     cy, cw, cl = s["can"]
