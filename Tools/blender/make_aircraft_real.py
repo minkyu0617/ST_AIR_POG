@@ -147,20 +147,27 @@ def apply_style():
             sp["pods"] = PODS_OVERRIDE[sid]
 
 
+CAN_OVERRIDE = {"AIRCRAFT_SENTINEL": (1.3, 1.05, 0.62)}     # 높고 둥근 버블 캐노피 (높이, 길이, 바닥)
+ROUND_SECTION = {"AIRCRAFT_SENTINEL"}                        # 거의 타원 단면 (각 없음)
+
+
 def set_gen(sid):
     g = GEN_STYLE[GEN[sid]]
     A.SECTION = SECTIONS[g["section"]]
-    A.CANOPY_H, A.CANOPY_L, A.CANOPY_SEAT = g["can"]
+    if sid in ROUND_SECTION:
+        A.SECTION = lambda w, top, bot, seg=24, n=2.4, chine=False: A.superellipse(w, top, bot, seg, n=2.05)
+    A.CANOPY_H, A.CANOPY_L, A.CANOPY_SEAT = CAN_OVERRIDE.get(sid, g["can"])
 
 
 # ─── D-61 대장 시안 형상 (2026-12-10): 정찰기 SENTINEL 신규 · BULWARK 대형 폭격형 ───
 # 대장 요청 "SENTINAL 전투기 이미지를 기준으로 똑같이", "BULWARK는 SKY-HAMMER 기준으로 똑같이".
 # 시안 속 회사명·기체명 문구는 쓰지 않음. 절차 생성이라 비율·배치를 맞추는 수준.
 A.SPEC["AIRCRAFT_SENTINEL"] = dict(L=18.0, hT=1.05, hB=0.95, intake="none", nose_acc=0.0,
-    fus=[(0, 8), (6, 30), (11, 56), (14, 80), (16, 110), (17, 150), (15, 190), (11, 214), (8, 224)],
+    # D-61 3차: 조종석 둘레가 넓고 둥글게 부푼 앞동체 (대장 "SideView·Rear View 에서 조종석 부근이 둥그런 느낌")
+    fus=[(0, 8), (8, 22), (14, 38), (18, 56), (19, 74), (18, 96), (17, 125), (16, 155), (14, 188), (11, 212), (8, 224)],
     surf=[([(14, 98), (40, 114), (66, 150), (66, 166), (14, 174)], 0.055, -0.05, 0.92),     # 크랭크드 델타 주익
           ([(11, 194), (40, 208), (40, 218), (11, 216)], 0.06, 0.05, 1.0)],                 # 수평미익
-    can=(50, 7, 17), fins=[(12, 0, 176, 212, 204, 222, 2.5, 0.5), (-12, 0, 176, 212, 204, 222, 2.5, 0.5)],
+    can=(52, 10, 20), fins=[(12, 0, 176, 212, 204, 222, 2.5, 0.5), (-12, 0, 176, 212, 204, 222, 2.5, 0.5)],
     pods=[(66, 140, 7, 24, 0.0)],                       # 날개 끝 틸트로터 나셀
     noz=[(6, 0.0, 0.42), (-6, 0.0, 0.42)], nozy=226)
 A.COLORS["AIRCRAFT_SENTINEL"] = ("4B525A", "434950", "2C3035")
