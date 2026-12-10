@@ -18,7 +18,8 @@ import make_aircraft as A
 DISPLAY = {   # D-33 표시 이름 · 역할 (D-38 세대)
     "AIRCRAFT_FALCON": ("HALCYON", "균형형 다목적 전투기 · 4세대"),
     "AIRCRAFT_DART": ("STILETTO", "고속 요격기 · 4.5세대"),
-    "AIRCRAFT_BASTION": ("BULWARK", "중장갑 공격기"),
+    "AIRCRAFT_BASTION": ("BULWARK", "대형 폭격 전투기"),
+    "AIRCRAFT_SENTINEL": ("SENTINEL", "틸트로터 정찰기"),
     "AIRCRAFT_WHISPER": ("MANTIS", "선회 특화 전투기 · 4.5세대"),
     "AIRCRAFT_COMET": ("NOVA", "부스트 특화 전투기 · 4.5세대"),
     "AIRCRAFT_VEX": ("BRAVADO", "돌격형 전투기 · 4세대"),

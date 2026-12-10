@@ -153,6 +153,44 @@ def set_gen(sid):
     A.CANOPY_H, A.CANOPY_L, A.CANOPY_SEAT = g["can"]
 
 
+# ─── D-61 대장 시안 형상 (2026-12-10): 정찰기 SENTINEL 신규 · BULWARK 대형 폭격형 ───
+# 대장 요청 "SENTINAL 전투기 이미지를 기준으로 똑같이", "BULWARK는 SKY-HAMMER 기준으로 똑같이".
+# 시안 속 회사명·기체명 문구는 쓰지 않음. 절차 생성이라 비율·배치를 맞추는 수준.
+A.SPEC["AIRCRAFT_SENTINEL"] = dict(L=18.0, hT=1.05, hB=0.95, intake="none", nose_acc=0.0,
+    fus=[(0, 8), (6, 30), (11, 56), (14, 80), (16, 110), (17, 150), (15, 190), (11, 214), (8, 224)],
+    surf=[([(14, 98), (40, 114), (66, 150), (66, 166), (14, 174)], 0.055, -0.05, 0.92),     # 크랭크드 델타 주익
+          ([(11, 194), (40, 208), (40, 218), (11, 216)], 0.06, 0.05, 1.0)],                 # 수평미익
+    can=(50, 7, 17), fins=[(12, 0, 176, 212, 204, 222, 2.5, 0.5), (-12, 0, 176, 212, 204, 222, 2.5, 0.5)],
+    pods=[(66, 140, 7, 24, 0.0)],                       # 날개 끝 틸트로터 나셀
+    noz=[(6, 0.0, 0.42), (-6, 0.0, 0.42)], nozy=226)
+A.COLORS["AIRCRAFT_SENTINEL"] = ("4B525A", "434950", "2C3035")
+A.NAMES["AIRCRAFT_SENTINEL"] = "SENTINEL"
+GEN["AIRCRAFT_SENTINEL"] = "g4"
+FIN_CANT["AIRCRAFT_SENTINEL"] = 20
+FINS_OVERRIDE["AIRCRAFT_SENTINEL"] = lambda f: [(dx, math.copysign(20, dx), *r) for dx, c, *r in f]
+
+A.SPEC["AIRCRAFT_BASTION"] = dict(L=19.0, hT=0.62, hB=0.55, intake="none", nose_acc=0.0, chine=True,
+    fus=[(0, 8), (6, 30), (12, 60), (20, 92), (26, 130), (26, 180), (22, 208), (16, 220)],
+    surf=[([(24, 94), (50, 128), (98, 176), (96, 188), (62, 184), (26, 190)], 0.045, 0.0, 0.93),   # 큰 크랭크드 델타
+          ([(20, 198), (50, 210), (48, 222), (20, 218)], 0.05, 0.05, 1.0)],
+    can=(48, 6, 15), fins=[(18, 0, 168, 204, 196, 214, 2.7, 0.45), (-18, 0, 168, 204, 196, 214, 2.7, 0.45)],
+    pods=[],                                            # 등 위 엔진은 EXTRA 의 engine_pod 로
+    noz=[(7, 0.0, 0.42), (-7, 0.0, 0.42)], nozy=222)
+GEN["AIRCRAFT_BASTION"] = "g5"
+FIN_CANT["AIRCRAFT_BASTION"] = 24
+FINS_OVERRIDE["AIRCRAFT_BASTION"] = lambda f: [(dx, math.copysign(24, dx), *r) for dx, c, *r in f]
+PODS_OVERRIDE.pop("AIRCRAFT_BASTION", None)
+V4["AIRCRAFT_SENTINEL"] = ("4B525A", "434950", "2C3035")
+V4["AIRCRAFT_BASTION"] = ("4E555C", "464C53", "2C3035")
+STYLE_COLORS.update(V4)
+
+# 형상 덧붙임 (캔버스 px): rotor (dx, y, 반지름 m, 날 수) · pod (dx, 앞 y, 뒤 y, 반지름 m, z×R) · bigm (dx, 앞 y, 길이 m, 반지름 m, z×R) · ball (y, z×R, 반지름 m)
+EXTRA = {
+    "AIRCRAFT_SENTINEL": dict(rotor=[(66, 114, 2.9, 4)], ball=[(34, -0.75, 0.32)]),
+    "AIRCRAFT_BASTION": dict(pod=[(22, 116, 176, 0.85, 0.5)],
+                             bigm=[(46, 132, 5.2, 0.3, -0.55), (74, 150, 4.2, 0.26, -0.35), (30, 104, 6.2, 0.24, -0.85)]),
+}
+
 apply_style()
 OUT = "."
 
@@ -239,6 +277,94 @@ def nozzle_v2(bm, x, y, z, r, square=False, seg=32):
 
 
 A.nozzle = nozzle_v2
+
+
+def prop(bm, x, y, z, r, n=4):
+    """앞을 보는 프롭로터: 스피너 + 비틀린 날 n 개 (YZ 평면)."""
+    A.body_of_rev(bm, x - 0.3, y, z, 0.75, 0.42, A.METAL, seg=16, tail=0.9, nose=0.6)
+    for k in range(n):
+        a0 = math.pi / 4 + 2 * math.pi * k / n
+        rings = []
+        for t in (0.12, 0.35, 0.65, 1.0):
+            a = a0
+            d = Vector((0, math.cos(a), math.sin(a)))
+            tg = Vector((0, -math.sin(a), math.cos(a)))
+            ch = (0.42 - 0.22 * t) * (1.0 if t < 0.9 else 0.8)
+            tw = math.radians(38 - 26 * t)                    # 뿌리 쪽이 더 비틀림
+            ax = Vector((math.cos(tw), 0, 0)) * 0.0
+            c = Vector((x + 0.1, y, z)) + d * (r * t)
+            f = tg * math.cos(tw) + Vector((-1, 0, 0)) * math.sin(tw)
+            th = Vector((1, 0, 0)) * math.cos(tw) * 0.03 + tg * math.sin(tw) * 0.03
+            rings.append([c + f * ch * 0.5 + th, c + f * ch * 0.5 - th, c - f * ch * 0.5 - th, c - f * ch * 0.5 + th])
+        A.ring_loft(bm, rings, A.METAL, smooth=False)
+
+
+def engine_pod(bm, x0, x1, y, z, r):
+    """등 위 대형 엔진: 앞 흡입구 립 + 팬 + 뒤 노즐, 동체와 잇는 받침."""
+    L = x0 - x1
+    prof = [(0.0, 0.86), (0.02, 1.0), (0.12, 1.04), (0.5, 1.0), (0.78, 0.9), (0.92, 0.72), (1.0, 0.66)]
+    seg = 28
+    rings = [[Vector((x0 - t * L, y + r * k * math.cos(2 * math.pi * j / seg), z + r * k * math.sin(2 * math.pi * j / seg)))
+              for j in range(seg)] for t, k in prof]
+    A.ring_loft(bm, rings, A.BODY, cap0=False, cap1=False)
+    # 흡입구 안쪽 통 + 팬 원판
+    inner = [[Vector((x0 - d, y + r * 0.84 * math.cos(2 * math.pi * j / seg), z + r * 0.84 * math.sin(2 * math.pi * j / seg)))
+              for j in range(seg)] for d in (0.0, 1.0)]
+    fs = A.ring_loft(bm, inner, A.METAL, cap0=False, cap1=True)
+    for f in fs:
+        f.normal_flip()
+    A.body_of_rev(bm, x0 - 0.45, y, z, 0.25, r * 0.22, A.METAL, seg=12, tail=1.0, nose=0.9)
+    for k in range(14):
+        a = 2 * math.pi * k / 14
+        d = Vector((0, math.cos(a), math.sin(a)))
+        tg = Vector((0, -math.sin(a), math.cos(a)))
+        c0 = Vector((x0 - 0.5, y, z)) + d * r * 0.2
+        c1 = Vector((x0 - 0.5, y, z)) + d * r * 0.8
+        w = tg * 0.12 + Vector((0.08, 0, 0))
+        A.ring_loft(bm, [[c0 + w, c0 - w, c0 - w + Vector((-0.04, 0, 0))], [c1 + w, c1 - w, c1 - w + Vector((-0.04, 0, 0))]],
+                    A.METAL, smooth=False)
+    A.nozzle(bm, x1 - 0.05, y, z, r * 0.66)
+    # 받침(파일런): 엔진 아래에서 동체 등으로
+    py = [Vector((x0 - L * 0.15, y * 0.95, z - r * 0.6)), Vector((x1 + L * 0.1, y * 0.95, z - r * 0.6)),
+          Vector((x1 + L * 0.1, y * 0.7, 0.0)), Vector((x0 - L * 0.15, y * 0.7, 0.0))]
+    A.ring_loft(bm, [[p + Vector((0, -0.15, 0)) for p in py], [p + Vector((0, 0.15, 0)) for p in py]], A.BODY, smooth=False)
+
+
+def big_missile(bm, x_front, y, z, ln, r):
+    xc = x_front - ln / 2
+    A.body_of_rev(bm, xc, y, z, ln / 2, r, A.WING, seg=14, tail=1.0, nose=0.22)
+    A.body_of_rev(bm, xc + ln / 2 - 0.5, y, z, 0.5, r * 1.01, A.ACCENT, seg=14, tail=1.0, nose=0.95)
+    xt = x_front - ln
+    for k in range(4):
+        a = math.pi / 4 + k * math.pi / 2
+        d = Vector((0, math.cos(a), math.sin(a)))
+        t = Vector((0, -math.sin(a), math.cos(a))) * 0.012
+        c = Vector((0, y, z))
+        p = [c + Vector((xt + 0.05, 0, 0)) + d * r, c + Vector((xt + 0.8, 0, 0)) + d * r,
+             c + Vector((xt + 0.2, 0, 0)) + d * r * 2.6, c + Vector((xt + 0.02, 0, 0)) + d * r * 2.6]
+        A.ring_loft(bm, [[q - t for q in p], [q + t for q in p]], A.WING, smooth=False)
+    # 파일런
+    pl = [Vector((x_front - ln * 0.3, y, z + r * 0.7)), Vector((x_front - ln * 0.7, y, z + r * 0.7)),
+          Vector((x_front - ln * 0.65, y, z + r * 2.2)), Vector((x_front - ln * 0.3, y, z + r * 2.2))]
+    A.ring_loft(bm, [[q + Vector((0, -0.05, 0)) for q in pl], [q + Vector((0, 0.05, 0)) for q in pl]], A.BODY, smooth=False)
+
+
+def extras(bm, sid, F, R):
+    e = EXTRA.get(sid)
+    if not e:
+        return
+    for dx, py, r, n in e.get("rotor", []):
+        for side in (1, -1):
+            prop(bm, F.x(py) + 0.4, side * F.d(dx), 0.0, r, n)
+    for dx, y0, y1, r, zr in e.get("pod", []):
+        for side in (1, -1):
+            engine_pod(bm, F.x(y0), F.x(y1), side * F.d(dx), zr * R + r * 0.35, r)
+    for dx, py, ln, r, zr in e.get("bigm", []):
+        for side in (1, -1):
+            big_missile(bm, F.x(py), side * F.d(dx), zr * R, ln, r)
+    for py, zr, r in e.get("ball", []):     # 기수 아래 정찰 센서 볼
+        A.body_of_rev(bm, F.x(py), 0, zr * R, r * 1.1, r, A.METAL, seg=18, tail=0.7, nose=0.5)
+        A.body_of_rev(bm, F.x(py) + r * 0.6, 0, zr * R, r * 0.35, r * 0.45, A.CANOPY, seg=14, tail=1.0, nose=0.9)
 
 
 def missile_fins(bm, F, R, s):
@@ -622,6 +748,7 @@ def build_real(sid):
     bm = bmesh.new()
     F, R = A.build(bm, sid)
     details(bm, sid, F, R)
+    extras(bm, sid, F, R)
     missile_fins(bm, F, R, A.SPEC[sid])
     o = A.to_object("SM_FPG_AC_" + sid, bm, mats)
     o.data.set_sharp_from_angle(angle=math.radians(50))
