@@ -44,7 +44,33 @@ def log(m):
 # 프리셋 머리를 뺀(Hair=None) 인물의 빈 Hair 그룸 컴포넌트에 넣음. 바인딩 없이 얼굴 메시 기준 정지 촬영용.
 CUSTOM_GROOMS = {"HALO": "/Game/FPG/Characters/Scenario/Hair/HALO_hair"}
 CUSTOM_HAIR_COLOR = {"HALO": (0.78, 0.38)}   # (멜라닌, 붉은기) — make_pilots_mh.py 의 hair_color 와 같은 값
+# D-66 v2 시안 (2026-12-11): 제인 금발(꿀빛, 뿌리 조금 짙게는 못 함), 잭 짙은 갈색. FPG_CAP_V2=1 일 때 촬영에서만 덮어씀
+#   (캐릭터 에셋의 머리색은 그대로 — 확정되면 make_pilots_mh.py SCENARIO 값으로 옮김)
+V2 = os.environ.get("FPG_CAP_V2") == "1"
+if V2:
+    CUSTOM_HAIR_COLOR["HALO"] = (0.38, 0.42)   # 0.2 는 백금발로 나옴 → 꿀빛
+HAIR_OVERRIDE = {"LANCER": (0.93, 0.22)} if V2 else {}   # 프리셋 그룸(Hair·Eyebrows) 색만 덮어씀
 HAIR_MAT = "/MetaHumanCharacter/Materials/MI_Hair"
+
+
+def recolor_hair(actor, name):
+    if name not in HAIR_OVERRIDE:
+        return
+    mel, red = HAIR_OVERRIDE[name]
+    for c in actor.get_components_by_class(unreal.GroomComponent):
+        if c.get_name() not in ("Hair", "Eyebrows", "Beard", "Mustache"):
+            continue
+        for i in range(max(1, c.get_num_materials())):
+            m = c.get_material(i)
+            if m is None:
+                continue
+            mid = c.create_dynamic_material_instance(i, m)
+            if c.get_name() in ("Hair", "Eyebrows"):
+                mid.set_scalar_parameter_value("hairMelanin", mel)
+                mid.set_scalar_parameter_value("hairRedness", red)
+            else:
+                mid.set_scalar_parameter_value("hairMelanin", min(1.0, mel + 0.03))
+        log(f"{name}: {c.get_name()} 색 덮어씀 멜라닌 {mel}")
 
 
 def apply_custom_groom(actor, name):
@@ -100,12 +126,16 @@ HIDE_HAIR = os.environ.get("FPG_CAP_HIDEHAIR") == "1"
 OUTFIT_ONLY = os.environ.get("FPG_CAP_OUTFIT_ONLY") == "1"
 
 
-def apply_outfit(actor):
+OUTFIT_ACTORS = []
+
+
+def apply_outfit(actor, name=""):
     if not OUTFIT:
         return
-    sm = unreal.load_asset(OUTFIT)
+    OUTFIT_ = OUTFIT.replace("{name}", name)
+    sm = unreal.load_asset(OUTFIT_)
     if sm is None:
-        log(f"의상 없음 {OUTFIT}")
+        log(f"의상 없음 {OUTFIT_}")
         return
     a = EAS.spawn_actor_from_class(unreal.StaticMeshActor, actor.get_actor_location(), actor.get_actor_rotation())
     a.static_mesh_component.set_static_mesh(sm)
@@ -120,8 +150,8 @@ def apply_outfit(actor):
             log(f"머리카락 숨김 {c.get_name()}")
     # 재질: 슬롯 M_<키> → MI_Outfit_<키> (import_outfit.py 가 만든 것). team 은 부대 이름이 붙음
     smc = a.static_mesh_component
-    team = OUTFIT.split(".")[0].rsplit("_", 1)[-1]
-    mdir = OUTFIT.rsplit("/", 1)[0] + "/Materials"
+    team = OUTFIT_.split(".")[0].rsplit("_", 1)[-1]
+    mdir = OUTFIT_.rsplit("/", 1)[0] + "/Materials"
     for i, sn in enumerate(smc.get_material_slot_names()):
         key = str(sn)[2:] if str(sn).startswith("M_") else str(sn)
         mp = f"{mdir}/MI_Outfit_{key}_{team}" if key == "team" else f"{mdir}/MI_Outfit_{key}"
@@ -133,7 +163,223 @@ def apply_outfit(actor):
         for c in actor.get_components_by_class(unreal.PrimitiveComponent):
             c.set_visibility(False, True)
         log("사람 숨김 — 옷만 촬영")
-    log(f"의상 {OUTFIT} 입힘")
+    log(f"의상 {OUTFIT_} 입힘")
+    OUTFIT_ACTORS.append(a)
+    return a
+
+
+# 자세 (D-65 2차, 2026-12-11): FPG_CAP_POSE=애니메이션 시퀀스 경로, FPG_CAP_POSE_T=몇 초 프레임.
+# 편집 미리보기 액터는 Manual 모드라 몸·얼굴에 시퀀스를 바로 걸 수 있음. 얼굴은 몸을 따라가게(leader pose),
+# 블렌더로 기른 머리(바인딩 없음)는 head 뼈에 붙여 고개를 따라가게. 뼈 위치는 Saved/Screenshots/<이름>_pose_bones.txt
+POSE = os.environ.get("FPG_CAP_POSE", "").strip()
+POSE_T = float(os.environ.get("FPG_CAP_POSE_T", "0") or 0)
+POSE_BONES = ["root", "pelvis", "spine_05", "neck_01", "head", "upperarm_l", "upperarm_r", "lowerarm_l", "lowerarm_r",
+              "hand_l", "hand_r", "middle_metacarpal_l", "middle_metacarpal_r", "thigh_l", "thigh_r", "calf_l", "calf_r", "foot_l", "foot_r", "ball_l", "ball_r"]
+
+
+POSE_JSON = os.environ.get("FPG_CAP_POSEJSON", "").strip()
+
+
+def _qinv(q):
+    for f in (lambda: q.inversed(), lambda: unreal.MathLibrary.quat_inversed(q), lambda: q.inverse()):
+        try:
+            return f()
+        except AttributeError:
+            pass
+    return unreal.Quat(-q.x, -q.y, -q.z, q.w)
+
+
+def _qmul(a, b):
+    """a*b (b 다음 a)."""
+    for f in (lambda: a * b, lambda: unreal.MathLibrary.multiply_quat_quat(a, b), lambda: a.multiply(b)):
+        try:
+            return f()
+        except (AttributeError, TypeError):
+            pass
+    w = a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z
+    x = a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y
+    y = a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x
+    z = a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w
+    return unreal.Quat(x, y, z, w)
+
+
+def _qrot(q, v):
+    p = _qmul(_qmul(q, unreal.Quat(v.x, v.y, v.z, 0.0)), unreal.Quat(-q.x, -q.y, -q.z, q.w))
+    return unreal.Vector(p.x, p.y, p.z)
+
+
+# 밝은 미소 (D-66 v2 시안): FPG_CAP_SMILE=세기(0~1). 얼굴에 몸과 같은 자세 + 표정 커브(CTRL_expressions_*)를 담은 시퀀스를 따로 걸어
+# 얼굴 후처리 애님(RigLogic)이 커브를 읽게 함 (leader pose 면 커브가 안 감)
+SMILE = float(os.environ.get("FPG_CAP_SMILE", "0") or 0)
+SMILE_CURVES = {"CTRL_expressions_mouthCornerPullL": 0.75, "CTRL_expressions_mouthCornerPullR": 0.75,
+                "CTRL_expressions_mouthCornerWideL": 0.25, "CTRL_expressions_mouthCornerWideR": 0.25,
+                "CTRL_expressions_eyeCheekRaiseL": 0.55, "CTRL_expressions_eyeCheekRaiseR": 0.55,
+                "CTRL_expressions_eyeSquintInnerL": 0.2, "CTRL_expressions_eyeSquintInnerR": 0.2,
+                "CTRL_expressions_mouthUpperLipRaiseL": 0.25, "CTRL_expressions_mouthUpperLipRaiseR": 0.25,
+                "CTRL_expressions_mouthLowerLipDepressL": 0.2, "CTRL_expressions_mouthLowerLipDepressR": 0.2,
+                "CTRL_expressions_mouthLipsPartL": 0.15, "CTRL_expressions_mouthLipsPartR": 0.15,
+                "CTRL_expressions_jawOpen": 0.06, "CTRL_expressions_noseWrinkleL": 0.08, "CTRL_expressions_noseWrinkleR": 0.08}
+
+
+def build_pose_anim(body, name, curves=None, tag=""):
+    """블렌더 자세(blender_pose.py JSON)를 한 프레임 애니메이션 시퀀스로 만듦.
+    JSON 의 뼈마다 '휴식 대비 월드 회전 차이'와 '자세 뒤 위치' → 휴식 자세의 컴포넌트 공간 변환에 곱해 자세의 컴포넌트 변환 →
+    부모 기준 지역 변환으로 바꿔 트랙에 넣음. 몸 컴포넌트가 아직 휴식 자세일 때 불러야 함."""
+    import json
+    with open(POSE_JSON.replace("{name}", name), encoding="utf-8") as f:
+        js = json.load(f)
+    mesh = body.get_skeletal_mesh_asset()
+    skel = mesh.get_editor_property("skeleton")
+    pkg = "/Game/FPG/Characters/Scenario/Poses"
+    # 실행마다 새 이름 (D-66): 있던 시퀀스를 지우고 같은 이름으로 다시 만들면 미리보기 몸에 자세가 안 걸렸음
+    an = f"A_FPG_Pose_{name}{tag}_{int(time.time())}"
+    fac = unreal.AnimSequenceFactory()
+    fac.set_editor_property("target_skeleton", skel)
+    seq = unreal.AssetToolsHelpers.get_asset_tools().create_asset(an, pkg, unreal.AnimSequence, fac)
+    # 메타휴먼 공용 뼈대의 기준 메시는 이 인물 몸과 키가 달라, 시퀀스의 위치가 'AnimationScaled' 로 늘어남(D-66 첫 촬영: 몸이 14% 커짐)
+    # → 이 인물 몸 메시를 리타깃 기준으로
+    for prop in ("retarget_source_asset", "retarget_source"):
+        try:
+            seq.set_editor_property(prop, mesh if prop == "retarget_source_asset" else unreal.Name(mesh.get_name()))
+            log(f"retarget {prop} = {mesh.get_name()}")
+            break
+        except Exception as e:
+            log(f"retarget {prop} 실패 {e}")
+    ctrl = seq.get_editor_property("controller")
+    ctrl.open_bracket(unreal.Text("FPG pose"), False)
+    if hasattr(ctrl, "initialize_model"):
+        ctrl.initialize_model()
+    ctrl.set_frame_rate(unreal.FrameRate(30, 1), False)
+    ctrl.set_number_of_frames(unreal.FrameNumber(1), False)
+    # 회전만 옮김 (2026-12-11 D-66): 위치까지 넣으면 뼈 길이가 어긋나 몸이 늘어났음 →
+    # 뼈마다 '휴식 대비 월드 회전 차이' d 로 자세의 컴포넌트 회전 = d * 휴식 회전, 지역 회전 = 부모 자세 회전⁻¹ * 그것.
+    # 지역 위치는 휴식 자세 그대로, 골반만 블렌더에서 옮긴 만큼(ue - ue_rest) 더함.
+    CS = unreal.RelativeTransformSpace.RTS_COMPONENT
+    PS = unreal.RelativeTransformSpace.RTS_PARENT_BONE_SPACE
+    posed = {}
+    rest_cs = {}
+    n = 0
+    for b in js["order"]:
+        if not body.does_socket_exist(b):
+            continue
+        ref = body.get_socket_transform(b, CS)
+        refl = body.get_socket_transform(b, PS)
+        qx, qy, qz, qw, x, y, z = js["ue"][b]
+        d = unreal.Quat(qx, qy, qz, qw)
+        rot = _qmul(d, ref.rotation)
+        posed[b] = rot
+        rest_cs[b] = ref
+        par = js["parent"][b]
+        prot = posed.get(par)
+        if prot is None:
+            prot = body.get_socket_transform(par, CS).rotation if body.does_socket_exist(par) else unreal.Quat()
+        lrot = _qmul(_qinv(prot), rot)
+        lt = refl.translation
+        if b == "pelvis" and "ue_rest" in js:
+            rx, ry, rz = js["ue_rest"][b]
+            dv = unreal.Vector(x - rx, y - ry, z - rz)
+            pref = body.get_socket_transform(par, CS).rotation if body.does_socket_exist(par) else unreal.Quat()
+            lt = lt + _qrot(_qinv(pref), dv)
+        ok1 = ctrl.add_bone_curve(b, False)
+        ok2 = ctrl.set_bone_track_keys(b, [lt, lt], [lrot, lrot], [refl.scale3d, refl.scale3d], False)
+        if n < 2 or b in ("hand_r", "upperarm_r", "pelvis"):
+            log(f"track {b} add={ok1} keys={ok2} local={lt} {lrot}")
+        n += 1
+    ctrl.close_bracket(False)
+    for cn, cv in (curves or {}).items():
+        try:
+            unreal.AnimationLibrary.add_curve(seq, cn, unreal.RawCurveTrackTypes.RCT_FLOAT, False)
+            unreal.AnimationLibrary.add_float_curve_keys(seq, cn, [0.0, 1.0 / 30.0], [cv, cv])
+        except Exception as e:
+            log(f"curve {cn} 실패 {e}")
+    if curves:
+        log(f"표정 커브 {len(curves)}개")
+    try:
+        log(f"seq len {seq.get_play_length()} frames {seq.get_editor_property('number_of_sampled_frames') if hasattr(seq, 'number_of_sampled_frames') else '?'}")
+        tr = unreal.AnimationLibrary.get_bone_pose_for_frame(seq, "hand_r", 0, False)
+        log(f"seq hand_r local f0 {tr}")
+    except Exception as e:
+        log(f"seq check {e}")
+    unreal.EditorAssetLibrary.save_loaded_asset(seq)
+    log(f"자세 시퀀스 {pkg}/{an} 뼈 {n}")
+    return seq
+
+
+POSE_SEQS = {}
+POSE_ACTORS = []   # (액터, 이름) — 샷마다 자세 다시 걺
+
+
+def _play_still(comp, seq, t=0.0):
+    comp.set_update_animation_in_editor(True)
+    comp.set_animation_mode(unreal.AnimationMode.ANIMATION_SINGLE_NODE)
+    comp.set_animation(seq)
+    comp.set_play_rate(0.0)
+    comp.play(False)
+    comp.set_position(t, False)
+
+
+def reapply_pose(actor, name):
+    """자세·표정 시퀀스를 다시 검 — 편집 미리보기 액터가 가끔 애니메이션을 풀어 A 자세로 돌아감(D-66 3차 촬영)
+    → 샷마다 찍기 전에 다시 걸고, 손 뼈가 JSON 자리에 있는지 기록."""
+    if name not in POSE_SEQS:
+        return
+    seq, fseq = POSE_SEQS[name]
+    comps = {c.get_name(): c for c in actor.get_components_by_class(unreal.SkeletalMeshComponent)}
+    body, face = comps.get("Body"), comps.get("Face")
+    _play_still(body, seq, POSE_T)
+    if face is not None:
+        if fseq is not None:
+            _play_still(face, fseq, 0.0)
+        else:
+            face.set_update_animation_in_editor(True)
+            face.set_leader_pose_component(body, True)
+    try:
+        h = body.get_socket_location("hand_r")
+        log(f"{name} 자세 다시 걺 hand_r {h.x:.1f} {h.y:.1f} {h.z:.1f}")
+    except Exception:
+        pass
+
+
+def apply_pose(actor, name):
+    if not POSE and not POSE_JSON:
+        return
+    if POSE_JSON:
+        body0 = next(c for c in actor.get_components_by_class(unreal.SkeletalMeshComponent) if c.get_name() == "Body")
+        seq = build_pose_anim(body0, name)
+    else:
+        seq = unreal.load_asset(POSE)
+    if seq is None:
+        log(f"자세 없음 {POSE}")
+        return
+    comps = {c.get_name(): c for c in actor.get_components_by_class(unreal.SkeletalMeshComponent)}
+    body, face = comps.get("Body"), comps.get("Face")
+    for g in actor.get_components_by_class(unreal.GroomComponent):
+        if g.get_name() == "Hair" and name in CUSTOM_GROOMS and face is not None:
+            g.attach_to_component(face, "head", unreal.AttachmentRule.KEEP_WORLD, unreal.AttachmentRule.KEEP_WORLD,
+                                  unreal.AttachmentRule.KEEP_WORLD, False)
+            log("직접 만든 머리 → head 뼈")
+    fseq = None
+    if face is not None and SMILE > 0 and POSE_JSON:
+        fseq = build_pose_anim(face, name, {k: v * SMILE for k, v in SMILE_CURVES.items()}, "_face")
+        log(f"얼굴 미소 {SMILE}")
+    POSE_SEQS[name] = (seq, fseq)
+    reapply_pose(actor, name)
+    POSE_ACTORS.append((actor, name))
+    log(f"자세 {POSE} t={POSE_T}")
+
+
+def dump_bones(actor, name):
+    if not POSE and not POSE_JSON:
+        return
+    body = next((c for c in actor.get_components_by_class(unreal.SkeletalMeshComponent) if c.get_name() == "Body"), None)
+    lines = []
+    for b in POSE_BONES:
+        if body.does_socket_exist(b):
+            v = body.get_socket_location(b)
+            lines.append(f"{b} {v.x:.2f} {v.y:.2f} {v.z:.2f}")
+    with open(os.path.join(OUT, f"{name}_pose_bones.txt"), "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+    log("bones " + "; ".join(lines))
 
 
 def targets():
@@ -176,6 +422,9 @@ def turn_stage(yaw):
         a.set_actor_location_and_rotation(turn_vec(loc, -yaw), unreal.MathLibrary.compose_rotators(rot, unreal.Rotator(0, 0, -yaw)), False, False)
 
 
+# FPG_CAP_PAIR=1 (D-66): 목록의 인물을 모두 한 무대에 세워 함께 찍음 — 자리·방향은 FPG_CAP_PAIR_POS "x,y,yaw;x,y,yaw"
+PAIR = os.environ.get("FPG_CAP_PAIR") == "1"
+PAIR_POS = [tuple(float(t) for t in part.split(",")) for part in os.environ.get("FPG_CAP_PAIR_POS", "-36,0,6;36,0,-6").split(";") if part.strip()]
 STAGE_KIND = os.environ.get("FPG_CAP_STAGE", "").strip().lower()   # hangar = 어두운 격납고 시안 무대 (D-65)
 SHOTS_KIND = os.environ.get("FPG_CAP_SHOTS", "").strip().lower()   # hangar = 얼굴·정면·3/4·측면·후면 (1080p 이상)
 
@@ -254,10 +503,101 @@ def setup_hangar():
         log(f"fog color {e}")
 
 
+def setup_studio():
+    """콘크리트 패널 벽 스튜디오 (D-66 v2 시안 turnaround): 회색 거푸집 콘크리트 판(이음 홈·폼타이 구멍), 짙은 회색 바닥,
+    정면 위 큰 소프트 키, 양옆 약한 채움, 뒤 양쪽 차가운 림. 무대를 돌려 찍으므로 벽은 늘 인물 뒤."""
+    import random
+    rnd = random.Random(66)
+    kp = unreal.Vector(-160, 260, 260)
+    rect(kp, look_rot(kp, unreal.Vector(0, 0, 130)), 16.0, (246, 244, 240), 180, 180, 0)
+    fp = unreal.Vector(220, 240, 150)
+    rect(fp, look_rot(fp, unreal.Vector(0, 0, 110)), 7.0, (228, 232, 238), 200, 200)
+    for x in (-170, 170):
+        rp = unreal.Vector(x, -200, 230)
+        rect(rp, look_rot(rp, unreal.Vector(0, 0, 135)), 40.0, (215, 225, 240), 40, 180, 40)
+    wp = unreal.Vector(0, 250, 480)
+    rect(wp, look_rot(wp, unreal.Vector(0, -420, 170)), 30.0, (240, 240, 238), 500, 200)   # 벽 위쪽 밝게, 아래로 어둡게
+    sky = spawn(unreal.SkyLight, unreal.Vector(0, 0, 400))
+    sc = sky.get_component_by_class(unreal.SkyLightComponent)
+    sc.set_editor_property("source_type", unreal.SkyLightSourceType.SLS_SPECIFIED_CUBEMAP)
+    cube = unreal.load_asset("/Engine/MapTemplates/Sky/SunsetAmbientCubemap.SunsetAmbientCubemap")
+    if cube:
+        sc.set_editor_property("cubemap", cube)
+    sc.set_editor_property("intensity", 0.25)
+    sc.set_editor_property("light_color", unreal.Color(r=205, g=210, b=220, a=255))
+    sc.recapture_sky()
+    cube_m = "/Engine/BasicShapes/Cube.Cube"
+    dark_mesh("/Engine/BasicShapes/Plane.Plane", unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0), unreal.Vector(40, 40, 1), (0.055, 0.056, 0.058), 0.55)
+    # 벽: 150 x 120 cm 판, 판 사이 1.2 cm 홈(뒤 어두운 판이 비침), 판마다 밝기 조금씩 다르게, 판마다 폼타이 구멍 6개
+    wy = -430.0
+    dark_mesh(cube_m, unreal.Vector(0, wy - 8, 300), unreal.Rotator(0, 0, 0), unreal.Vector(16, 0.1, 7), (0.02, 0.02, 0.021), 0.9)
+    PW, PH, G = 150.0, 120.0, 1.2
+    for ix in range(-5, 5):
+        for iz in range(0, 5):
+            cx, cz = (ix + 0.5) * PW, iz * PH + PH / 2 - 10
+            v = 0.16 + rnd.uniform(-0.018, 0.018)
+            dark_mesh(cube_m, unreal.Vector(cx, wy, cz), unreal.Rotator(0, 0, 0),
+                      unreal.Vector((PW - G) / 100, 0.06, (PH - G) / 100), (v, v * 1.005, v * 1.02), 0.85)
+            for hx in (-0.36, 0.0, 0.36):
+                for hz in (-0.3, 0.3):
+                    dark_mesh("/Engine/BasicShapes/Cylinder.Cylinder", unreal.Vector(cx + hx * PW, wy + 3.2, cz + hz * PH),
+                              unreal.Rotator(90, 0, 0), unreal.Vector(0.03, 0.03, 0.005), (v * 0.55, v * 0.56, v * 0.58), 0.9)
+    # 바닥 걸레받이 (벽 아래 어두운 띠)
+    dark_mesh(cube_m, unreal.Vector(0, wy + 4, 5), unreal.Rotator(0, 0, 0), unreal.Vector(16, 0.04, 0.1), (0.04, 0.04, 0.042), 0.7)
+
+
+def setup_carrier():
+    """항모 갑판 노을 (D-66 v2 carrier 시안): 낮은 해(뒤 오른쪽), 하늘 대기 + 구름, 짙은 갑판·흰/노란 선, 뒤에 게임 전투기 한 대, 바다."""
+    sun = spawn(unreal.DirectionalLight, unreal.Vector(0, 0, 500), unreal.Rotator(0, -4, -60))
+    dc = sun.get_component_by_class(unreal.DirectionalLightComponent)
+    dc.set_editor_property("intensity", 6.0)
+    dc.set_editor_property("light_color", unreal.Color(r=255, g=196, b=150, a=255))
+    try:
+        dc.set_editor_property("atmosphere_sun_light", True)
+    except Exception as e:
+        log(f"sun atm {e}")
+    spawn(unreal.SkyAtmosphere, unreal.Vector(0, 0, 0))
+    try:
+        cl = spawn(unreal.VolumetricCloud, unreal.Vector(0, 0, 0))
+        cm = unreal.load_asset("/Engine/EngineSky/VolumetricClouds/m_SimpleVolumetricCloud_Inst.m_SimpleVolumetricCloud_Inst")
+        if cm:
+            cl.get_component_by_class(unreal.VolumetricCloudComponent).set_editor_property("material", cm)
+    except Exception as e:
+        log(f"cloud {e}")
+    sky = spawn(unreal.SkyLight, unreal.Vector(0, 0, 400))
+    sc = sky.get_component_by_class(unreal.SkyLightComponent)
+    sc.set_editor_property("real_time_capture", True)
+    sc.set_editor_property("intensity", 1.6)
+    fog = spawn(unreal.ExponentialHeightFog, unreal.Vector(0, 0, -200))
+    fc = fog.get_component_by_class(unreal.ExponentialHeightFogComponent)
+    fc.set_editor_property("fog_density", 0.012)
+    # 얼굴 채움 (카메라 쪽 차가운 빛 — 노을 하늘 반사), 뒤 림은 해가 맡음
+    fp = unreal.Vector(-120, 320, 190)
+    rect(fp, look_rot(fp, unreal.Vector(0, 0, 150)), 18.0, (190, 205, 235), 220, 220)
+    fp2 = unreal.Vector(200, 260, 170)
+    rect(fp2, look_rot(fp2, unreal.Vector(0, 0, 140)), 8.0, (255, 215, 185), 200, 200)
+    cube_m = "/Engine/BasicShapes/Cube.Cube"
+    plane = "/Engine/BasicShapes/Plane.Plane"
+    dark_mesh(plane, unreal.Vector(0, -3000, -1), unreal.Rotator(0, 0, 0), unreal.Vector(70, 80, 1), (0.03, 0.032, 0.035), 0.75)   # 갑판
+    dark_mesh(plane, unreal.Vector(0, 0, -1800), unreal.Rotator(0, 0, 0), unreal.Vector(4000, 4000, 1), (0.01, 0.018, 0.03), 0.08)   # 바다
+    for x, w, col in ((-180, 12, (0.6, 0.6, 0.58)), (430, 10, (0.6, 0.6, 0.58)), (900, 14, (0.55, 0.45, 0.12))):
+        dark_mesh(plane, unreal.Vector(x, -3000, 0.3), unreal.Rotator(0, -12, 0), unreal.Vector(w / 100, 70, 1), col, 0.6)
+    # 갑판 가장자리 (오른쪽 멀리)
+    dark_mesh(cube_m, unreal.Vector(3500, -3000, -60), unreal.Rotator(0, 0, 0), unreal.Vector(0.5, 80, 1.2), (0.02, 0.02, 0.022), 0.6)
+    ac = unreal.load_asset("/Game/FPG/Meshes/Aircraft/SM_FPG_AC_AIRCRAFT_FALCON.SM_FPG_AC_AIRCRAFT_FALCON")
+    if ac:
+        a = spawn(unreal.StaticMeshActor, unreal.Vector(780, -1500, 0), unreal.Rotator(0, 0, 200))
+        a.static_mesh_component.set_static_mesh(ac)
+        o, e = a.get_actor_bounds(False)
+        a.set_actor_location(unreal.Vector(780, -1500, -(o.z - e.z) + 8.0), False, False)
+        STAGE[-1] = (a, a.get_actor_location(), a.get_actor_rotation())
+        log(f"aircraft bounds {o} {e}")
+
+
 def setup_stage():
     # 빈 맵은 명령줄로 엽니다 (/Engine/Maps/Entry). 파이썬 new_level 은 이 흐름에서 에디터를 크래시시켰음
-    if STAGE_KIND == "hangar":
-        setup_hangar()
+    if STAGE_KIND in ("hangar", "studio", "carrier"):
+        {"hangar": setup_hangar, "studio": setup_studio, "carrier": setup_carrier}[STAGE_KIND]()
         return capture_actor()
     # 3점 조명 + 약한 하늘광, 어두운 회색 배경판
     key = spawn(unreal.RectLight, unreal.Vector(220, 160, 230), unreal.Rotator(0, -20, -145))
@@ -354,10 +694,11 @@ class Runner:
     def __init__(self):
         self.items = targets()
         # 리깅한 캐릭터는 틱 콜백 안에서 편집을 열면 에디터가 죽음 (D-65, export_body_mesh.py 참고) → 첫 인물은 지금 엶
-        if self.items:
-            ch0 = unreal.load_asset(self.items[0][1])
+        for it in (self.items if PAIR else self.items[:1]):
+            ch0 = unreal.load_asset(it[1])
             if ch0 is not None and not SUB.is_object_added_for_editing(ch0):
-                log(f"pre-open edit {SUB.try_add_object_to_edit(ch0)}")
+                log(f"pre-open edit {it[0]} {SUB.try_add_object_to_edit(ch0)}")
+        self.kept = []
         self.i = 0
         self.state = "warmup"
         self.t = time.time()
@@ -374,6 +715,15 @@ class Runner:
             unreal.SystemLibrary.quit_editor()
 
     def release(self):
+        POSE_ACTORS.clear()
+        for a in OUTFIT_ACTORS:
+            EAS.destroy_actor(a)
+        OUTFIT_ACTORS.clear()
+        for a, ch in getattr(self, "kept", []):
+            EAS.destroy_actor(a)
+            if ch and SUB.is_object_added_for_editing(ch):
+                SUB.remove_object_to_edit(ch)
+        self.kept = []
         if self.actor:
             EAS.destroy_actor(self.actor)
         if self.ch and SUB.is_object_added_for_editing(self.ch):
@@ -422,6 +772,9 @@ class Runner:
             # 머리카락·눈썹·의상은 미리보기 조립을 돌려야 액터에 붙음
             SUB.assemble_for_preview(character=self.ch)
             self.actor.set_actor_location(unreal.Vector(0, 0, 0), False, False)
+            if PAIR and self.i < len(PAIR_POS):
+                px, py, pyaw = PAIR_POS[self.i]
+                self.actor.set_actor_location_and_rotation(unreal.Vector(px, py, 0), unreal.Rotator(0, 0, pyaw), False, False)
             # 전신을 멀리서 찍으면 얼굴 메시가 낮은 LOD 로 바뀌며 뒷머리가 안 그려지는 일이 있었음 (2026-12-08 4차) → LOD0 고정
             for comp in self.actor.get_components_by_class(unreal.SkinnedMeshComponent):
                 try:
@@ -438,9 +791,22 @@ class Runner:
             if not getattr(self, "groomed", None) == name and now - self.t > min(20.0, need / 2):
                 self.groomed = name   # 조립이 끝난 뒤 한 번만
                 apply_custom_groom(self.actor, name)
+                recolor_hair(self.actor, name)
             if now - self.t < need:
                 return
-            apply_outfit(self.actor)
+            if (POSE or POSE_JSON) and getattr(self, "posed", None) != name:
+                self.posed = name   # 조립이 끝난 뒤에 걸어야 안 풀림 — 걸고 뼈가 움직일 때까지 잠깐 더 기다림
+                apply_pose(self.actor, name)
+                self.t = now - need + 12.0
+                return
+            apply_outfit(self.actor, name)
+            dump_bones(self.actor, name)
+            if PAIR and self.i < len(self.items) - 1:   # 다음 인물도 세움 — 이 인물은 남겨 둠
+                self.kept.append((self.actor, self.ch))
+                self.actor, self.ch = None, None
+                self.i += 1
+                self.state = "spawn"
+                return
             head = head_location(self.actor)
             log(f"{name} head at {head}")
             comps = self.actor.get_components_by_class(unreal.ActorComponent)
@@ -450,7 +816,21 @@ class Runner:
                    f" vis={c.is_visible()}]" if isinstance(c, unreal.GroomComponent) else "")
                 for c in comps))
             self.shots = [(name, "face", unreal.Vector(head.x, head.y, head.z - 2), 95, 30, 1024, 1024)]
-            if SHOTS_KIND == "hangar":
+            if SHOTS_KIND == "studio":
+                mid = unreal.Vector(head.x, head.y, (head.z + 8) / 2.0)
+                fc = unreal.Vector(head.x, head.y, head.z - 2)
+                self.shots = [(name, "studio_face", fc, 100, 22, 1600, 1600, 0.0, 2.0),
+                              (name, "studio_face_q34", fc, 100, 22, 1600, 1600, 28.0, 2.0),
+                              (name, "studio_front", mid, 345, 22, 1200, 2000, 0.0, 3.0),
+                              (name, "studio_q34", mid, 345, 22, 1200, 2000, 30.0, 3.0),
+                              (name, "studio_side_r", mid, 345, 22, 1200, 2000, -90.0, 3.0),
+                              (name, "studio_side_l", mid, 345, 22, 1200, 2000, 90.0, 3.0),
+                              (name, "studio_back", mid, 345, 22, 1200, 2000, 180.0, 3.0)]
+            elif SHOTS_KIND == "pair":
+                tag = "_".join(n for n, _ in self.items) if PAIR else name
+                self.shots = [(tag, "carrier_wide", unreal.Vector(0, 0, 128), 470, 34, 2560, 1440, 0.0, -2.0),
+                              (tag, "carrier_mid", unreal.Vector(0, 0, 140), 330, 34, 2560, 1440, 0.0, -4.0)]
+            elif SHOTS_KIND == "hangar":
                 # 1080p 이상: 전신 1200x2000 (가로 FOV 22도 → 세로 약 36도, 거리 330cm 면 2.1m 높이가 들어감)
                 mid = unreal.Vector(head.x, head.y, (head.z + 8) / 2.0)
                 self.shots = [(name, "hangar_face", unreal.Vector(head.x, head.y, head.z - 3), 105, 22, 1600, 1600, 0.0, 2.0),
@@ -475,6 +855,8 @@ class Runner:
                 if len(self.shots[0]) > 7:
                     yaw, pitch = self.shots[0][7], self.shots[0][8]
                 turn_stage(yaw)
+                for pa, pn in POSE_ACTORS:
+                    reapply_pose(pa, pn)
                 self.rt = aim(self.cap, at, dist, fov, w, h, pitch, yaw)
                 self.t = now
                 self.frames = 0

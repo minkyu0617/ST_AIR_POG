@@ -67,7 +67,8 @@ SCENARIO = [
     #   어깨 폭(across_shoulder)을 넓히고 엉덩이(hip·high_hip)를 줄여 어깨 > 엉덩이로. 남자는 근육(muscularity)↑·지방(fat)↓.
     # 실존 배우를 닮게 만들지는 않음 (초상권·퍼블리시티권) — 사용자가 든 배우의 "인상"만 일반적인 특징으로 옮김 (D-45 2차).
     # 잭 (LANCER) — 미국인 25세. 체형은 사용자 참고 사진(4차): 지방이 적은 마른 근육형 — 발달한 가슴·어깨, 가는 허리. 각진 턱, 짧은 금발(사용자 요청 3차), 옅은 수염
-    dict(cs="LANCER", hair_color=(0.78, 0.33), base="Orlando", mix=("Mikel", 0.25), height=185,
+    # D-66 (2026-12-11 v2 시안 — 세이지 그린 해군식 비행복): 짙은 갈색 짧은 머리 (0.78 중갈색 → 0.93), 밝은 미소는 촬영 표정 몫
+    dict(cs="LANCER", hair_color=(0.93, 0.22), base="Orlando", mix=("Mikel", 0.25), height=185,
          # D-65 (2026-12-11 사용자 시안 — 사진풍 격납고 전신. 얼굴은 시안 속 배우를 닮게 하지 않고 일반 특징만):
          #   30대 중반, 넓은 어깨의 근육질, 짧은 중갈색 머리(앞머리 볼륨 있게 위·뒤로, 옆 짧게), 각진 턱, 옅은 수염 자국,
          #   굵은 눈썹, 청회색 눈, 약간 그을린 피부, 진지한 표정
@@ -84,10 +85,11 @@ SCENARIO = [
     #   D-65 (2026-12-11 사용자 시안, 5·6차 짧은 머리 대체): 30대 초반, 키 172 날씬하고 다리가 긺, 짙은 갈색 머리를 가운데 가르마로
     #   나눠 옆을 부풀려 귀 위로 넘기고 뒤통수 중간 높이에서 묶은 굵은 웨이브 포니테일(어깨뼈 사이까지) + 얼굴 옆 잔머리,
     #   큰 갈색 눈, 도톰한 입술, 또렷한 눈썹, 높은 광대. 머리카락은 블렌더로 직접 기름 (blender_hair_halo.py ponytail)
-    dict(cs="HALO", hair_color=(0.85, 0.3), base="Vivian", mix=("Jelena", 0.3), height=172, feminine=True,
+    #   D-66 (2026-12-11 v2 시안): 금발 어깨 높이 포니테일(꿀빛 — 촬영 머리색은 capture_pilots_mh.py CUSTOM_HAIR_COLOR), 푸른 눈
+    dict(cs="HALO", hair_color=(0.38, 0.42), base="Vivian", mix=("Jelena", 0.3), height=172, feminine=True,
          body=dict(across_shoulder=37, chest=86, waist=63, hip=90, high_hip=81, thigh=51),
          face=dict(jaw_width=-0.3, chin_width=-0.2, chin_length=0.05, cheekbone=0.45, cheek_full=-0.25),
-         skin=(0.17, 0.42), eyes_from="Asha",   # 짙은 갈색 눈
+         skin=(0.17, 0.42), eyes_from="Walter",   # D-66 푸른 눈 (D-65 는 Asha 짙은 갈색)
          grooms=dict(Hair=None, Eyebrows="Eyebrows_M_Full", Beard=None, Mustache=None), suit=(0.02, 0.025, 0.03)),
     # IRONSIDE 존 메이슨 — 52세 부대장, 반백 짧은 머리·짧은 수염, 단단한 체격
     dict(cs="IRONSIDE", hair_color=(0.45, 0.05), base="Jorge", mix=("Bruce", 0.4), height=185,
@@ -397,6 +399,10 @@ def main():
         with Edit(ch):
             if only_cloud and os.environ.get("FPG_MH_RECOLOR") == "1":
                 set_hair_color(ch, p)
+                try:   # D-66: 눈 색도 함께 (리깅된 뒤에도 바꿀 수 있음)
+                    eyes(ch, p)
+                except Exception as e:
+                    unreal.log_error(f"FPG MH: {p['cs']} eyes 실패: {e}")
             if not only_cloud:
                 for step in (mix_face, sculpt_face, eyes, skin, sculpt_body, wardrobe):
                     try:

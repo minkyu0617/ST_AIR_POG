@@ -657,6 +657,9 @@ def collar(bvh, key, h=0.045, z=None, off=0.008, back_only=None):
     return finish(o, 0.004, 1)
 
 
+BOOT_TOE = 0.45
+
+
 def boots(off=0.026, top=0.30, key="boot"):   # 3차: 0.03 → 0.026 (오리발처럼 앞으로 길었음, 더 줄이면 발가락이 뚫림)
     """발가락 모양이 드러나지 않게: 발·종아리 아래 점(피부 + off)의 볼록 껍질 → 복셀로 고르게 → 다듬기 → 위 열기, 밑창 평평."""
     for side in (1, -1):
@@ -672,7 +675,7 @@ def boots(off=0.026, top=0.30, key="boot"):   # 3차: 0.03 → 0.026 (오리발�
         for v in bm.verts:
             if v.co.z < 0.12:   # 발끝·뒤꿈치도 덮이게 발 중심에서 앞뒤로 조금 더
                 dy = v.co.y - fc.y
-                v.co.y += math.copysign(off * 0.45, dy) * min(1.0, abs(dy) / 0.06)
+                v.co.y += math.copysign(off * BOOT_TOE, dy) * min(1.0, abs(dy) / 0.06)
         for v in bm.verts:
             sl = [p for p in pts if abs(p.z - v.co.z) < 0.02] if v.co.z > 0.12 else \
                  [p for p in pts if abs(p.z - v.co.z) < 0.02 and abs(p.y - v.co.y) < 0.04]
@@ -1649,7 +1652,634 @@ def tactical_helmet(hold_x):
     log(f"helmet at {tuple(round(c, 3) for c in tgt)}")
 
 
-{"flight": build_flight, "ground": build_ground, "dress": build_dress, "tactical": build_tactical}[SET]()
+# ---------------------------------------------------------------- 해군식 세이지 그린 비행복 (navy) — D-66, 2026-12-11 사용자 v2 시안
+# 시안: SourceArt/Pilots/Ref (origin/claude/scenario-ref) jack_jane_v2_turnaround.webp · jack_jane_v2_carrier.webp
+# 세이지·올리브 면 원피스(헐렁, 주름) + 목 안 남색 티셔츠 + 접은 깃·V 열림 + 걷은 소매, 가슴 사선 지퍼 주머니·종아리 주머니,
+# 회녹색 토르소 하네스(어깨 끈·가슴 금속 버클·등 Y 끈이 만나는 버클·허벅지 고리), 왼쪽 작은 파우치, G-슈트(허리 아래, 허벅지·종아리,
+# 무릎 열림, 허벅지 주머니), 검은 전투화, 왼손목 시계, 패치(왼가슴 독수리 엠블럼·오른가슴 금색 윙 명찰·양 어깨 부대 패치 — HAWKS·콜사인).
+# 헬멧(은회색 쉘·검은 바이저·산소 마스크·호스)은 머리 둘레로 만든 뒤 FPG_POSE_JSON 자세 단계에서 옆구리로 옮김.
+from mathutils import noise as _noise
+
+CHEST_Z = 1.4
+
+PAL.update({
+    "nvsuit": ("#4D5142", 0.92, 0.0),      # 세이지·올리브 면
+    "nvgsuit": ("#45493A", 0.9, 0.0),    # G-슈트 (조금 짙게)
+    "nvharness": ("#5E655A", 0.82, 0.0),   # 회녹색 웨빙
+    "nvtee": ("#1A2031", 0.9, 0.0),       # 남색 티셔츠
+    "nvzip": ("#2C3026", 0.55, 0.0),
+    "nvmetal": ("#A3A8AD", 0.28, 1.0),
+    "nvboot": ("#141516", 0.42, 0.0),
+    "nvhelmet": ("#8F9499", 0.32, 0.3),   # 은회색 쉘
+    "nvvisor": ("#050607", 0.04, 0.5),
+    "nvrubber": ("#2E3133", 0.6, 0.0),    # 마스크·호스
+    "nvwatch": ("#1A1B1D", 0.35, 0.3),
+    "nvdial": ("#0C0D0E", 0.15, 0.0),
+    "pnavy": ("#1B2650", 0.8, 0.0),       # 패치 바탕
+    "pgold": ("#D4A845", 0.4, 0.8),       # 패치 금색 (수)
+    "pwhite": ("#E6E8EA", 0.7, 0.0),
+})
+
+
+def _ring_tube(name, center, axis, radius, tube_r, key, n=40, ref=None):
+    """axis 둘레 고리 관 (걷은 소매 끝·시계줄)."""
+    axis = axis.normalized()
+    u = (ref if ref is not None else Vector((0, 0, 1))).cross(axis)
+    if u.length < 1e-4:
+        u = Vector((1, 0, 0)).cross(axis)
+    u.normalize()
+    w = axis.cross(u).normalized()
+    bm = bmesh.new()
+    rings = []
+    m = 10
+    for i in range(n):
+        a = 2 * math.pi * i / n
+        rd = u * math.cos(a) + w * math.sin(a)
+        r_i = radius(rd) if callable(radius) else radius
+        c = center + rd * r_i
+        ring = []
+        for k in range(m):
+            b = 2 * math.pi * k / m
+            ring.append(bm.verts.new(c + rd * tube_r * math.cos(b) + axis * tube_r * 1.3 * math.sin(b)))
+        rings.append(ring)
+    for i in range(n):
+        for k in range(m):
+            a0, a1 = rings[i][k], rings[i][(k + 1) % m]
+            b0, b1 = rings[(i + 1) % n][k], rings[(i + 1) % n][(k + 1) % m]
+            bm.faces.new((a0, a1, b1, b0))
+    o = new_obj(name, bm, [key])
+    for p in o.data.polygons:
+        p.use_smooth = True
+    return o
+
+
+def _limb_radius(bvh, center, axis, pad):
+    def f(rd):
+        loc, _ = hit(bvh, center + rd * 0.3, -rd)
+        return ((loc - center).length if loc else 0.05) + pad
+    return f
+
+
+def _eagle(m, s, key, lift):
+    """독수리 (게임 고유 실루엣 — 날개 편 정면, 실존 부대 문장 아님)."""
+    wing = [(-0.030, 0.010), (-0.022, 0.002), (-0.026, -0.002), (-0.016, -0.004), (-0.018, -0.009), (-0.006, -0.006),
+            (0.0, -0.014), (0.006, -0.006), (0.018, -0.009), (0.016, -0.004), (0.026, -0.002), (0.022, 0.002),
+            (0.030, 0.010), (0.012, 0.006), (0.004, 0.012), (0.0, 0.016), (-0.004, 0.012), (-0.012, 0.006)]
+    flat("eagle", m, [[(x * s, y * s) for x, y in wing]], key, lift, 0.0008)
+
+
+def nav_emblem(m, s=1.0):
+    """왼가슴 부대 엠블럼 — 남색 원판, 금색 테두리·독수리, 아래 HAWKS."""
+    flat("em_bg", m, [disc(0.036 * s, 40)], "pnavy", 0, 0.0025)
+    ring, inner = disc(0.036 * s, 40), disc(0.031 * s, 40)
+    for k in range(len(ring)):
+        j = (k + 1) % len(ring)
+        flat("em_rim", m, [[ring[k], ring[j], inner[j], inner[k]]], "pgold", 0.0025, 0.0008)
+    _eagle(m @ Matrix.Translation((0, 0.004 * s, 0)), 0.95 * s, "pgold", 0.0025)
+    text_obj("em_text", TEAM, m @ Matrix.Translation((0, -0.021 * s, 0.0025)), 0.0075 * s, "pgold", 0.0006)
+
+
+def nav_nametag(m, w=0.088, h=0.034):
+    """오른가슴 명찰 — 남색 바탕, 금색 윙(위), 콜사인(아래)."""
+    box("nt_bg", m, w, h, 0.003, "pnavy", 0.001)
+    wings_badge(m @ Matrix.Translation((0, 0.006, 0.003)), 0.62)
+    MATS_W = OUT_OBJS[-2:]
+    for o in MATS_W:   # wings_badge 는 "gold" — 패치 금색으로
+        o.data.materials.clear()
+        o.data.materials.append(mat("pgold"))
+    text_obj("nt_text", NAME, m @ Matrix.Translation((0, -0.009, 0.003)), 0.0085, "pgold", 0.0006)
+
+
+def nav_shoulder(m, s=1.0):
+    """어깨 부대 패치 — 방패꼴 남색, 금색 테두리, 독수리."""
+    shield = [(-0.034, 0.03), (0.034, 0.03), (0.034, -0.006), (0.0, -0.04), (-0.034, -0.006)]
+    inner = [(-0.029, 0.025), (0.029, 0.025), (0.029, -0.004), (0.0, -0.034), (-0.029, -0.004)]
+    flat("sh_rim", m, [[(x * s, y * s) for x, y in shield]], "pgold", 0, 0.0022)
+    flat("sh_bg", m, [[(x * s, y * s) for x, y in inner]], "pnavy", 0.0022, 0.0008)
+    _eagle(m @ Matrix.Translation((0, 0.002 * s, 0)), 0.85 * s, "pgold", 0.003)
+
+
+def _fold_disp(me, arms, belt_z, loose_leg, loose_arm, amp):
+    """천 주름: 팔·다리는 축을 따라 물결(관절 근처에서 더 몰림), 몸통은 허리 주름·겨드랑이 아래 사선 주름. 이웃끼리 고르게."""
+    n = len(me.vertices)
+    disp = [0.0] * n
+    for i, v in enumerate(me.vertices):
+        p = v.co
+        c = CAT_NEAR(p)
+        d = 0.0
+        nz = _noise.noise(p * 7.0)
+        nz2 = _noise.noise(p * 3.0 + Vector((5.2, 1.3, 7.7)))
+        if c == "arm":
+            s_ = "l" if (p.x > 0) == (arms["l"][0].x > 0) else "r"
+            ua, la, hd = arms[s_][0], arms[s_][1], arms[s_][2]
+            t1, _ = seg_t(p, ua, la)
+            t2, _ = seg_t(p, la, hd)
+            sarc = t1 * (la - ua).length if t1 < 1 else (la - ua).length + t2 * (hd - la).length
+            j = math.exp(-((t1 - 1.0) / 0.25) ** 2) if t1 < 1.2 else math.exp(-(t2 / 0.25) ** 2)   # 팔꿈치 몰림
+            fold = math.sin(2 * math.pi * sarc / 0.05 + 2.6 * nz2)
+            d = loose_arm + amp * (0.55 + 0.45 * nz) * fold * (0.5 + 0.9 * j)
+        elif c in ("leg", "foot"):
+            s_ = "l" if (p.x > 0) == (arms["l"][3].x > 0) else "r"
+            th, cf, ft = arms[s_][3], arms[s_][4], arms[s_][5]
+            t1, _ = seg_t(p, th, cf)
+            sarc = p.z
+            j = math.exp(-((p.z - cf.z) / 0.08) ** 2) + 1.4 * math.exp(-((p.z - 0.22) / 0.06) ** 2)   # 무릎·부츠 위 몰림
+            fold = math.sin(2 * math.pi * sarc / 0.06 + 2.4 * nz2)
+            d = loose_leg + amp * 1.1 * (0.55 + 0.45 * nz) * fold * (0.5 + 0.8 * j)
+            if loose_leg > 0 and p.z < 0.25:   # 바짓단이 부츠 목 밖에 놓이게
+                d = max(d, 0.016 + 0.01 * sstep(0.25, 0.15, p.z))
+        elif c == "torso":
+            wz = math.exp(-((p.z - belt_z) / 0.06) ** 2)
+            fold = math.sin(2 * math.pi * p.z / 0.035 + 2.0 * nz2) * wz
+            diag = math.sin(2 * math.pi * (p.z * 0.8 + abs(p.x) * 0.9) / 0.07 + 2.0 * nz) * 0.35 * (1 - wz)
+            d = 0.003 + amp * 0.7 * (fold + diag) * (0.6 + 0.4 * nz)
+            d += 0.007 * sstep(CHEST_Z - 0.06, CHEST_Z + 0.04, p.z)   # 어깨·윗가슴: 얼굴 메시 흉상 자락이 자세에서 뚫고 나오지 않게
+            if p.z < belt_z - 0.05:   # 엉덩이 아래 헐렁
+                d += loose_leg * 0.6
+        disp[i] = d
+    nb = [[] for _ in range(n)]
+    for e in me.edges:
+        a, b = e.vertices
+        nb[a].append(b)
+        nb[b].append(a)
+    nrm = [v.normal.copy() for v in me.vertices]
+    for _ in range(4):
+        nrm = [(nrm[i] * 2 + sum((nrm[j] for j in nb[i]), Vector())).normalized() if nb[i] else nrm[i] for i in range(n)]
+    for _ in range(1):
+        disp = [(disp[i] * 2 + sum(disp[j] for j in nb[i])) / (2 + len(nb[i])) for i in range(n)]
+    for i, v in enumerate(me.vertices):
+        v.co = v.co + nrm[i] * disp[i]
+    me.update()
+
+
+def _drop_islands(bm, min_faces):
+    """면을 지운 뒤 남은 작은 조각(점처럼 보이던 파편, D-66 첫 촬영)을 지움."""
+    bm.faces.ensure_lookup_table()
+    seen = set()   # 면 객체로 셈 — 앞서 지운 뒤 f.index 가 낡아 멀쩡한 면까지 지웠음(다리 뒤 구멍, D-66 3차)
+    drop = []
+    for f in bm.faces:
+        if f in seen:
+            continue
+        comp, stack = [], [f]
+        seen.add(f)
+        while stack:
+            g = stack.pop()
+            comp.append(g)
+            for e in g.edges:
+                for h in e.link_faces:
+                    if h not in seen:
+                        seen.add(h)
+                        stack.append(h)
+        if len(comp) < min_faces:
+            drop += comp
+    if drop:
+        bmesh.ops.delete(bm, geom=drop, context="FACES")
+    return len(drop)
+
+
+def _strap_path(bvh, pts_xz, off, back=False):
+    pts, nrms = [], []
+    for x, z in pts_xz:
+        pp, nn = front_pt(bvh, x, z, off, back=back)
+        if pp:
+            pts.append(pp)
+            nrms.append(nn)
+    return pts, nrms
+
+
+def build_navy():
+    jack = NAME == "LANCER"
+    pel, sp5, nk = J("pelvis"), J("spine_05"), L["neck_01"]
+    arms = {}
+    for s in ("l", "r"):
+        arms[s] = (J(f"upperarm_{s}"), J(f"lowerarm_{s}"), J(f"hand_{s}"), J(f"thigh_{s}"), J(f"calf_{s}"), J(f"foot_{s}"))
+    belt_z = pel.z + 0.07
+    chest_z = sp5.z
+    global CHEST_Z
+    CHEST_Z = chest_z
+    knee_z = sum(arms[s][4].z for s in arms) / 2
+    sL = "l" if LEFT > 0 else "r"       # 인물 왼쪽 접미사
+    log(f"navy belt {belt_z:.3f} chest {chest_z:.3f} knee {knee_z:.3f}")
+    roll_t = 0.46   # 걷은 소매 끝 (아래팔 길이 비율)
+
+    # 남색 티셔츠 — 목둘레·윗가슴만 (V 열림 안으로 보임)
+    tee = shell("tee", lambda i, p, c: c == "torso" and p.z > chest_z - 0.2, 0.008, "nvtee", smooth=6, clear=0.007, neck=0.006)
+    finish(tee, 0.002, 1)
+
+    # 비행복 껍질 — 손·발 빼고, 아래팔은 걷은 곳까지
+    def keep(i, p, c):
+        if c not in ("torso", "arm", "leg"):
+            return False
+        if c == "leg" and p.z < 0.12:   # 바짓단은 부츠 목을 덮고 발목 위에서 끝남
+            return False
+        if c == "arm":
+            for s in ("l", "r"):
+                ua, la, hd = arms[s][0], arms[s][1], arms[s][2]
+                if (p.x > 0) == (ua.x > 0):
+                    t2, _ = seg_t(p, la, hd)
+                    if t2 > roll_t:
+                        return False
+        return True
+    suit = shell("suit", keep, 0.016, "nvsuit", smooth=12, clear=0.011, neck=0.022)
+    finish(suit, 0.0, 1)
+    _fold_disp(suit.data, arms, belt_z, loose_leg=0.012, loose_arm=0.007, amp=0.0045)
+    # V 열림 — 목 앞에서 가슴뼈까지
+    vz = chest_z - 0.02
+    bm = bmesh.new()
+    bm.from_mesh(suit.data)
+    kill = [f for f in bm.faces if f.calc_center_median().y < nk.y - 0.02 and f.calc_center_median().z > vz
+            and abs(f.calc_center_median().x) < min(0.068, (f.calc_center_median().z - vz) * 0.42 + 0.004)]
+    bmesh.ops.delete(bm, geom=kill, context="FACES")
+    _drop_islands(bm, 60)
+    # 접은 깃: 목둘레·V 가장자리에서 5 cm 안쪽 띠를 7 mm 띄워 깃 겹이 보이게 (따로 띠를 붙이면 꺾여 깨진 유리처럼 보였음)
+    from mathutils.kdtree import KDTree
+    bm.verts.ensure_lookup_table()
+    bnd = [v.co.copy() for v in bm.verts if v.is_boundary and v.co.z > chest_z - 0.12 and abs(v.co.x) < 0.2]
+    if bnd:
+        kd = KDTree(len(bnd))
+        for i, c in enumerate(bnd):
+            kd.insert(c, i)
+        kd.balance()
+        bm.normal_update()
+        for v in bm.verts:
+            if v.co.z < chest_z - 0.2:
+                continue
+            dist = kd.find(v.co)[2]
+            lift = 0.007 * (1 - sstep(0.044, 0.05, dist))
+            if lift > 0:
+                v.co += v.normal * lift
+        log(f"깃 가장자리 점 {len(bnd)}")
+    bm.to_mesh(suit.data)
+    bm.free()
+    finish(suit, 0.003, 0)
+    sb = bvh_of(suit)
+
+    # 걷은 소매 끝 (두 겹 말린 단)
+    for s in ("l", "r"):
+        ua, la, hd = arms[s][0], arms[s][1], arms[s][2]
+        c = la.lerp(hd, roll_t - 0.02)
+        ax = (hd - la).normalized()
+        _ring_tube(f"cuff_{s}", c, ax, _limb_radius(BODY_BVH, c, ax, 0.016), 0.011, "nvsuit")
+        c2 = la.lerp(hd, roll_t - 0.075)
+        _ring_tube(f"cuff2_{s}", c2, ax, _limb_radius(BODY_BVH, c2, ax, 0.019), 0.009, "nvsuit")
+
+    # 앞 지퍼, 가슴 사선 지퍼 주머니
+    zipper(sb, vz - 0.005, pel.z - 0.06, "nvzip")
+    for side in (1, -1):
+        pts, nrms = _strap_path(sb, [(side * (0.045 + 0.075 * k / 11), chest_z - 0.115 + 0.06 * k / 11) for k in range(12)], 0.002)
+        if len(pts) > 3:
+            ribbon("chest_zip", pts, nrms, 0.008, 0.0018, "nvzip")
+            box("zip_pull", frame(pts[-1] + nrms[-1] * 0.002, nrms[-1]), 0.008, 0.018, 0.003, "nvmetal", 0.001)
+    # 종아리 주머니 (부츠 위, 정강이 바깥 앞)
+    for s in ("l", "r"):
+        cf, ft = arms[s][4], arms[s][5]
+        side = 1 if cf.x > 0 else -1
+        z = 0.38
+        c0 = seg_point(cf, ft, z)
+        loc, nr = hit(sb, c0 + Vector((side * 0.25, -0.25, 0)), Vector((-side, 1, 0)))
+        if loc:
+            m = frame(loc, nr)
+            box("calf_pocket", m, 0.09, 0.11, 0.012, "nvsuit", 0.004)
+            ribbon("calf_zip", [m @ Vector((-0.04, 0.045, 0.013)), m @ Vector((0.04, 0.045, 0.013))], [nr, nr], 0.007, 0.0015, "nvzip")
+
+    # 패치 — 왼가슴 엠블럼, 오른가슴 윙 명찰, 양 어깨 부대 패치
+    strap_x = 0.125 if jack else 0.108
+    pz = chest_z + 0.005
+    pp, nn = front_pt(sb, 0.066 * LEFT * (1 if jack else 0.92), pz, 0.004)
+    if pp:
+        nav_emblem(frame(pp, nn), 1.0 if jack else 0.85)
+    pp, nn = front_pt(sb, -0.064 * LEFT * (1 if jack else 0.92), pz + 0.006, 0.004)
+    if pp:
+        nav_nametag(frame(pp, nn), 0.082 if jack else 0.07, 0.032 if jack else 0.028)
+    for side in (1, -1):
+        c, out, ad = arm_patch_frame(side, 0.16)
+        loc, nrm = hit(sb, c + out * 0.4, -out)
+        if loc:
+            nav_shoulder(frame(loc + nrm * 0.003, nrm, up=-ad), 1.0 if jack else 0.88)
+
+    # G-슈트 — 허리 아래 배·허벅지·종아리, 무릎 앞 열림, 엉덩이 뒤 열림
+    def gkeep(i, p, c):
+        if c == "leg":
+            return p.z > 0.29
+        if c == "torso":
+            return p.z < belt_z + 0.03
+        return False
+    gs = shell("gsuit", gkeep, 0.03, "nvgsuit", smooth=24, clear=0.027)   # 5→3 cm: 제인이 통바지처럼 보였음 (D-66)
+    finish(gs, 0.0, 1)
+    bm = bmesh.new()
+    bm.from_mesh(gs.data)
+    kill = []
+    for f in bm.faces:
+        q = f.calc_center_median()
+        if q.y > pel.y + 0.02 and q.z < pel.z + 0.02 and q.z > pel.z - 0.2 and abs(q.x) < 0.11:
+            kill.append(f)   # 엉덩이 뒤 (CSU 식 열린 시트)
+    bmesh.ops.delete(bm, geom=list(set(kill)), context="FACES")
+    _drop_islands(bm, 400)
+    bm.to_mesh(gs.data)
+    bm.free()
+    finish(gs, 0.004, 0)
+    gb = bvh_of(gs)
+    # G-슈트 밑 비행복은 지움 — 자세에서 주름이 G-슈트를 뚫고 점처럼 보였음 (D-66 첫 촬영). 무릎·엉덩이 열린 곳 둘레만 남김
+    def under_gs(q):
+        c = CAT_NEAR(q)
+        if c == "leg":
+            if q.z < 0.33 or (q.y > pel.y - 0.02 and q.z > pel.z - 0.26):
+                return False
+            for s_ in ("l", "r"):
+                K = arms[s_][4]
+                if (q.x > 0) == (K.x > 0) and (Vector((q.x, q.y, q.z)) - K).length < 0.13:
+                    return False
+            return True
+        if c == "torso" and q.z < belt_z - 0.02:
+            if q.y > pel.y - 0.02 and q.z > pel.z - 0.24:
+                return False   # 엉덩이 뒤 열림
+            return True
+        return False
+    bm = bmesh.new()
+    bm.from_mesh(suit.data)
+    kill = [f for f in bm.faces if under_gs(f.calc_center_median())]
+    bmesh.ops.delete(bm, geom=kill, context="FACES")
+    _drop_islands(bm, 60)
+    bm.to_mesh(suit.data)
+    bm.free()
+    log(f"G-슈트 밑 비행복 면 {len(kill)} 지움")
+    # G-슈트 허리띠, 옆 지퍼, 허벅지 주머니, 끈 조임(바깥 옆 가로 띠), 공기 호스
+    wc = slice_center("torso", belt_z)
+    wp, wn = ring_pts(gb, wc, lambda a: belt_z - 0.005, n=56, off=0.002, radius=0.27)
+    if len(wp) > 20:
+        ribbon("gs_belt", wp, wn, 0.04, 0.004, "nvgsuit", closed=True)
+    for s in ("l", "r"):
+        th, cf = arms[s][3], arms[s][4]
+        side = 1 if th.x > 0 else -1
+        pts, nrms = [], []
+        for k in range(22):
+            z = belt_z - 0.04 - (belt_z - 0.04 - 0.31) * k / 21
+            c0 = seg_point(th, cf, z) if z > cf.z else seg_point(cf, arms[s][5], z)
+            loc, nr = hit(gb, Vector((c0.x + side * 0.4, c0.y, z)), Vector((-side, 0, 0)))
+            if loc:
+                pts.append(loc + nr * 0.002)
+                nrms.append(nr)
+        if len(pts) > 3:
+            ribbon("gs_zip", pts, nrms, 0.01, 0.002, "nvzip")
+            for k in range(2, len(pts) - 1, 3):   # 조임 끈
+                q, nq = pts[k], nrms[k]
+                fwd = Vector((0, -1, 0))
+                ribbon("gs_lace", [q + fwd * 0.03 + nq * 0.002, q + nq * 0.004, q - fwd * 0.03 + nq * 0.002],
+                       [nq, nq, nq], 0.012, 0.002, "nvharness")
+        z = th.z - (th.z - cf.z) * 0.45
+        c0 = seg_point(th, cf, z)
+        loc, nr = hit(gb, c0 + Vector((side * 0.3, -0.3, 0)), Vector((-side, 1, 0)))
+        if loc:
+            m = frame(loc, nr)
+            box("gs_pocket", m, 0.13, 0.15, 0.018, "nvgsuit", 0.005)
+            box("gs_flap", m @ Matrix.Translation((0, 0.055, 0.018)), 0.135, 0.045, 0.005, "nvgsuit", 0.002)
+            box("gs_snap", m @ Matrix.Translation((0, 0.045, 0.023)), 0.014, 0.014, 0.003, "nvmetal", 0.001)
+    p, n_ = front_pt(gb, -0.13 * LEFT, belt_z - 0.06, 0.006)
+    if p:
+        tube("gs_hose", [p, p + Vector((-0.035 * LEFT, -0.02, -0.06)), p + Vector((-0.05 * LEFT, -0.01, -0.16))], 0.012, "nvrubber")
+
+    # 전투화
+    global BOOT_TOE
+    BOOT_TOE = 0.65   # 발끝이 부츠 앞을 뚫던 것 (D-66 첫 촬영, 0.9 는 오리발)
+    boots(off=0.024, top=0.2, key="nvboot")
+
+    # 하네스 — 앞: 어깨 넘어 내려와 가슴 금속 버클 → 허리, 등: 두 어깨 끈이 날개뼈 사이 버클로 모여 한 줄로 허리까지
+    sh_top = J(f"clavicle_{sL}").z + 0.05
+    meet_z = chest_z - 0.07
+    for side in (1, -1):
+        pts, nrms = [], []
+        for k in range(9):   # 어깨 위 (뒤 → 앞)
+            y = 0.07 - 0.14 * k / 8
+            loc, nr = hit(sb, (strap_x * 0.95 * side, y, 2.3), (0, 0, -1))
+            if loc:
+                pts.append(loc + nr * 0.005)
+                nrms.append(nr)
+        p2, n2 = _strap_path(sb, [(side * (strap_x - 0.01 * k / 21), sh_top - 0.03 - (sh_top - 0.03 - (belt_z - 0.03)) * k / 21)
+                                  for k in range(22)], 0.007)
+        pts += p2
+        nrms += n2
+        ribbon(f"harness_front_{side}", pts, nrms, 0.044, 0.006, "nvharness")
+        # 가슴 금속 버클 (코크 고리풍) + 어깨 조절 고리
+        bp, bn = front_pt(sb, side * strap_x, chest_z - 0.035, 0.014)
+        if bp:
+            m = frame(bp, bn)
+            box("h_buckle", m, 0.05, 0.034, 0.008, "nvmetal", 0.003)
+            box("h_buckle_bar", m @ Matrix.Translation((0, -0.026, 0)), 0.04, 0.012, 0.006, "nvmetal", 0.002)
+        bp, bn = front_pt(sb, side * strap_x, sh_top - 0.07, 0.013)
+        if bp:
+            box("h_adj", frame(bp, bn), 0.048, 0.014, 0.005, "nvmetal", 0.002)
+        # 등 사선 끈 (어깨 → 가운데 버클)
+        bpts, bnrms = _strap_path(sb, [(side * (strap_x * 0.95 - (strap_x * 0.95) * k / 13), sh_top - 0.03 - (sh_top - 0.03 - meet_z) * k / 13)
+                                       for k in range(14)], 0.007, back=True)
+        ribbon(f"harness_back_{side}", bpts, bnrms, 0.044, 0.006, "nvharness")
+        # 허벅지 고리 (G-슈트 위)
+        sk = "l" if (arms["l"][3].x > 0) == (side > 0) else "r"
+        th, cf = arms[sk][3], arms[sk][4]
+        lz = th.z - (th.z - cf.z) * 0.16
+        tc = slice_center("leg", lz, side)
+        lp, ln = ring_pts(gb, tc, lambda a, lz=lz: lz + 0.03 * math.sin(a), n=44, off=0.004, radius=0.14)
+        if len(lp) > 20:
+            ribbon(f"legloop_{side}", lp, ln, 0.042, 0.006, "nvharness", closed=True)
+        # 허리 끈에서 허벅지 고리로 내려가는 앞 끈
+        dp, dn = _strap_path(gb, [(side * (strap_x - 0.01 - 0.02 * k / 7), belt_z - 0.03 - (belt_z - 0.03 - lz - 0.02) * k / 7) for k in range(8)], 0.006)
+        if len(dp) > 2:
+            ribbon(f"harness_leg_{side}", dp, dn, 0.04, 0.006, "nvharness")
+    # 등 가운데 버클 + 세로 끈 + 무전기
+    bp, bn = front_pt(sb, 0.0, meet_z, 0.013, back=True)
+    if bp:
+        m = frame(bp, bn)
+        box("h_back_plate", m, 0.06, 0.07, 0.008, "nvharness", 0.004)
+        box("h_back_buckle", m @ Matrix.Translation((0, 0, 0.008)), 0.04, 0.045, 0.005, "nvmetal", 0.002)
+    vp, vn = _strap_path(sb, [(0.0, meet_z - 0.03 - (meet_z - 0.03 - (belt_z - 0.02)) * k / 11) for k in range(12)], 0.007, back=True)
+    ribbon("harness_back_v", vp, vn, 0.046, 0.006, "nvharness")
+    rp, rn = front_pt(sb, 0.0, (meet_z + belt_z) / 2 - 0.04, 0.012, back=True)
+    if rp:
+        m = frame(rp, rn)
+        box("radio", m, 0.05, 0.085, 0.03, "nvboot", 0.004)
+        box("radio_ant", m @ Matrix.Translation((0.014, 0.06, 0.015)), 0.008, 0.045, 0.008, "nvboot", 0.002)
+    # 허리 가로 끈 (하네스)
+    hp, hn = ring_pts(sb, wc, lambda a: belt_z + 0.015, n=56, off=0.006, radius=0.27)
+    if len(hp) > 20:
+        ribbon("harness_belt", hp, hn, 0.04, 0.005, "nvharness", closed=True)
+    # 왼쪽 작은 파우치 (하네스 끈 위, 갈비뼈 높이)
+    pp, pn = front_pt(sb, strap_x * LEFT, chest_z - 0.17, 0.016)
+    if pp:
+        m = frame(pp, pn)
+        box("pouch", m, 0.065, 0.085, 0.032, "nvharness", 0.008)
+        box("pouch_flap", m @ Matrix.Translation((0, 0.03, 0.032)), 0.068, 0.03, 0.006, "nvharness", 0.003)
+
+    # 손목시계 (왼손목)
+    la, hd = arms[sL][1], arms[sL][2]
+    ax = (hd - la).normalized()
+    c = la.lerp(hd, 0.9)
+    _ring_tube("watch_band", c, ax, _limb_radius(BODY_BVH, c, ax, 0.003), 0.006, "nvwatch", ref=Vector((0, 1, 0)))
+    out = Vector((LEFT, 0, 0))
+    out = (out - ax * out.dot(ax)).normalized()
+    loc, nr = hit(BODY_BVH, c + out * 0.2, -out)
+    if loc:
+        m = frame(loc + nr * 0.006, nr, up=ax)
+        flat("watch_case", m, [disc(0.019, 28)], "nvwatch", 0, 0.008)
+        flat("watch_dial", m, [disc(0.015, 28)], "nvdial", 0.008, 0.001)
+
+    navy_helmet()
+
+
+def navy_helmet():
+    """은회색 쉘 + 검은 바이저 + 산소 마스크·호스. 머리 둘레 자리에 만들고 이름은 helm_ (자세 단계에서 통째로 옆구리로)."""
+    hc = Vector((0.0, 0.012, HEAD_TOP - 0.135))
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=72, v_segments=44, radius=1.0)
+    for v in bm.verts:
+        d = v.co.normalized()
+        loc, nrm = hit(FACE_BVH, hc + d * 0.5, -d)
+        r = (loc - hc).length if loc else 0.12
+        v.co = hc + d * (r + 0.026)
+    for _ in range(30):
+        bmesh.ops.smooth_vert(bm, verts=bm.verts, factor=0.5, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+    dele = []
+    for v in bm.verts:
+        d = (v.co - hc).normalized()
+        fr = sstep(0.35, -0.2, d.y)
+        if v.co.z < hc.z - 0.125 + 0.055 * fr:
+            dele.append(v)
+        elif d.y < -0.25 and abs(d.x) < 0.62 and v.co.z < hc.z + 0.01:   # 얼굴 창
+            dele.append(v)
+    bmesh.ops.delete(bm, geom=dele, context="VERTS")
+    h = new_obj("helm_shell", bm, ["nvhelmet"])
+    finish(h, 0.007, 1)
+    hb = bvh_of(h)
+    # 바이저 — 얼굴 창 위를 덮는 검은 판 (쉘보다 1 cm 밖)
+    bm = bmesh.new()
+    rows = []
+    for r in range(9):
+        z = hc.z + 0.065 - 0.12 * r / 8
+        row = []
+        for k in range(25):
+            a = math.radians(-90 - 75 + 150 * k / 24)
+            d = Vector((math.cos(a), math.sin(a), 0))
+            loc, nrm = hit(hb, Vector((hc.x, hc.y, z)) + d * 0.5, -d)
+            p = (loc + nrm * 0.01) if loc else Vector((hc.x, hc.y, z)) + d * 0.15
+            if not loc or (loc - Vector((hc.x, hc.y, z))).length < 0.09:
+                p = Vector((hc.x, hc.y, z)) + d * 0.142
+            row.append(bm.verts.new(p))
+        rows.append(row)
+    for r in range(8):
+        for k in range(24):
+            bm.faces.new((rows[r][k], rows[r][k + 1], rows[r + 1][k + 1], rows[r + 1][k]))
+    vo = new_obj("helm_visor", bm, ["nvvisor"])
+    finish(vo, 0.004, 1)
+    # 바이저 덮개 테두리 (쉘 색 띠), 옆 고정 나사
+    for side in (1, -1):
+        loc, nrm = hit(hb, hc + Vector((0.5 * side, -0.05, 0.02)), (-side, 0, 0))
+        if loc:
+            flat("helm_knob", frame(loc, nrm), [disc(0.016, 20)], "nvmetal", 0, 0.008)
+    # 산소 마스크 (얼굴 창 앞 아래, 한쪽에 걸림) + 호스
+    side = -LEFT
+    mc = Vector((0.06 * side, -0.115, hc.z - 0.10))
+    bm = bmesh.new()
+    rings = []
+    nseg = 28
+    for r in range(7):
+        t = r / 6
+        rx, ry, dz = 0.040 * (1 - 0.42 * t * t), 0.052 * (1 - 0.48 * t * t), 0.062 * math.sin(t * math.pi / 2)
+        ring = []
+        for k in range(nseg):
+            th = 2 * math.pi * k / nseg
+            x = rx * math.cos(th) * (1 - 0.38 * max(0.0, math.sin(th)))
+            y = ry * math.sin(th) + 0.008 * t
+            ring.append(bm.verts.new((x, -(dz - 0.01), y)))
+        rings.append(ring)
+    for r in range(6):
+        for k in range(nseg):
+            j = (k + 1) % nseg
+            bm.faces.new((rings[r][k], rings[r][j], rings[r + 1][j], rings[r + 1][k]))
+    bm.faces.new(rings[-1][::-1])
+    rot = Matrix.Rotation(math.radians(-30 * side), 4, "Z") @ Matrix.Rotation(math.radians(25), 4, "X")
+    bm.transform(rot)
+    bmesh.ops.translate(bm, vec=mc, verts=bm.verts)
+    mo = new_obj("helm_mask", bm, ["nvrubber"])
+    finish(mo, 0.004, 1)
+    fwd = (rot @ Vector((0, -1, 0, 0))).to_3d().normalized()
+    vm = frame(mc + fwd * 0.052, fwd)
+    flat("helm_valve", vm, [disc(0.014, 20)], "nvmetal", 0, 0.012)
+    # 호스: 마스크 아래에서 늘어져 내려감 (주름 고리 관)
+    hp = [mc + Vector((0.0, -0.035, -0.05)), mc + Vector((0.02 * side, -0.06, -0.14)), mc + Vector((0.03 * side, -0.04, -0.26)),
+          mc + Vector((0.02 * side, -0.02, -0.36))]
+    tube("helm_hose", hp, 0.011, "nvrubber")
+    from mathutils import geometry as _g
+    pts = [_g.interpolate_bezier(hp[0], hp[1], hp[2], hp[3], 24)][0]
+    for k in range(1, len(pts) - 1, 2):
+        ax = (pts[k + 1] - pts[k - 1]).normalized()
+        _ring_tube("helm_hose_rib", pts[k], ax, 0.0115, 0.0025, "nvrubber", n=14)
+    tube("helm_strap", [mc + Vector((0.025 * side, 0.03, 0.02)), hc + Vector((0.12 * side, 0.02, -0.06))], 0.005, "nvrubber")
+
+
+{"flight": build_flight, "ground": build_ground, "dress": build_dress, "tactical": build_tactical, "navy": build_navy}[SET]()
+
+# ---------------------------------------------------------------- 자세 (D-66): 옷을 몸 뼈 가중치로 스키닝 → blender_pose.py 자세를 걸어 굳힘
+# FPG_POSE_JSON 이 있으면: 몸 FBX 를 다시 가져와 뼈대(root)를 얻고, 옷 조각마다 몸(가장 가까운 면 보간) 가중치를 옮긴 뒤
+# 아마추어 모디파이어로 자세를 적용. helm_ 조각(헬멧·마스크·호스)은 통째로 옆구리 자리(JSON helmet_center·회전)로 옮김.
+# 언리얼은 같은 JSON 으로 몸을 같은 자세로 세움(capture_pilots_mh.py FPG_CAP_POSEJSON) → 굳힌 옷(스태틱 메시)이 몸에 맞음.
+POSE_JSON = os.environ.get("FPG_POSE_JSON", "").strip()
+POSED_FACE = None
+if POSE_JSON:
+    with open(POSE_JSON, encoding="utf-8") as f:
+        PJ = json.load(f)
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.fbx(filepath=BODY_FBX)
+    new = [o for o in bpy.data.objects if o not in before]
+    ARM = next(o for o in new if o.type == "ARMATURE")
+    for o in new:   # 뼈대의 부모 빈 객체(BodyMesh_1)는 남김 — 지우면 뼈대의 월드 변환(축 회전·0.01 배)이 바뀌어 옷이 흩어짐
+        if o.type == "MESH":
+            bpy.data.objects.remove(o, do_unlink=True)
+    bpy.context.view_layer.update()
+    AWm = ARM.matrix_world.copy()
+    rest_head = (AWm @ ARM.pose.bones["head"].matrix).copy()
+    for o in OUT_OBJS:
+        if o.name.startswith("helm"):
+            continue
+        bpy.context.view_layer.objects.active = o
+        for g in body.vertex_groups:
+            o.vertex_groups.new(name=g.name)
+        dt = o.modifiers.new("dt", "DATA_TRANSFER")
+        dt.object = body
+        dt.use_vert_data = True
+        dt.data_types_verts = {"VGROUP_WEIGHTS"}
+        dt.vert_mapping = "POLYINTERP_NEAREST"
+        dt.layers_vgroup_select_src = "ALL"
+        dt.layers_vgroup_select_dst = "NAME"
+        with bpy.context.temp_override(object=o, active_object=o, selected_objects=[o]):
+            bpy.ops.object.modifier_apply(modifier="dt")
+        am = o.modifiers.new("arm", "ARMATURE")
+        am.object = ARM
+    # 몸(미리보기용)도 같은 뼈대로
+    am = body.modifiers.new("arm", "ARMATURE")
+    am.object = ARM
+    for pb in ARM.pose.bones:
+        b = PJ["basis"].get(pb.name)
+        if b:
+            pb.matrix_basis = Matrix(b)
+    bpy.context.view_layer.update()
+    head_delta = (AWm @ ARM.pose.bones["head"].matrix) @ rest_head.inverted()
+    for o in OUT_OBJS + [body]:
+        if o.name.startswith("helm"):
+            continue
+        with bpy.context.temp_override(object=o, active_object=o, selected_objects=[o]):
+            bpy.ops.object.modifier_apply(modifier="arm")
+        for g in list(o.vertex_groups):
+            o.vertex_groups.remove(g)
+    face.data.transform(head_delta)   # 얼굴은 머리 뼈를 따라 통째로 (미리보기용)
+    # 헬멧: 머리 둘레 중심 hc → 옆구리 중심 C, 회전은 blender_pose 의 Rh
+    hc = Vector((0.0, 0.012, HEAD_TOP - 0.135))
+    Hm = Matrix(PJ["helmet"])
+    C = Vector(PJ["helmet_center"])
+    Rh = Hm.to_3x3().to_4x4()
+    HT = Matrix.Translation(C) @ Rh @ Matrix.Translation(-hc)
+    for o in OUT_OBJS:
+        if o.name.startswith("helm"):
+            o.data.transform(HT)
+    bpy.data.objects.remove(ARM, do_unlink=True)
+    log(f"posed with {POSE_JSON} helmet → {tuple(round(c, 3) for c in C)}")
 
 # ---------------------------------------------------------------- 내보내기
 for o in OUT_OBJS:
