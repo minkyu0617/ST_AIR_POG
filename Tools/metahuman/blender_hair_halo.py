@@ -28,6 +28,7 @@ N_STRANDS = int(argv[2]) if len(argv) > 2 else 30000
 SEG = 18
 RADIUS = float(os.environ.get("FPG_HAIR_RADIUS", "0.00011"))   # m — 언리얼에서 0.00007 은 숱이 적어 보였음 (b5)
 STYLE = os.environ.get("FPG_HAIR_STYLE", "ponytail")
+V2HAIR = os.environ.get("FPG_HAIR_V2") == "1"   # D-66 v2 시안 (굵고 느슨한 포니테일·윗머리 볼륨·잔머리)
 os.makedirs(OUT, exist_ok=True)
 rng = random.Random(7)
 
@@ -389,12 +390,12 @@ def resample(pts, n):
 def ponytail():
     PSEG = 56
     # 묶는 자리: 뒤통수 중간 높이 (머리 중심보다 3 cm 아래), 두피 바로 뒤
-    tz = -0.03
+    tz = float(os.environ.get("FPG_PONY_TZ", "-0.03"))   # D-66 2차: v2 시안은 조금 높게 묶음 (-0.005)
     o = world(Vector((0, -0.4, tz)))
     hit_ = bvh.ray_cast(o, F, 1.0)
     back_y = local(hit_[0]).y if hit_[0] else -RAD_Y
     T = world(Vector((0, back_y - 0.012, tz)))
-    TIE_R = 0.013
+    TIE_R = 0.016 if V2HAIR else 0.013
     log(f"tie at local y {back_y:.3f}")
     # 꼬리 중심선: 묶은 자리에서 뒤·아래로 살짝 나왔다가 등을 따라 내려감 (어깨뼈 사이까지)
     TAIL_L = float(os.environ.get("FPG_PONY_LEN", "0.36"))
@@ -432,7 +433,7 @@ def ponytail():
 
     def tail_radius(s):
         # 묶은 곳 1.3 cm → 7 cm 아래 3.2 cm 로 퍼졌다가 끝으로 갈수록 조금 모임
-        return lerp(TIE_R, 0.032, smooth(0.0, 0.07, s)) * (1 - 0.25 * smooth(0.18, TAIL_L, s))
+        return lerp(TIE_R, 0.043 if V2HAIR else 0.032, smooth(0.0, 0.07, s)) * (1 - 0.25 * smooth(0.18, TAIL_L, s))
 
     def tail_strand(ci, ox, oy, length):
         cx, cy, ph, per = clumps[ci]
@@ -445,9 +446,11 @@ def ponytail():
             rr = tail_radius(s)
             # 다발 중심 + 다발 안 흩어짐, 웨이브(다발마다 위상), 끝으로 갈수록 다발이 또렷
             w = smooth(0.04, 0.12, s)
-            wave = 0.008 * w * math.sin(s / (0.075 * per) * 2 * math.pi + ph)
-            wave2 = 0.006 * w * math.cos(s / (0.075 * per) * 2 * math.pi + ph)
-            tight = lerp(0.9, 0.35, smooth(0.05, 0.25, s))   # 묶은 곳은 고르게, 아래는 다발로
+            # v2(D-66 2차): 다발 웨이브가 짧고 세면 땋은 머리처럼 마디져 보였음 → 길고 약한 웨이브, 다발을 느슨하게
+            wl, wa = (0.17, 0.0045) if V2HAIR else (0.075, 0.008)
+            wave = wa * w * math.sin(s / (wl * per) * 2 * math.pi + ph)
+            wave2 = wa * 0.75 * w * math.cos(s / (wl * per) * 2 * math.pi + ph)
+            tight = lerp(0.9, 0.62 if V2HAIR else 0.35, smooth(0.05, 0.25, s))   # 묶은 곳은 고르게, 아래는 다발로
             px = (cx * (1 - tight) + ox * tight) * rr + wave
             py = (cy * (1 - tight) + oy * tight) * rr + wave2
             q = c + x * px + y * py
@@ -464,6 +467,8 @@ def ponytail():
         sgn = 1.0 if l0.x >= 0 else -1.0
         # 들뜸: 옆(관자놀이~귀 위)을 부풀리고 정수리는 매끈하게, 묶은 곳 가까이는 두피에 붙음
         puff = 0.006 + 0.028 * sidek * smooth(-0.09, 0.02, l0.z) * (1 - 0.5 * smooth(-0.02, -0.07, l0.y)) + 0.007 * front
+        if V2HAIR:   # 윗머리 볼륨 — 정수리가 두피에 붙어 헬멧처럼 보였음 (D-66 2차). 가닥마다 들뜸을 조금씩 다르게
+            puff += 0.011 * smooth(0.0, 0.08, l0.z) * smooth(-0.08, 0.02, l0.y) + rng.uniform(0.0, 0.004)
         d = n0.normalized()
         step = 0.004
         dist0 = (p0 - T).length
@@ -521,7 +526,7 @@ def ponytail():
             pts.append(c + (x * math.cos(a) + y * math.sin(a)) * (TIE_R * 1.08))
         strands.append(resample(pts, PSEG))
     # 얼굴 옆 잔머리 (관자놀이·귀 앞에서 늘어진 몇 가닥)
-    for k in range(int(os.environ.get("FPG_PONY_WISPS", "60"))):
+    for k in range(int(os.environ.get("FPG_PONY_WISPS", "150" if V2HAIR else "60"))):
         side = 1 if k % 2 else -1
         az = side * rng.uniform(52, 72)
         el = hairline(az) + rng.uniform(0.5, 4)
@@ -532,7 +537,7 @@ def ponytail():
             continue
         p = hit2[0]
         n = hit2[1]
-        L_ = rng.uniform(0.05, 0.10)
+        L_ = rng.uniform(0.05, 0.13 if V2HAIR else 0.10)
         pts = [p.copy()]
         d = (n * 0.5 + R * side * 0.2 - U * 0.8 + F * 0.15).normalized()
         ph = rng.random() * 6.28
@@ -545,6 +550,20 @@ def ponytail():
                 p = q + nn * 0.003
             pts.append(p.copy())
         strands.append(resample(pts, PSEG))
+    if V2HAIR:   # 정수리·가르마 둘레 잔머리 (위로 조금 뜨는 몇 가닥)
+        for k in range(140):
+            p, n = sample_root()
+            l = local(p)
+            if l.z < 0.02:
+                continue
+            sp = scalp_path(p, n, l)
+            m = min(len(sp) - 1, int(len(sp) * rng.uniform(0.25, 0.6)))
+            pts = sp[:m]
+            if len(pts) < 4:
+                continue
+            lift = rng.uniform(0.006, 0.016)
+            pts = [q + n * lift * math.sin(math.pi * i / (len(pts) - 1)) for i, q in enumerate(pts)]
+            strands.append(resample(pts, PSEG))
     log(f"포니테일 strands {len(strands)}")
     return strands
 
@@ -672,6 +691,11 @@ except Exception as e:
     log(f"abc 실패 {e}")
 
 # ---------------------------------------------------------------- 미리보기 렌더
+if os.environ.get("FPG_HAIR_NORENDER") == "1":   # D-66 2차: 5.5만 가닥 Cycles 미리보기에서 블렌더가 죽고 멈춤 → 건너뜀
+    log("done (미리보기 건너뜀)")
+    import sys as _sys
+    bpy.ops.wm.quit_blender()
+    _sys.exit(0)
 sc = bpy.context.scene
 sc.render.engine = "CYCLES"
 sc.cycles.samples = 48

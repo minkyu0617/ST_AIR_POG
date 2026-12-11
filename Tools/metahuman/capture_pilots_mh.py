@@ -51,6 +51,12 @@ if V2:
     CUSTOM_HAIR_COLOR["HALO"] = (0.38, 0.42)   # 0.2 는 백금발로 나옴 → 꿀빛
 HAIR_OVERRIDE = {"LANCER": (0.93, 0.22)} if V2 else {}   # 프리셋 그룸(Hair·Eyebrows) 색만 덮어씀
 HAIR_MAT = "/MetaHumanCharacter/Materials/MI_Hair"
+# FPG_CAP_GROOM="LANCER=/MetaHumanCharacter/Optional/Grooms/GroomAssets/Hair/Hair_S_PulledBack/Hair_S_PulledBack" — 머리 그룸 바꿔 보기 (D-66)
+for _kv in filter(None, os.environ.get("FPG_CAP_GROOM", "").split(";")):
+    _k, _v = _kv.split("=", 1)
+    CUSTOM_GROOMS[_k] = _v
+    if _k in HAIR_OVERRIDE:
+        CUSTOM_HAIR_COLOR[_k] = HAIR_OVERRIDE[_k]
 
 
 def recolor_hair(actor, name):
@@ -680,7 +686,7 @@ def aim(cap, look_at, dist, fov, w, h, pitch=0.0, yaw=0.0):
 
 def save(cap, rt, name, kind):
     cap.capture_component2d.capture_scene()
-    fn = f"FPG_Pilot_{name}_{kind}.png"
+    fn = f"FPG_Pilot_{name}_{kind}{os.environ.get('FPG_CAP_TAG', '')}.png"
     unreal.RenderingLibrary.export_render_target(world(), rt, OUT, fn)
     log(f"saved {os.path.join(OUT, fn)}")
 
@@ -826,6 +832,12 @@ class Runner:
                               (name, "studio_side_r", mid, 345, 22, 1200, 2000, -90.0, 3.0),
                               (name, "studio_side_l", mid, 345, 22, 1200, 2000, 90.0, 3.0),
                               (name, "studio_back", mid, 345, 22, 1200, 2000, 180.0, 3.0)]
+            elif SHOTS_KIND == "heads":   # 머리 모양 비교용
+                fc = unreal.Vector(head.x, head.y, head.z + 2)
+                self.shots = [(name, "head_front", fc, 110, 22, 900, 900, 0.0, 2.0),
+                              (name, "head_q34", fc, 110, 22, 900, 900, 40.0, 2.0),
+                              (name, "head_side", fc, 110, 22, 900, 900, -90.0 if name == "LANCER" else 90.0, 2.0),
+                              (name, "head_back", fc, 110, 22, 900, 900, 180.0, 2.0)]
             elif SHOTS_KIND == "pair":
                 tag = "_".join(n for n, _ in self.items) if PAIR else name
                 self.shots = [(tag, "carrier_wide", unreal.Vector(0, 0, 128), 470, 34, 2560, 1440, 0.0, -2.0),

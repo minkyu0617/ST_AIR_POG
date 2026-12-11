@@ -774,6 +774,16 @@ UBT가 생성한 `.vsconfig`의 요구 컴포넌트(`Component.Unreal.Ide`, `Com
 | **미결정** | ① 얼굴·머리·비행복 디자인 사용자 확인 ② 다른 인물에 전술 비행복 적용 여부 ③ D-52 위장 비행복과의 관계(교체 / 상황별) ④ 포즈·표정 단계 진행 여부 |
 | **영향 문서** | [21](21_character_design.md) (HALO·LANCER 외형 — 확인 뒤 갱신) · 코드 `Tools/metahuman/make_pilots_mh.py` · `blender_hair_halo.py` · `blender_outfit.py` · `capture_pilots_mh.py` · `export_body_mesh.py` · `import_outfit.py` · `make_scenario_v65.ps1` · 그림 `SourceArt/Pilots/Scenario3D/` · 작업 기록 [worklog/2026-12-11_scenario_chars_metahuman](worklog/2026-12-11_scenario_chars_metahuman.md) |
 
+### D-66. 시나리오 인물 잭·제인 v2 시안 — 세이지 비행복·하네스·G-슈트, 헬멧 옆구리 자세·미소, 스튜디오·항모 갑판 촬영 🟡 **시안 · 사용자 확인 대기** (2026-12-11)
+| | |
+|---|---|
+| **문제** | 사용자 "잭과 제인의 디자인 시안이야. 실제 인물이 아니니 그대로 구현해줘." — 새 시안 2장(콘크리트 스튜디오 정면·측면·후면, 항모 갑판 노을 2인). **D-65 검은 가죽 전술복은 폐기** |
+| **결정** | ① 비행복: 세이지·올리브 면 원피스(헐렁·주름), 목 안 남색 티, 걷은 소매, V 앞섶 + 접힌 깃, 가슴·종아리·허벅지 지퍼 포켓(`blender_outfit.py` 세트 `navy`) ② 장비: 회녹색 토르소 하네스(가슴 금속 버클·등 끈이 만나는 버클), 왼가슴 파우치, G-슈트, 발목 덮는 검은 전투화(두꺼운 밑창·끈), 손목시계 ③ 패치: 왼가슴 독수리 엠블럼(남색·금색), 오른가슴 금색 윙 명찰, 양어깨 부대 패치 — **실제 부대 이름 대신 HAWKS·콜사인** ④ 헬멧(은회색 쉘·검은 바이저·산소 호스)을 옆구리에 낌 — 잭 오른팔, 제인 왼팔. **A 자세 금지**: 블렌더에서 만든 자세(`blender_pose.py`)를 언리얼 몸 애니메이션과 옷(같은 뼈 가중치로 굳힘)에 똑같이 검 ⑤ 표정: 미소(얼굴 커브) ⑥ 잭 짙은 갈색 세워 넘긴 짧은 머리(프리셋 `Hair_S_SweptUp`), 옅은 수염 / 제인 꿀빛 금발 굵은 포니테일(블렌더 직접 기름, 윗머리 볼륨·잔머리), 푸른 눈 ⑦ 비행복 재질은 면 직물(`M_FPG_Fabric`: 능직 결 노멀·솔기 박음질·주름 그늘 — 텍스처·UV 없이 정점 색과 셰이더 계산) ⑧ 촬영: 콘크리트 패널 스튜디오(정면·3/4·측면·후면·얼굴), 항모 갑판 노을 2인 컷 |
+| **근거** | 사용자 시안. 얼굴은 실존 배우를 닮게 하지 않음(D-45 원칙). 구매·다운로드 에셋 없이 엔진 기본(메타휴먼 프리셋·엔진 콘텐츠)과 절차 생성만 |
+| **한계** | 비행복은 자세를 굳힌 **스태틱 메시**(움직이는 컷신에는 스켈레탈로 바꿔야 함), 패치는 형상+단색, 사타구니 주름 구겨짐 등 — 작업 기록 §v2 |
+| **미결정** | ① 얼굴·머리·옷 디자인 사용자 확인 ② 나머지 인물에 같은 비행복 적용 여부 ③ D-52 위장 비행복과의 관계 ④ 컷신용 스켈레탈 의상화 시점 |
+| **영향 문서** | [21](21_character_design.md) (HALO·LANCER 외형 — 확인 뒤 갱신) · 코드 `Tools/metahuman/blender_outfit.py`(navy)·`blender_pose.py`·`blender_hair_halo.py`·`capture_pilots_mh.py`·`import_outfit.py`(M_FPG_Fabric)·`make_scenario_v66.ps1`·`make_v2_sheets.py` · 그림 `SourceArt/Pilots/Scenario3D/v2/` · 작업 기록 [worklog/2026-12-11_scenario_chars_metahuman](worklog/2026-12-11_scenario_chars_metahuman.md) §v2 |
+
 ## 설계 검토 시 확인된 원안의 공백 (요약)
 
 이 프로젝트 설계 과정에서 원 요구사항에 **명시되지 않아 설계자가 판단해 채운 항목**입니다. 의도와 다르면 알려주세요.

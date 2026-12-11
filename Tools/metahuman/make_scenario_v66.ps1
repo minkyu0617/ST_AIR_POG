@@ -18,7 +18,7 @@ param(
     [string[]]$Step = @('All'),
     [string]$EngineDir = 'D:\UE_5.8',
     [string]$Blender = 'C:\Program Files\Blender Foundation\Blender 5.3\blender.exe',
-    [int]$Strands = 40000,
+    [int]$Strands = 55000,
     [double]$PonyLen = 0.27,
     [double]$Exposure = 0,
     [double]$Smile = 0.8,   # 밝은 미소 세기 (capture_pilots_mh.py SMILE_CURVES)
@@ -64,7 +64,7 @@ if ($All -or $Step -contains 'Blender') {
 }
 if ($Name -eq 'HALO' -and ($All -or $Step -contains 'Hair')) {
     # 어깨 높이 포니테일 (시안 v2) — blender_hair_halo.py ponytail, 꼬리 길이만 줄임
-    $env:FPG_HAIR_STYLE = 'ponytail'; $env:FPG_PONY_LEN = "$PonyLen"
+    $env:FPG_HAIR_STYLE = 'ponytail'; $env:FPG_PONY_LEN = "$PonyLen"; $env:FPG_HAIR_V2 = '1'; $env:FPG_HAIR_NORENDER = '1'; $env:FPG_PONY_TZ = '-0.005'
     $env:FPG_HAIR_BODY = (Join-Path $Work 'HALO_body.fbx')
     & $Blender -b -P (Join-Path $Here 'blender_hair_halo.py') -- (Join-Path $Work 'HALO_face.fbx') $HairWork $Strands |
         Select-String 'FPG HAIR|Error|Traceback|line \d+'
@@ -80,6 +80,13 @@ if ($All -or $Step -contains 'Capture') {
     $env:FPG_CAP_LIST = "$Name=/Game/FPG/Characters/Scenario/MHC_$Name.MHC_$Name"
     $env:FPG_CAP_STAGE = 'studio'; $env:FPG_CAP_SHOTS = 'studio'; $env:FPG_CAP_PAIR = '0'
     Invoke-Editor (Join-Path $Here 'capture_pilots_mh.py') 'FPGStudioCap.log' 'FPG CAP: (saved|bones)|FPG CAP: .*(Error|실패|없음)|LogPython: Error'
+}
+if ($Step -contains 'Heads') {
+    # 머리 모양 비교 (정면·3/4·옆·뒤 얼굴) — $env:FPG_CAP_GROOM 으로 그룸을 바꾸고 $env:FPG_CAP_TAG 로 파일 이름 구분
+    Set-CaptureEnv
+    $env:FPG_CAP_LIST = "$Name=/Game/FPG/Characters/Scenario/MHC_$Name.MHC_$Name"
+    $env:FPG_CAP_STAGE = 'studio'; $env:FPG_CAP_SHOTS = 'heads'; $env:FPG_CAP_PAIR = '0'
+    Invoke-Editor (Join-Path $Here 'capture_pilots_mh.py') 'FPGHeadCap.log' 'FPG CAP: (saved|직접 만든)|FPG CAP: .*(Error|실패|없음)|LogPython: Error'
 }
 if ($Step -contains 'Pair') {
     Set-CaptureEnv

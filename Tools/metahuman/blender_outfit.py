@@ -1673,6 +1673,7 @@ PAL.update({
     "nvhelmet": ("#8F9499", 0.32, 0.3),   # 은회색 쉘
     "nvvisor": ("#050607", 0.04, 0.5),
     "nvrubber": ("#2E3133", 0.6, 0.0),    # 마스크·호스
+    "nvsole": ("#1A1B1C", 0.85, 0.0),     # 전투화 밑창 (D-66 2차)
     "nvwatch": ("#1A1B1D", 0.35, 0.3),
     "nvdial": ("#0C0D0E", 0.15, 0.0),
     "pnavy": ("#1B2650", 0.8, 0.0),       # 패치 바탕
@@ -1847,6 +1848,265 @@ def _strap_path(bvh, pts_xz, off, back=False):
     return pts, nrms
 
 
+def combat_boots(top=0.2, key="nvboot", sole_key="nvsole", lace_key="nvrubber"):
+    """발목을 덮는 검은 전투화 (D-66 2차 — 볼록 껍질 부츠가 오리발처럼 납작·넓었음).
+    발 길이 방향 단면(둥근 사각)을 이어 붙인 발 + 발목 단면 고리로 만든 목 → 복셀로 녹여 하나로,
+    둥근 앞코·뒤꿈치, 두꺼운 밑창(3 cm, 바닥 아래 4 mm 묻힘), 발등·발목 앞 X 자 끈과 고리."""
+    for s_ in ("l", "r"):
+        F, B = J(f"foot_{s_}"), J(f"ball_{s_}")
+        side = 1 if F.x > 0 else -1
+        d = Vector((B.x - F.x, B.y - F.y, 0)).normalized()
+        lat = Vector((-d.y, d.x, 0))
+        pts = [p for i, p in enumerate(POS) if p.z < top + 0.03 and p.x * side > 0.02 and CAT[i] != "hand"]
+        footp = [p for p in pts if p.z < 0.12]
+        U = [(p - F).dot(d) for p in footp]
+        u0, u1 = min(U) - 0.014, max(U) + 0.018
+        SOLE_TOP = 0.024
+        NS = 28
+        st = []
+        for k in range(NS):
+            u = u0 + (u1 - u0) * k / (NS - 1)
+            sl = [p for p, uu in zip(footp, U) if abs(uu - u) < 0.014]
+            if sl:
+                la = [(p - F).dot(lat) for p in sl]
+                st.append([u, min(la), max(la), max(p.z for p in sl)])
+            else:
+                st.append([u, None, None, None])
+        for k in range(NS):   # 빈 칸은 이웃 값
+            if st[k][1] is None:
+                j = min((j for j in range(NS) if st[j][1] is not None), key=lambda j: abs(j - k))
+                st[k][1:] = st[j][1:]
+        for _ in range(3):   # 고르게
+            st = [[st[k][0]] + [sum(st[j][c] for j in (max(0, k - 1), k, min(NS - 1, k + 1))) / 3 for c in (1, 2, 3)]
+                  for k in range(NS)]
+        bm = bmesh.new()
+        rings = []
+        NR = 24
+        for k, (u, lmin, lmax, zt) in enumerate(st):
+            hw = (lmax - lmin) / 2 + 0.011
+            lc = (lmin + lmax) / 2
+            ztop = min(zt + 0.012, 0.125)
+            toe = sstep(u1 - 0.065, u1, u)   # 둥근 앞코: 폭·높이를 원 모양으로 줄임
+            heel = sstep(u0 + 0.04, u0, u)
+            r = math.sqrt(max(0.0, 1 - toe * toe)) * math.sqrt(max(0.0, 1 - heel * heel))
+            hw *= max(0.25, r) if toe > 0 else max(0.55, r)
+            ztop = SOLE_TOP + (ztop - SOLE_TOP) * (max(0.3, r) if toe > 0 else 1.0)
+            ztop = max(ztop, SOLE_TOP + 0.03 * (1 - toe) + 0.012)
+            zc, hz = (SOLE_TOP - 0.004 + ztop) / 2, (ztop - SOLE_TOP + 0.004) / 2
+            ring = []
+            for a in range(NR):
+                th = 2 * math.pi * a / NR
+                c, sn = math.cos(th), math.sin(th)
+                x = hw * math.copysign(abs(c) ** (2 / 3.2), c)
+                z = hz * math.copysign(abs(sn) ** (2 / 3.2), sn)
+                if sn < 0:   # 아래는 평평 (밑창 위)
+                    z = -hz * min(1.0, abs(sn) ** 0.25)
+                q = F + d * u + lat * (lc + x)
+                ring.append(bm.verts.new(Vector((q.x, q.y, zc + z))))
+            rings.append(ring)
+        for k in range(NS - 1):
+            for a in range(NR):
+                bm.faces.new((rings[k][a], rings[k][(a + 1) % NR], rings[k + 1][(a + 1) % NR], rings[k + 1][a]))
+        bm.faces.new(rings[0][::-1])
+        bm.faces.new(rings[-1])
+        # 목: 발목~top 단면 타원 고리
+        zs = [0.07 + (top + 0.01 - 0.07) * k / 9 for k in range(10)]
+        srings = []
+        for z in zs:
+            sl = [p for p in pts if abs(p.z - z) < 0.012 and p.z > 0.06]
+            if len(sl) < 6:
+                continue
+            cx = sum(p.x for p in sl) / len(sl)
+            cy = sum(p.y for p in sl) / len(sl)
+            rx = max(abs(p.x - cx) for p in sl) + 0.013
+            ry = max(abs(p.y - cy) for p in sl) + 0.013
+            srings.append([bm.verts.new(Vector((cx + rx * math.cos(2 * math.pi * a / NR), cy + ry * math.sin(2 * math.pi * a / NR), z)))
+                           for a in range(NR)])
+        for k in range(len(srings) - 1):
+            for a in range(NR):
+                bm.faces.new((srings[k][a], srings[k][(a + 1) % NR], srings[k + 1][(a + 1) % NR], srings[k + 1][a]))
+        if srings:
+            bm.faces.new(srings[0][::-1])
+            bm.faces.new(srings[-1])
+        o = new_obj(f"boot_{s_}", bm, [key])
+        rm = o.modifiers.new("r", "REMESH")
+        rm.mode = "VOXEL"
+        rm.voxel_size = 0.005
+        _apply(o, rm)
+        sm = o.modifiers.new("sm", "SMOOTH")
+        sm.iterations = 6
+        sm.factor = 0.5
+        _apply(o, sm)
+        bm = bmesh.new()
+        bm.from_mesh(o.data)
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.z > top], context="VERTS")
+        bm.to_mesh(o.data)
+        bm.free()
+        finish(o, 0.003, 0)
+        # 밑창: 발 단면 폭 + 5 mm, 바닥 4 mm 아래 ~ SOLE_TOP+4 mm, 모서리 둥글게
+        outline_l, outline_r = [], []
+        for (u, lmin, lmax, zt) in st:
+            toe = sstep(u1 - 0.065, u1 + 0.004, u)
+            heel = sstep(u0 + 0.04, u0 - 0.004, u)
+            r = math.sqrt(max(0.0, 1 - toe * toe)) * math.sqrt(max(0.0, 1 - heel * heel))
+            hw = ((lmax - lmin) / 2 + 0.016) * max(0.2, r)
+            lc = (lmin + lmax) / 2
+            outline_l.append(F + d * u + lat * (lc - hw))
+            outline_r.append(F + d * u + lat * (lc + hw))
+        poly = outline_l + outline_r[::-1]
+        bm = bmesh.new()
+        lo = [bm.verts.new(Vector((q.x, q.y, -0.004))) for q in poly]
+        hi = [bm.verts.new(Vector((q.x, q.y, SOLE_TOP + 0.004))) for q in poly]
+        n = len(poly)
+        for i in range(n):
+            j = (i + 1) % n
+            bm.faces.new((lo[i], lo[j], hi[j], hi[i]))
+        bm.faces.new(lo[::-1])
+        bm.faces.new(hi)
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        so = new_obj(f"sole_{s_}", bm, [sole_key])
+        bv = so.modifiers.new("bv", "BEVEL")
+        bv.width = 0.004
+        bv.segments = 3
+        bv.limit_method = "ANGLE"
+        _apply(so, bv)
+        # 끈: 발등(위에서 아래로 쏜 광선) + 발목 앞(앞에서 쏜 광선) 고리 자리, 엇갈려 X 자
+        bb = bvh_of(o)
+        u_ball = (B - F).dot(d)
+        eyes = []
+        for k in range(5):   # 발등: 발목 앞 ~ 볼 뒤
+            u = 0.035 + (u_ball - 0.045 - 0.035) * (4 - k) / 4
+            kk = min(NS - 1, max(0, int(round((u - u0) / (u1 - u0) * (NS - 1)))))
+            lc = (st[kk][1] + st[kk][2]) / 2
+            row = []
+            for sg in (-1, 1):
+                q = F + d * u + lat * (lc + sg * 0.014)
+                loc, nrm = hit(bb, Vector((q.x, q.y, 0.3)), (0, 0, -1))
+                row.append((loc, nrm))
+            eyes.append(row)
+        for z in (0.11, 0.135, 0.16, 0.185):   # 발목 앞
+            sl = [p for p in pts if abs(p.z - z) < 0.012]
+            if not sl:
+                continue
+            cx = sum(p.x for p in sl) / len(sl)
+            cy = sum(p.y for p in sl) / len(sl)
+            row = []
+            for sg in (-1, 1):
+                q = Vector((cx, cy, z)) + lat * (sg * 0.016)
+                loc, nrm = hit(bb, q + d * 0.3, -d)
+                row.append((loc, nrm))
+            eyes.append(row)
+        for k, row in enumerate(eyes):
+            for loc, nrm in row:
+                if loc:
+                    box(f"eyelet_{s_}", frame(loc + nrm * 0.001, nrm), 0.007, 0.007, 0.003, "nvmetal", 0.001)
+            if k + 1 < len(eyes):
+                for a, b in ((0, 1), (1, 0)):
+                    p0, n0 = eyes[k][a]
+                    p1, n1 = eyes[k + 1][b]
+                    if p0 and p1:
+                        m = (p0 + p1) / 2 + (n0 + n1).normalized() * 0.004
+                        tube(f"lace_{s_}", [p0 + n0 * 0.002, m, p1 + n1 * 0.002], 0.0018, lace_key)
+    log("전투화 (단면 + 밑창 + 끈)")
+
+
+def covered_by(cb, q, reach=0.09):
+    """q 를 몸 바깥 방향으로 쏜 광선이 cb(겉옷)에 맞으면 True — 겉옷 밑에 가려진 안옷 면 (D-66 2차)."""
+    loc, nrm = BODY_BVH.find_nearest(q)[:2]
+    if loc is None:
+        return False
+    d = (q - loc)
+    d = d.normalized() if d.length > 1e-5 else nrm
+    h = cb.ray_cast(q + d * 0.001, d, reach)
+    return h[0] is not None
+
+
+def boundary_loops(bm, pick):
+    """경계 변(edge) 중 pick(v) 인 점들로 이어진 고리(점 목록)들."""
+    seen = set()
+    loops = []
+    for v0 in bm.verts:
+        if not v0.is_boundary or v0 in seen or not pick(v0):
+            continue
+        loop = [v0]
+        seen.add(v0)
+        cur = v0
+        while True:
+            nxt = None
+            for e in cur.link_edges:
+                if e.is_boundary:
+                    w = e.other_vert(cur)
+                    if w not in seen and pick(w):
+                        nxt = w
+                        break
+            if nxt is None:
+                break
+            loop.append(nxt)
+            seen.add(nxt)
+            cur = nxt
+        loops.append(loop)
+    return loops
+
+
+def fold_collar(name, loop_pts, key, width_fn, lift=0.019):
+    """열린 목둘레·V 가장자리를 따라 바깥으로 눕는 접힌 깃 (셔츠 깃처럼). loop_pts 는 순서 있는 가장자리 점.
+    단면: 가장자리에서 서서 둥글게 접히고 → 바깥으로 width 만큼 천 위에 누움.
+    법선·바깥 방향은 몸 표면에서 잼 — 두께 준 비행복 껍질에서 재면 안쪽 면 법선이 섞여 조각처럼 깨졌음 (D-66 2차 첫 촬영).
+    lift = 몸 표면에서 비행복 겉면까지 높이."""
+    pts = resample_pts(loop_pts, 120, True)
+    for _ in range(8):   # 계단 없애기
+        n = len(pts)
+        pts = [(pts[i - 1] + pts[i] * 2 + pts[(i + 1) % n]) / 4 for i in range(n)]
+    C = sum(pts, Vector()) / len(pts)
+    bm = bmesh.new()
+    rows = []
+    n = len(pts)
+    prof = [(0.0, -0.002), (0.0, 0.004), (0.12, 0.0085), (0.4, 0.0075), (0.75, 0.0062), (1.0, 0.0045)]
+    for i, p in enumerate(pts):
+        loc, nrm = BODY_BVH.find_nearest(p)[:2]
+        if loc is None:
+            loc, nrm = p, Vector((0, 0, 1))
+        o = (p - C)
+        o = (o - nrm * o.dot(nrm))
+        o = o.normalized() if o.length > 1e-5 else Vector((0, 0, -1))
+        w = width_fn(p)
+        row = []
+        for f_, h in prof:
+            q = p + o * (f_ * w)
+            l2, n2 = BODY_BVH.find_nearest(q)[:2]
+            if l2 is not None:
+                q = l2 + n2 * (lift + h)
+            row.append(bm.verts.new(q))
+        rows.append(row)
+    for i in range(n):
+        r0, r1 = rows[i], rows[(i + 1) % n]
+        for k in range(len(r0) - 1):
+            bm.faces.new((r0[k], r0[k + 1], r1[k + 1], r1[k]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    o = new_obj(name, bm, [key])
+    sm = o.modifiers.new("sm", "SMOOTH")
+    sm.iterations = 4
+    sm.factor = 0.5
+    _apply(o, sm)
+    return finish(o, 0.0025, 1)
+
+
+def resample_pts(pts, n, closed=True):
+    P = list(pts) + ([pts[0]] if closed else [])
+    seg = [(P[i + 1] - P[i]).length for i in range(len(P) - 1)]
+    tot = sum(seg)
+    out = []
+    acc, i = 0.0, 0
+    for k in range(n):
+        s = tot * k / (n if closed else n - 1)
+        while i < len(seg) - 1 and acc + seg[i] < s:
+            acc += seg[i]
+            i += 1
+        t = (s - acc) / seg[i] if seg[i] > 0 else 0
+        out.append(P[i].lerp(P[i + 1], min(1.0, t)))
+    return out
+
+
 def build_navy():
     jack = NAME == "LANCER"
     pel, sp5, nk = J("pelvis"), J("spine_05"), L["neck_01"]
@@ -1883,36 +2143,42 @@ def build_navy():
     suit = shell("suit", keep, 0.016, "nvsuit", smooth=12, clear=0.011, neck=0.022)
     finish(suit, 0.0, 1)
     _fold_disp(suit.data, arms, belt_z, loose_leg=0.012, loose_arm=0.007, amp=0.0045)
-    # V 열림 — 목 앞에서 가슴뼈까지
+    # V 열림 — 목 앞에서 가슴뼈까지. 면 중심으로 지우면 가장자리가 계단(찢어진 천)처럼 됐음 → 두 V 선·세로 선으로 먼저 자른 뒤 지움 (D-66 2차)
     vz = chest_z - 0.02
+    VS, VW = 0.42, 0.068
+
+    def in_v(c):
+        return c.y < nk.y - 0.02 and c.z > vz and abs(c.x) < min(VW, (c.z - vz) * VS + 0.004)
     bm = bmesh.new()
     bm.from_mesh(suit.data)
-    kill = [f for f in bm.faces if f.calc_center_median().y < nk.y - 0.02 and f.calc_center_median().z > vz
-            and abs(f.calc_center_median().x) < min(0.068, (f.calc_center_median().z - vz) * 0.42 + 0.004)]
+    for co, no in (((0.004, 0, vz), (1, 0, -VS)), ((-0.004, 0, vz), (1, 0, VS)), ((VW, 0, 0), (1, 0, 0)), ((-VW, 0, 0), (1, 0, 0))):
+        region = [f for f in bm.faces if f.calc_center_median().y < nk.y and f.calc_center_median().z > vz - 0.03]
+        geom = list({e for f in region for e in f.edges}) + region + list({v for f in region for v in f.verts})
+        bmesh.ops.bisect_plane(bm, geom=geom, plane_co=Vector(co), plane_no=Vector(no).normalized())
+    kill = [f for f in bm.faces if in_v(f.calc_center_median())]
     bmesh.ops.delete(bm, geom=kill, context="FACES")
     _drop_islands(bm, 60)
-    # 접은 깃: 목둘레·V 가장자리에서 5 cm 안쪽 띠를 7 mm 띄워 깃 겹이 보이게 (따로 띠를 붙이면 꺾여 깨진 유리처럼 보였음)
-    from mathutils.kdtree import KDTree
-    bm.verts.ensure_lookup_table()
-    bnd = [v.co.copy() for v in bm.verts if v.is_boundary and v.co.z > chest_z - 0.12 and abs(v.co.x) < 0.2]
-    if bnd:
-        kd = KDTree(len(bnd))
-        for i, c in enumerate(bnd):
-            kd.insert(c, i)
-        kd.balance()
-        bm.normal_update()
+    # 목둘레·V 가장자리 점 고르게 (경계 따라 평균)
+    for _ in range(4):
+        newc = {}
         for v in bm.verts:
-            if v.co.z < chest_z - 0.2:
-                continue
-            dist = kd.find(v.co)[2]
-            lift = 0.007 * (1 - sstep(0.044, 0.05, dist))
-            if lift > 0:
-                v.co += v.normal * lift
-        log(f"깃 가장자리 점 {len(bnd)}")
+            if v.is_boundary and v.co.z > chest_z - 0.12 and abs(v.co.x) < 0.2:
+                nb = [e.other_vert(v) for e in v.link_edges if e.is_boundary]
+                if len(nb) == 2:
+                    newc[v] = (v.co * 2 + nb[0].co + nb[1].co) / 4
+        for v, c in newc.items():
+            v.co = c
     bm.to_mesh(suit.data)
+    loops = boundary_loops(bm, lambda v: v.co.z > chest_z - 0.12 and abs(v.co.x) < 0.2)
+    cpts = [v.co.copy() for v in max(loops, key=len)] if loops else []
     bm.free()
+    log(f"깃 가장자리 고리 {[len(l) for l in loops]}")
     finish(suit, 0.003, 0)
-    sb = bvh_of(suit)
+    if len(cpts) > 20:
+        # 깃 폭: 목 뒤·옆 4 cm, V 아래로 갈수록 좁아짐(앞섶이 겹쳐 닫히는 곳)
+        fold_collar("collar", cpts, "nvsuit",
+                    lambda p: 0.042 if p.y > nk.y - 0.03 else 0.042 * (0.25 + 0.75 * sstep(vz, vz + 0.09, p.z)), lift=0.019)
+    sb = bvh_of(suit, *[o for o in OUT_OBJS if o.name.startswith("collar")])   # 하네스 끈이 깃 위에 얹히게
 
     # 걷은 소매 끝 (두 겹 말린 단)
     for s in ("l", "r"):
@@ -1979,25 +2245,10 @@ def build_navy():
     bm.free()
     finish(gs, 0.004, 0)
     gb = bvh_of(gs)
-    # G-슈트 밑 비행복은 지움 — 자세에서 주름이 G-슈트를 뚫고 점처럼 보였음 (D-66 첫 촬영). 무릎·엉덩이 열린 곳 둘레만 남김
-    def under_gs(q):
-        c = CAT_NEAR(q)
-        if c == "leg":
-            if q.z < 0.33 or (q.y > pel.y - 0.02 and q.z > pel.z - 0.26):
-                return False
-            for s_ in ("l", "r"):
-                K = arms[s_][4]
-                if (q.x > 0) == (K.x > 0) and (Vector((q.x, q.y, q.z)) - K).length < 0.13:
-                    return False
-            return True
-        if c == "torso" and q.z < belt_z - 0.02:
-            if q.y > pel.y - 0.02 and q.z > pel.z - 0.24:
-                return False   # 엉덩이 뒤 열림
-            return True
-        return False
+    # G-슈트 밑 비행복은 지움 — 몸 바깥으로 쏜 광선이 G-슈트에 맞는 면 (엉덩이 열린 곳은 광선이 빠져나가 남음). 자세에서 주름이 뚫고 나오던 것 (D-66)
     bm = bmesh.new()
     bm.from_mesh(suit.data)
-    kill = [f for f in bm.faces if under_gs(f.calc_center_median())]
+    kill = [f for f in bm.faces if f.calc_center_median().z < belt_z + 0.02 and covered_by(gb, f.calc_center_median())]
     bmesh.ops.delete(bm, geom=kill, context="FACES")
     _drop_islands(bm, 60)
     bm.to_mesh(suit.data)
@@ -2039,9 +2290,7 @@ def build_navy():
         tube("gs_hose", [p, p + Vector((-0.035 * LEFT, -0.02, -0.06)), p + Vector((-0.05 * LEFT, -0.01, -0.16))], 0.012, "nvrubber")
 
     # 전투화
-    global BOOT_TOE
-    BOOT_TOE = 0.65   # 발끝이 부츠 앞을 뚫던 것 (D-66 첫 촬영, 0.9 는 오리발)
-    boots(off=0.024, top=0.2, key="nvboot")
+    combat_boots(top=0.2, key="nvboot", sole_key="nvsole", lace_key="nvrubber")   # D-66 2차: 오리발 부츠 → 발목 덮는 전투화
 
     # 하네스 — 앞: 어깨 넘어 내려와 가슴 금속 버클 → 허리, 등: 두 어깨 끈이 날개뼈 사이 버클로 모여 한 줄로 허리까지
     sh_top = J(f"clavicle_{sL}").z + 0.05
@@ -2281,6 +2530,129 @@ if POSE_JSON:
     bpy.data.objects.remove(ARM, do_unlink=True)
     log(f"posed with {POSE_JSON} helmet → {tuple(round(c, 3) for c in C)}")
 
+    # 자세에서 피부가 옷을 뚫던 것(잭 오른어깨, D-66) → 굳힌 몸에서 옷 점을 최소 간격 밖으로 밀어냄
+    PBVH = bvh_of(body)
+    MINOFF = {"tee": 0.003, "suit": 0.008, "collar": 0.011, "gsuit": 0.012}
+    for o in OUT_OBJS:
+        mo = next((v for k, v in MINOFF.items() if o.name == k or o.name.startswith(k + ".")), None)
+        if mo is None:
+            continue
+        moved = 0
+        for v in o.data.vertices:
+            loc, nrm, _, dist = PBVH.find_nearest(v.co)
+            if loc is None or dist > 0.06:
+                continue
+            dd = (v.co - loc).dot(nrm)
+            if dd < mo:
+                v.co = v.co + nrm * (mo - dd)
+                moved += 1
+        log(f"밀어냄 {o.name} {moved}")
+
+# ---------------------------------------------------------------- 정점 색 (D-66 2차): R = 주름 그늘(가림 정도), G = 솔기까지 거리(0~3 cm)
+# 면 직물 재질(M_FPG_Fabric, import_outfit.py)이 R 로 주름 골을 어둡게, G 로 솔기 선·두 줄 박음질을 그림. 텍스처·UV 없이.
+FABRIC = {"nvsuit", "nvgsuit", "nvharness", "nvtee"}
+FABRIC_SPEC = {"nvsuit": 1.0, "nvgsuit": 1.15, "nvharness": 1.6, "nvtee": 0.4}   # 능직 결 세기 (하네스 웨빙은 굵게)
+
+
+def seam_dist(p):
+    """비행복 솔기까지 거리(m): 몸통·다리 옆선, 다리 안쪽 선, 팔 아래 선, 진동(어깨) 둘레, 허리 이음."""
+    c = CAT_NEAR(p)
+    best = 0.03
+    if c == "torso":
+        cy = PEL_Y
+        a = math.atan2(p.x, -(p.y - cy))
+        r = math.hypot(p.x, p.y - cy)
+        best = min(best, r * abs(abs(a) - math.pi / 2), abs(p.z - BELT_Z))
+    elif c == "leg":
+        sg = "l" if (p.x > 0) == (LEFT > 0) else "r"
+        th, ca = J(f"thigh_{sg}"), J(f"calf_{sg}")
+        ax = (ca - th).normalized() if p.z > ca.z else (J(f"foot_{sg}") - ca).normalized()
+        o = th if p.z > ca.z else ca
+        rad = (p - o) - ax * (p - o).dot(ax)
+        r = rad.length
+        if r > 1e-4:
+            a = math.atan2(rad.x, -rad.y)
+            best = min(best, r * abs(abs(a) - math.pi / 2))
+    elif c == "arm":
+        sg = "l" if (p.x > 0) == (LEFT > 0) else "r"
+        ua, la = J(f"upperarm_{sg}"), J(f"lowerarm_{sg}")
+        ax = (la - ua).normalized()
+        t = (p - ua).dot(ax)
+        rad = (p - ua) - ax * t
+        r = rad.length
+        if r > 1e-4:
+            down = Vector((0, 0, -1)) - ax * (-ax.z)
+            if down.length > 1e-4:
+                cosv = max(-1.0, min(1.0, rad.normalized().dot(down.normalized())))
+                best = min(best, r * math.acos(cosv))
+        best = min(best, abs(t - 0.015))
+    return max(0.0, min(0.03, best))
+
+
+def bake_vc():
+    dg = bpy.context.evaluated_depsgraph_get()
+    allv, allf = [], []
+    for o in OUT_OBJS + [body]:
+        if o.name.startswith("helm"):
+            continue
+        me = o.evaluated_get(dg).to_mesh()
+        b0 = len(allv)
+        allv += [o.matrix_world @ v.co for v in me.vertices]
+        allf += [[b0 + i for i in pl.vertices] for pl in me.polygons]
+    occ_bvh = BVHTree.FromPolygons(allv, allf)
+    # 반구 방향 12개 (피보나치)
+    dirs = []
+    for k in range(12):
+        z = 1 - (k + 0.5) / 12
+        r = math.sqrt(max(0.0, 1 - z * z))
+        ph = k * 2.39996
+        dirs.append(Vector((r * math.cos(ph), r * math.sin(ph), z)))
+    import time as _t
+    t0 = _t.time()
+    for o in OUT_OBJS:
+        keys = {m.name[2:] for m in o.data.materials if m}
+        me = o.data
+        if "Col" not in me.color_attributes:
+            me.color_attributes.new("Col", "FLOAT_COLOR", "POINT")
+        ca = me.color_attributes["Col"]
+        me.color_attributes.active_color = ca
+        if not keys & FABRIC:
+            for i in range(len(me.vertices)):
+                ca.data[i].color = (1, 0.0, 0, 1)
+            continue
+        me.update()
+        ao = []
+        for v in me.vertices:
+            n = v.normal
+            tx = n.orthogonal().normalized()
+            ty = n.cross(tx)
+            occ = 0.0
+            for d in dirs:
+                w = tx * d.x + ty * d.y + n * d.z
+                h = occ_bvh.ray_cast(v.co + n * 0.0015, w, 0.06)
+                if h[0] is not None:
+                    occ += (1 - h[3] / 0.06) * d.z
+            ao.append(occ)
+        norm = sum(d.z for d in dirs)
+        ao = [1 - min(1.0, a / norm * 1.1) for a in ao]
+        # 이웃 평균 두 번 (얼룩 줄이기)
+        nb = [[] for _ in me.vertices]
+        for e in me.edges:
+            a_, b_ = e.vertices
+            nb[a_].append(b_)
+            nb[b_].append(a_)
+        for _ in range(2):
+            ao = [(ao[i] * 2 + sum(ao[j] for j in nb[i])) / (2 + len(nb[i])) for i in range(len(ao))]
+        for i, v in enumerate(me.vertices):
+            ca.data[i].color = (ao[i], seam_dist(v.co) / 0.03, 0, 1)
+        log(f"정점 색 {o.name} {len(me.vertices)} 점 ({_t.time() - t0:.0f}s)")
+
+
+if SET == "navy":
+    PEL_Y = J("pelvis").y
+    BELT_Z = J("pelvis").z + 0.07
+    bake_vc()
+
 # ---------------------------------------------------------------- 내보내기
 for o in OUT_OBJS:
     o.select_set(True)
@@ -2295,7 +2667,8 @@ used = sorted({s.material.name[2:] for o in OUT_OBJS for s in o.material_slots i
 with open(os.path.join(OUT, f"{NAME}_{SET}_{TEAM}_mats.json"), "w", encoding="utf-8") as f:
     json.dump({f"M_{k}": dict({"color": lin(PAL[k][0]), "roughness": PAL[k][1], "metallic": PAL[k][2]},
                              **({"camo": [lin(h) for h in CAMO[k][0]], "cell": CAMO[k][1], "blob": CAMO[k][2]} if k in CAMO else {}),
-                             **({"emissive": globals().get("EMISSIVE", {})[k]} if k in globals().get("EMISSIVE", {}) else {}))
+                             **({"emissive": globals().get("EMISSIVE", {})[k]} if k in globals().get("EMISSIVE", {}) else {}),
+                             **({"fabric": FABRIC_SPEC.get(k, 1.0)} if k in globals().get("FABRIC", ()) else {}))
                for k in used}, f, indent=1)
 log(f"wrote {fbx} objects={len(OUT_OBJS)} mats={used}")
 # 언리얼용: 한 메시로 합쳐 내보냄 (조각마다 스태틱 메시 에셋이 생기지 않게). 재질 슬롯 이름 M_<키> 는 그대로.
@@ -2303,7 +2676,7 @@ bpy.ops.object.join()
 OUT_OBJS[0].name = f"SM_{NAME}_{SET}_{TEAM}"
 fbx_ue = os.path.join(OUT, f"SM_{NAME}_{SET}_{TEAM}.fbx")
 bpy.ops.export_scene.fbx(filepath=fbx_ue, use_selection=True, object_types={"MESH"}, apply_unit_scale=True,
-                         mesh_smooth_type="FACE", add_leaf_bones=False, bake_anim=False)
+                         mesh_smooth_type="FACE", add_leaf_bones=False, bake_anim=False, colors_type="LINEAR")
 log(f"wrote {fbx_ue}")
 
 # ---------------------------------------------------------------- 미리보기 (확인용)
