@@ -2180,6 +2180,7 @@ def coverall_v3(arms, belt_z, chest_z, roll_end):
     pel = J("pelvis")
     arm_pts = {s: [p for i, p in enumerate(POS) if CAT[i] == "arm" and (p.x > 0) == (arms[s][0].x > 0)] for s in ("l", "r")}
     armpit_z = min(arms["l"][0].z, arms["r"][0].z) - 0.06
+    sh_x = min(abs(arms["l"][0].x), abs(arms["r"][0].x)) + 0.05   # 몸통 단면엔 어깨 관절 바깥 팔 점을 넣지 않음 (어깨가 혹처럼 부풀던 것)
     fpos = [face.matrix_world @ v.co for v in face.data.vertices]
     fpos = [p for p in fpos if p.z < nk.z + 0.045]
     bm = bmesh.new()
@@ -2195,7 +2196,7 @@ def coverall_v3(arms, belt_z, chest_z, roll_end):
         z += 0.02
     for z in zs:
         sl = [(p.x, p.y) for i, p in enumerate(POS) if abs(p.z - z) < 0.013 and
-              (CAT[i] == "torso" or (CAT[i] == "arm" and p.z > armpit_z + 0.03) or (CAT[i] == "leg" and z > crotch_z - 0.01))]
+              (CAT[i] == "torso" or (CAT[i] == "arm" and p.z > armpit_z + 0.03 and abs(p.x) < sh_x) or (CAT[i] == "leg" and z > crotch_z - 0.01))]
         sl += [(p.x, p.y) for p in fpos if abs(p.z - z) < 0.013]   # 얼굴 메시 흉상 자락 (어깨 위로 비치던 것)
         if len(sl) < 8:
             continue
@@ -2214,7 +2215,7 @@ def coverall_v3(arms, belt_z, chest_z, roll_end):
         for k in range(NA):
             a = 2 * math.pi * k / NA
             fy = math.sin(a)   # 블렌더 정면 -Y
-            ease = 0.022 + 0.008 * max(0.0, fy) + 0.012 * sstep(belt_z, belt_z - 0.12, z)   # 등·엉덩이 여유
+            ease = 0.022 + 0.008 * max(0.0, fy) + 0.02 * sstep(belt_z, belt_z - 0.12, z)   # 등·엉덩이 여유 (4회차: 엉덩이가 드러나 0.012→0.02)
             ease += 0.016 * sstep(nk.z - 0.13, nk.z - 0.07, z) * (1 - sstep(nk.z - 0.015, nk.z + 0.015, z))   # 어깨선: 얼굴 메시 흉상 자락을 덮음
             ease *= 1 - 0.45 * sstep(nk.z - 0.01, nk.z + 0.03, z)   # 목둘레는 붙음
             ring.append(Vector((cx + (rr[k] + ease) * math.cos(a), cy + (rr[k] + ease) * fy, z)))
@@ -2251,7 +2252,8 @@ def coverall_v3(arms, belt_z, chest_z, roll_end):
             ring = []
             for k in range(NA):
                 a = 2 * math.pi * k / NA
-                base = rr[k] + 0.032 - 0.02 * sstep(pel.z - 0.14, pel.z - 0.02, zz)   # 엉덩이 쪽은 몸통 여유에 맞춰 턱이 지지 않게
+                base = rr[k] + 0.032 - 0.01 * sstep(pel.z - 0.06, pel.z - 0.02, zz)   # 엉덩이 쪽은 몸통 여유에 맞춰 턱이 지지 않게
+                base += 0.022 * max(0.0, math.sin(a)) * sstep(pel.z - 0.3, pel.z - 0.12, zz)   # 뒤(+Y) 엉덩이 아래 헐렁 — 엉덩이 골이 드러나지 않게 (5회차)
                 if knee_r is not None and zz < cf.z + 0.08:   # 무릎 아래 일자: 무릎 단면 + 여유 이상
                     base = max(base, (knee_r[k] + 0.032) * (0.96 + 0.04 * sstep(0.2, cf.z, zz)))
                 if zz < 0.26:   # 바짓단: 부츠 목 위에 모임
