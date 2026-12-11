@@ -489,7 +489,8 @@ void UFPGTeamHudWidget::FeedMinimap(AFPGTeamMatchDirector* D)
 		if (Mb.Team != MyTeam || i == D->GetPlayerIndex()) { continue; }
 		++SlotNo;
 		FFPGHudMate& Mt = Mates.AddDefaulted_GetRef();
-		Mt.Name = SlotNo <= 4 ? FString::Printf(TEXT("%d  %s"), SlotNo, *Mb.Name) : Mb.Name;
+		Mt.Name = Mb.Name;
+		Mt.ViewKey = SlotNo <= 4 ? SlotNo : 0;
 		Mt.BadgeColor = D->GetTeamColor(MyTeam);
 		Mt.Badge = Mb.Name.Left(1);
 		if (const FFPGTeamRoleRow* Role = (Reg && !Mb.RoleId.IsNone()) ? Reg->FindTeamRole(Mb.RoleId) : nullptr)
@@ -564,7 +565,7 @@ void UFPGTeamHudWidget::FeedSpectatorMinimap(AFPGTeamMatchDirector* D, UFPGHudWi
 		if (Mb.bAlive) { UFPGHudWidget::FillMateFromPawn(Mt, Mb.Pawn.Get(), From); }
 		if (Mt.bFocus) { Mt.DistanceM = -1.f; }
 	}
-	HudW->SetTeamRoster(MoveTemp(Mates));
+	HudW->SetTeamRoster(MoveTemp(Mates), D->GetTeamName(ViewedTeam).ToString());   // 머리글 "BLUE 5/5" (관전자에게 아군은 없음)
 }
 
 void UFPGTeamHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
