@@ -44,6 +44,8 @@ public:
 	 * bAttack = 상대 거점 골인 (링 중심을 그대로 통과), 아니면 우리 거점 둘레를 돌며 지킴.
 	 */
 	void SetObjective(const FVector& Location, double Radius, bool bAttack);
+	/** 팀전 골인 전담(뱅가드, D-40) — 공격조일 때 교전보다 골인을 먼저, 맞으면 반격만. */
+	void SetObjectiveRunner(bool bInRunner) { bObjectiveRunner = bInRunner; }
 	void ClearObjective() { bHasObjective = false; }
 
 	/**
@@ -77,6 +79,7 @@ private:
 	float PeacefulUntil = -1.f;
 	bool bHasObjective = false;
 	bool bObjectiveAttack = false;
+	bool bObjectiveRunner = false;
 	FVector ObjectiveLocation = FVector::ZeroVector;
 	double ObjectiveRadius = 0.0;
 	FVector AimJitter = FVector::ZeroVector;

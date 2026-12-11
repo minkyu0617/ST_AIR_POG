@@ -437,6 +437,7 @@ void AFPGTeamMatchDirector::BeginRound()
 		{
 			const int32 Target = Mb.bAttacker ? 1 - Mb.Team : Mb.Team;
 			Bot->SetObjective(Bases[Target].Center, Bases[Target].Radius, Mb.bAttacker);
+			Bot->SetObjectiveRunner(bRoles && Mb.bCanCapture);
 		}
 	}
 	SpectateTarget.Reset();
