@@ -1663,14 +1663,14 @@ from mathutils import noise as _noise
 CHEST_Z = 1.4
 
 PAL.update({
-    "nvsuit": ("#4D5142", 0.92, 0.0),      # 세이지·올리브 면
+    "nvsuit": ("#666A5A", 0.92, 0.0),      # 세이지·올리브 면 (3차: 시안 색을 재어 채도↓·밝기↑)
     "nvgsuit": ("#45493A", 0.9, 0.0),    # G-슈트 (조금 짙게)
-    "nvharness": ("#5E655A", 0.82, 0.0),   # 회녹색 웨빙
+    "nvharness": ("#737A70", 0.82, 0.0),   # 회녹색 웨빙
     "nvtee": ("#1A2031", 0.9, 0.0),       # 남색 티셔츠
     "nvzip": ("#2C3026", 0.55, 0.0),
     "nvmetal": ("#A3A8AD", 0.28, 1.0),
-    "nvboot": ("#141516", 0.42, 0.0),
-    "nvhelmet": ("#8F9499", 0.32, 0.3),   # 은회색 쉘
+    "nvboot": ("#141516", 0.72, 0.0),   # 3차: 무광 전투화 (시안)
+    "nvhelmet": ("#62676C", 0.5, 0.1),   # 은회색 쉘
     "nvvisor": ("#050607", 0.04, 0.5),
     "nvrubber": ("#2E3133", 0.6, 0.0),    # 마스크·호스
     "nvsole": ("#1A1B1C", 0.85, 0.0),     # 전투화 밑창 (D-66 2차)
@@ -1860,7 +1860,7 @@ def combat_boots(top=0.2, key="nvboot", sole_key="nvsole", lace_key="nvrubber"):
         pts = [p for i, p in enumerate(POS) if p.z < top + 0.03 and p.x * side > 0.02 and CAT[i] != "hand"]
         footp = [p for p in pts if p.z < 0.12]
         U = [(p - F).dot(d) for p in footp]
-        u0, u1 = min(U) - 0.014, max(U) + 0.018
+        u0, u1 = min(U) - 0.012, max(U) + 0.006   # 3차: 앞코 짧게 (시안 전투화)
         SOLE_TOP = 0.024
         NS = 28
         st = []
@@ -1883,7 +1883,7 @@ def combat_boots(top=0.2, key="nvboot", sole_key="nvsole", lace_key="nvrubber"):
         rings = []
         NR = 24
         for k, (u, lmin, lmax, zt) in enumerate(st):
-            hw = (lmax - lmin) / 2 + 0.011
+            hw = (lmax - lmin) / 2 + 0.008
             lc = (lmin + lmax) / 2
             ztop = min(zt + 0.012, 0.125)
             toe = sstep(u1 - 0.065, u1, u)   # 둥근 앞코: 폭·높이를 원 모양으로 줄임
@@ -2107,6 +2107,239 @@ def resample_pts(pts, n, closed=True):
     return out
 
 
+V3 = os.environ.get("FPG_OUTFIT_V3") == "1"   # D-66 3차 (2026-12-11 사용자 "너무 이상하게 생겼어 … 이미지 기준대로 하나씩")
+
+
+def _hull2(pts):
+    """2D 볼록 껍질 (모노톤 체인)."""
+    P = sorted(set((round(x, 5), round(y, 5)) for x, y in pts))
+    if len(P) < 3:
+        return P
+
+    def cr(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    lo, up = [], []
+    for q in P:
+        while len(lo) >= 2 and cr(lo[-2], lo[-1], q) <= 0:
+            lo.pop()
+        lo.append(q)
+    for q in reversed(P):
+        while len(up) >= 2 and cr(up[-2], up[-1], q) <= 0:
+            up.pop()
+        up.append(q)
+    return lo[:-1] + up[:-1]
+
+
+def _hull_radii(hull, c, na):
+    """중심 c 에서 각도 na 개 방향으로 껍질까지 거리."""
+    out = []
+    n = len(hull)
+    for k in range(na):
+        a = 2 * math.pi * k / na
+        dx, dy = math.cos(a), math.sin(a)
+        best = 0.0
+        for i in range(n):
+            x1, y1 = hull[i][0] - c[0], hull[i][1] - c[1]
+            x2, y2 = hull[(i + 1) % n][0] - c[0], hull[(i + 1) % n][1] - c[1]
+            ex, ey = x2 - x1, y2 - y1
+            den = dx * ey - dy * ex
+            if abs(den) < 1e-9:
+                continue
+            t = (x1 * ey - y1 * ex) / den
+            u = (x1 * dy - y1 * dx) / den
+            if t > 0 and -1e-6 <= u <= 1 + 1e-6:
+                best = max(best, t)
+        out.append(best)
+    return out
+
+
+def _smooth_ring(r, it=2):
+    n = len(r)
+    for _ in range(it):
+        r = [(r[k - 1] + 2 * r[k] + r[(k + 1) % n]) / 4 for k in range(n)]
+    return r
+
+
+def _loft(bm, rings, cap=True):
+    vs = [[bm.verts.new(q) for q in ring] for ring in rings]
+    n = len(vs[0])
+    for k in range(len(vs) - 1):
+        for a in range(n):
+            bm.faces.new((vs[k][a], vs[k][(a + 1) % n], vs[k + 1][(a + 1) % n], vs[k + 1][a]))
+    if cap:
+        bm.faces.new(vs[0][::-1])
+        bm.faces.new(vs[-1])
+
+
+def coverall_v3(arms, belt_z, chest_z, roll_end):
+    """헐렁한 면 커버올 (D-66 3차). 몸 메시를 부풀리지 않고, 높이·팔 축마다 몸 단면의 볼록 껍질 + 여유로 단면을 만들어 이음 →
+    천이 오목한 곳(가슴 사이·허리)을 건너 곧게 떨어짐. 바지는 무릎 아래를 일자로, 소매는 헐렁하게. 몸통·다리·소매를 복셀로 합침.
+    시안 기준표: SourceArt/Pilots/Scenario3D/v3/REF_jack.md §3."""
+    NA = 48
+    nk = L["neck_01"]
+    pel = J("pelvis")
+    arm_pts = {s: [p for i, p in enumerate(POS) if CAT[i] == "arm" and (p.x > 0) == (arms[s][0].x > 0)] for s in ("l", "r")}
+    armpit_z = min(arms["l"][0].z, arms["r"][0].z) - 0.06
+    fpos = [face.matrix_world @ v.co for v in face.data.vertices]
+    fpos = [p for p in fpos if p.z < nk.z + 0.045]
+    bm = bmesh.new()
+    # 몸통: 가랑이 ~ 목
+    crotch_z = pel.z - 0.1   # 엉덩이까지 한 단면으로 감싸 엉덩이 골이 드러나지 않게 (UE 2회차 후면)
+    top_z = nk.z + 0.04
+    rings = []
+    tprof = []
+    zs = []
+    z = crotch_z
+    while z <= top_z:
+        zs.append(z)
+        z += 0.02
+    for z in zs:
+        sl = [(p.x, p.y) for i, p in enumerate(POS) if abs(p.z - z) < 0.013 and
+              (CAT[i] == "torso" or (CAT[i] == "arm" and p.z > armpit_z + 0.03) or (CAT[i] == "leg" and z > crotch_z - 0.01))]
+        sl += [(p.x, p.y) for p in fpos if abs(p.z - z) < 0.013]   # 얼굴 메시 흉상 자락 (어깨 위로 비치던 것)
+        if len(sl) < 8:
+            continue
+        h = _hull2(sl)
+        cx = sum(q[0] for q in h) / len(h)
+        cy = sum(q[1] for q in h) / len(h)
+        rr = _smooth_ring(_hull_radii(h, (cx, cy), NA), 1)
+        tprof.append((z, cx, cy, rr))
+    # 높이 방향으로도 고르게 (단면마다 껍질이 달라 생기던 가로 줄무늬)
+    for _ in range(3):
+        tprof = [(tprof[k][0],) + tuple((tprof[max(0, k - 1)][j] + 2 * tprof[k][j] + tprof[min(len(tprof) - 1, k + 1)][j]) / 4 for j in (1, 2)) +
+                 ([(tprof[max(0, k - 1)][3][i] + 2 * tprof[k][3][i] + tprof[min(len(tprof) - 1, k + 1)][3][i]) / 4 for i in range(NA)],)
+                 for k in range(len(tprof))]
+    for z, cx, cy, rr in tprof:
+        ring = []
+        for k in range(NA):
+            a = 2 * math.pi * k / NA
+            fy = math.sin(a)   # 블렌더 정면 -Y
+            ease = 0.022 + 0.008 * max(0.0, fy) + 0.012 * sstep(belt_z, belt_z - 0.12, z)   # 등·엉덩이 여유
+            ease += 0.016 * sstep(nk.z - 0.13, nk.z - 0.07, z) * (1 - sstep(nk.z - 0.015, nk.z + 0.015, z))   # 어깨선: 얼굴 메시 흉상 자락을 덮음
+            ease *= 1 - 0.45 * sstep(nk.z - 0.01, nk.z + 0.03, z)   # 목둘레는 붙음
+            ring.append(Vector((cx + (rr[k] + ease) * math.cos(a), cy + (rr[k] + ease) * fy, z)))
+        rings.append(ring)
+    _loft(bm, rings)
+    # 다리: 엉덩이 ~ 발목, 무릎 아래 일자
+    leg_end = 0.165
+    for s in ("l", "r"):
+        th, cf = arms[s][3], arms[s][4]
+        side = 1 if th.x > 0 else -1
+        lp = [p for i, p in enumerate(POS) if CAT[i] in ("leg", "foot") and p.x * side > 0.0]
+        rings, zz = [], pel.z - 0.02
+        prof = []
+        while zz >= leg_end:
+            sl = [(p.x, p.y) for p in lp if abs(p.z - zz) < 0.013]
+            if len(sl) >= 6:
+                h = _hull2(sl)
+                cx = sum(q[0] for q in h) / len(h)
+                cy = sum(q[1] for q in h) / len(h)
+                prof.append((zz, cx, cy, _hull_radii(h, (cx, cy), NA)))
+            zz -= 0.02
+        # 중심선·반지름 고르게
+        for _ in range(3):
+            prof = [prof[k][:3] + ([(prof[max(0, k - 1)][3][i] + 2 * prof[k][3][i] + prof[min(len(prof) - 1, k + 1)][3][i]) / 4
+                                    for i in range(NA)],) for k in range(len(prof))]
+        for _ in range(4):
+            prof = [(prof[k][0], (prof[max(0, k - 1)][1] + 2 * prof[k][1] + prof[min(len(prof) - 1, k + 1)][1]) / 4,
+                     (prof[max(0, k - 1)][2] + 2 * prof[k][2] + prof[min(len(prof) - 1, k + 1)][2]) / 4, prof[k][3]) for k in range(len(prof))]
+        knee_r = None
+        for (zz, cx, cy, rr) in prof:
+            if abs(zz - cf.z) < 0.02:
+                knee_r = rr
+        for (zz, cx, cy, rr) in prof:
+            ring = []
+            for k in range(NA):
+                a = 2 * math.pi * k / NA
+                base = rr[k] + 0.032 - 0.02 * sstep(pel.z - 0.14, pel.z - 0.02, zz)   # 엉덩이 쪽은 몸통 여유에 맞춰 턱이 지지 않게
+                if knee_r is not None and zz < cf.z + 0.08:   # 무릎 아래 일자: 무릎 단면 + 여유 이상
+                    base = max(base, (knee_r[k] + 0.032) * (0.96 + 0.04 * sstep(0.2, cf.z, zz)))
+                if zz < 0.26:   # 바짓단: 부츠 목 위에 모임
+                    base = lerp(base, rr[k] + 0.024, sstep(0.26, 0.2, zz))
+                ca = math.cos(a) * side
+                if ca < -0.05 and zz < pel.z - 0.1:   # 안쪽: 두 다리 사이를 넘지 않게 (쉬는 자세에서 붙으면 벌릴 때 천막처럼 늘어남)
+                    lim = (abs(cx) - 0.012) / -ca
+                    base = min(base, max(lim, rr[k] + 0.004))
+                ring.append(Vector((cx + base * math.cos(a), cy + base * math.sin(a), zz)))
+            rings.append(_smooth_ring_v(ring))
+        _loft(bm, rings)
+    # 소매: 어깨 ~ 걷은 소맷단 (팔 축 직각 단면)
+    for s in ("l", "r"):
+        ua, la, hd = arms[s][0], arms[s][1], arms[s][2]
+        rings = []
+        segs = [(ua, la, k / 10) for k in range(0, 10)] + [(la, hd, roll_end * k / 8) for k in range(0, 9)]
+        for a0, a1, t in segs:
+            c = a0.lerp(a1, t)
+            ax = (a1 - a0).normalized()
+            x = ax.orthogonal().normalized()
+            y = ax.cross(x).normalized()
+            sl = []
+            for p in arm_pts[s]:
+                d = p - c
+                if abs(d.dot(ax)) < 0.014:
+                    sl.append((d.dot(x), d.dot(y)))
+            if len(sl) < 6:
+                continue
+            h = _hull2(sl)
+            rr = _smooth_ring(_hull_radii(h, (0.0, 0.0), NA), 2)
+            ring = []
+            for k in range(NA):
+                ang = 2 * math.pi * k / NA
+                r = max(rr[k] + 0.018, 0.042)   # 위팔은 몸통 여유와 겹쳐 어깨가 혹처럼 부풀었음
+                ring.append(c + x * (r * math.cos(ang)) + y * (r * math.sin(ang)))
+            rings.append(ring)
+        if len(rings) > 2:
+            _loft(bm, rings)
+    o = new_obj("suit", bm, ["nvsuit"])
+    rm = o.modifiers.new("r", "REMESH")
+    rm.mode = "VOXEL"
+    rm.voxel_size = 0.006
+    _apply(o, rm)
+    sm = o.modifiers.new("sm", "SMOOTH")
+    sm.iterations = 8
+    sm.factor = 0.5
+    _apply(o, sm)
+    # 끝 열기: 목·소맷단·바짓단의 막힌 면 (목은 목 둘레 + 1.4 cm 안쪽을 뚫음)
+    nsl = [math.hypot(p.x - nk.x, p.y - nk.y) for i, p in enumerate(POS) if abs(p.z - nk.z) < 0.01 and CAT[i] == "torso"]
+    neck_r = sorted(nsl)[int(len(nsl) * 0.6)] if nsl else 0.065
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    kill = []
+    for f in bm.faces:
+        q = f.calc_center_median()
+        nrm = f.normal
+        if q.z > nk.z - 0.03 and math.hypot(q.x - nk.x, q.y - nk.y) < neck_r + 0.014:
+            kill.append(f)
+            continue
+        if q.z < leg_end + 0.012 and nrm.z < -0.5:
+            kill.append(f)
+            continue
+        for s in ("l", "r"):
+            la, hd = arms[s][1], arms[s][2]
+            end = la.lerp(hd, roll_end)
+            ax = (hd - la).normalized()
+            if (q - end).dot(ax) > -0.012 and (q - end).length < 0.09 and nrm.dot(ax) > 0.5:
+                kill.append(f)
+                break
+    bmesh.ops.delete(bm, geom=list(set(kill)), context="FACES")
+    _drop_islands(bm, 200)
+    bm.to_mesh(o.data)
+    bm.free()
+    log(f"커버올 v3 점 {len(o.data.vertices)}")
+    return o
+
+
+def _smooth_ring_v(ring, it=2):
+    n = len(ring)
+    for _ in range(it):
+        ring = [(ring[k - 1] + ring[k] * 2 + ring[(k + 1) % n]) / 4 for k in range(n)]
+    return ring
+
+
+def lerp(a, b, t):
+    return a + (b - a) * t
+
+
 def build_navy():
     jack = NAME == "LANCER"
     pel, sp5, nk = J("pelvis"), J("spine_05"), L["neck_01"]
@@ -2140,12 +2373,17 @@ def build_navy():
                     if t2 > roll_t:
                         return False
         return True
-    suit = shell("suit", keep, 0.016, "nvsuit", smooth=12, clear=0.011, neck=0.022)
-    finish(suit, 0.0, 1)
-    _fold_disp(suit.data, arms, belt_z, loose_leg=0.012, loose_arm=0.007, amp=0.0045)
+    if V3:   # 헐렁한 면 커버올 — 몸 단면 볼록 껍질 + 여유 (기준표 §3)
+        suit = coverall_v3(arms, belt_z, chest_z, roll_t + 0.04)
+        finish(suit, 0.0, 1)
+        _fold_disp(suit.data, arms, belt_z, loose_leg=0.0, loose_arm=0.0, amp=0.0012)
+    else:
+        suit = shell("suit", keep, 0.016, "nvsuit", smooth=12, clear=0.011, neck=0.022)
+        finish(suit, 0.0, 1)
+        _fold_disp(suit.data, arms, belt_z, loose_leg=0.012, loose_arm=0.007, amp=0.0045)
     # V 열림 — 목 앞에서 가슴뼈까지. 면 중심으로 지우면 가장자리가 계단(찢어진 천)처럼 됐음 → 두 V 선·세로 선으로 먼저 자른 뒤 지움 (D-66 2차)
-    vz = chest_z - 0.02
-    VS, VW = 0.42, 0.068
+    vz = chest_z + (0.035 if V3 else -0.02)   # 3차 시안: 지퍼를 가슴 위까지만 열어 좁고 얕은 V
+    VS, VW = (0.36, 0.05) if V3 else (0.42, 0.068)
 
     def in_v(c):
         return c.y < nk.y - 0.02 and c.z > vz and abs(c.x) < min(VW, (c.z - vz) * VS + 0.004)
@@ -2178,6 +2416,22 @@ def build_navy():
         # 깃 폭: 목 뒤·옆 4 cm, V 아래로 갈수록 좁아짐(앞섶이 겹쳐 닫히는 곳)
         fold_collar("collar", cpts, "nvsuit",
                     lambda p: 0.042 if p.y > nk.y - 0.03 else 0.042 * (0.25 + 0.75 * sstep(vz, vz + 0.09, p.z)), lift=0.019)
+    if V3 and len(cpts) > 20:   # 깃 스탠드: 목 뒤·옆에서 목을 감싸 4 cm 서는 셔츠 깃 (시안 정면·측면)
+        ring = [q for q in cpts if q.z > vz + 0.06]
+        ring.sort(key=lambda q: math.atan2(q.x - nk.x, q.y - nk.y))
+        ring = resample_pts(ring, 48, closed=False) if len(ring) > 8 else ring
+        bm = bmesh.new()
+        lo, hi = [], []
+        for q in ring:
+            out = Vector((q.x - nk.x, q.y - nk.y, 0)).normalized()
+            fr = sstep(nk.y - 0.01, nk.y - 0.05, q.y)   # 앞쪽 끝은 낮게 (깃끝이 앞으로 눕는 곳)
+            h = 0.036 * (1 - 0.6 * fr)
+            lo.append(bm.verts.new(q + out * 0.004 - Vector((0, 0, 0.006))))
+            hi.append(bm.verts.new(q + out * (0.010 + 0.006 * fr) + Vector((0, 0, h))))
+        for k in range(len(ring) - 1):
+            bm.faces.new((lo[k], lo[k + 1], hi[k + 1], hi[k]))
+        st = new_obj("collar_stand", bm, ["nvsuit"])
+        finish(st, 0.003, 1)
     sb = bvh_of(suit, *[o for o in OUT_OBJS if o.name.startswith("collar")])   # 하네스 끈이 깃 위에 얹히게
 
     # 걷은 소매 끝 (두 겹 말린 단)
@@ -2208,6 +2462,36 @@ def build_navy():
             box("calf_pocket", m, 0.09, 0.11, 0.012, "nvsuit", 0.004)
             ribbon("calf_zip", [m @ Vector((-0.04, 0.045, 0.013)), m @ Vector((0.04, 0.045, 0.013))], [nr, nr], 0.007, 0.0015, "nvzip")
 
+    if V3:   # 시안 §3: 넓은 허리 밴드, 허벅지 바깥 앞 카고 포켓(덮개), 무릎 패드, 왼허벅지 앞 세로 칼집
+        wc0 = slice_center("torso", belt_z - 0.01)
+        wp, wn = ring_pts(sb, wc0, lambda a: belt_z - 0.015, n=64, off=0.003, radius=0.3)
+        if len(wp) > 20:
+            ribbon("waistband", wp, wn, 0.10, 0.006, "nvsuit", closed=True)
+        for s in ("l", "r"):
+            th, cf = arms[s][3], arms[s][4]
+            side = 1 if th.x > 0 else -1
+            z = th.z - (th.z - cf.z) * 0.5
+            c0 = seg_point(th, cf, z)
+            loc, nr = hit(sb, c0 + Vector((side * 0.35, -0.3, 0)), Vector((-side, 1, 0)))
+            if loc:
+                m = frame(loc, nr)
+                box("cargo", m, 0.14, 0.17, 0.016, "nvsuit", 0.006)
+                box("cargo_flap", m @ Matrix.Translation((0, 0.07, 0.016)), 0.15, 0.05, 0.006, "nvsuit", 0.003)
+            loc, nr = hit(sb, Vector((cf.x, cf.y - 0.4, cf.z - 0.01)), Vector((0, 1, 0)))
+            if loc:
+                box("kneepad", frame(loc, nr), 0.12, 0.13, 0.007, "nvsuit", 0.005)
+            if side * LEFT > 0:   # 왼허리에서 허벅지 옆으로 늘어진 G-슈트 호스 (시안 정면 오른쪽)
+                hp0, hn0 = front_pt(sb, side * 0.17, belt_z - 0.02, 0.01)
+                if hp0:
+                    o_ = Vector((side, -0.2, 0)).normalized()
+                    tube("gs_hose", [hp0, hp0 + o_ * 0.04 + Vector((0, 0, -0.06)), hp0 + o_ * 0.06 + Vector((0, 0, -0.18)),
+                                     hp0 + o_ * 0.055 + Vector((0, -0.01, -0.30))], 0.014, "nvrubber")
+                z = th.z - (th.z - cf.z) * 0.42
+                c0 = seg_point(th, cf, z)
+                loc, nr = hit(sb, c0 + Vector((-side * 0.05, -0.4, 0)), Vector((0, 1, 0)))
+                if loc:
+                    box("knife", frame(loc + nr * 0.004, nr), 0.035, 0.20, 0.012, "nvboot", 0.004)
+
     # 패치 — 왼가슴 엠블럼, 오른가슴 윙 명찰, 양 어깨 부대 패치
     strap_x = 0.125 if jack else 0.108
     pz = chest_z + 0.005
@@ -2223,78 +2507,81 @@ def build_navy():
         if loc:
             nav_shoulder(frame(loc + nrm * 0.003, nrm, up=-ad), 1.0 if jack else 0.88)
 
-    # G-슈트 — 허리 아래 배·허벅지·종아리, 무릎 앞 열림, 엉덩이 뒤 열림
-    def gkeep(i, p, c):
-        if c == "leg":
-            return p.z > 0.29
-        if c == "torso":
-            return p.z < belt_z + 0.03
-        return False
-    gs = shell("gsuit", gkeep, 0.03, "nvgsuit", smooth=24, clear=0.027)   # 5→3 cm: 제인이 통바지처럼 보였음 (D-66)
-    finish(gs, 0.0, 1)
-    bm = bmesh.new()
-    bm.from_mesh(gs.data)
-    kill = []
-    for f in bm.faces:
-        q = f.calc_center_median()
-        if q.y > pel.y + 0.02 and q.z < pel.z + 0.02 and q.z > pel.z - 0.2 and abs(q.x) < 0.11:
-            kill.append(f)   # 엉덩이 뒤 (CSU 식 열린 시트)
-    bmesh.ops.delete(bm, geom=list(set(kill)), context="FACES")
-    _drop_islands(bm, 400)
-    bm.to_mesh(gs.data)
-    bm.free()
-    finish(gs, 0.004, 0)
-    gb = bvh_of(gs)
-    # G-슈트 밑 비행복은 지움 — 몸 바깥으로 쏜 광선이 G-슈트에 맞는 면 (엉덩이 열린 곳은 광선이 빠져나가 남음). 자세에서 주름이 뚫고 나오던 것 (D-66)
-    bm = bmesh.new()
-    bm.from_mesh(suit.data)
-    kill = [f for f in bm.faces if f.calc_center_median().z < belt_z + 0.02 and covered_by(gb, f.calc_center_median())]
-    bmesh.ops.delete(bm, geom=kill, context="FACES")
-    _drop_islands(bm, 60)
-    bm.to_mesh(suit.data)
-    bm.free()
-    log(f"G-슈트 밑 비행복 면 {len(kill)} 지움")
-    # G-슈트 허리띠, 옆 지퍼, 허벅지 주머니, 끈 조임(바깥 옆 가로 띠), 공기 호스
+    gb = sb
     wc = slice_center("torso", belt_z)
-    wp, wn = ring_pts(gb, wc, lambda a: belt_z - 0.005, n=56, off=0.002, radius=0.27)
-    if len(wp) > 20:
-        ribbon("gs_belt", wp, wn, 0.04, 0.004, "nvgsuit", closed=True)
-    for s in ("l", "r"):
-        th, cf = arms[s][3], arms[s][4]
-        side = 1 if th.x > 0 else -1
-        pts, nrms = [], []
-        for k in range(22):
-            z = belt_z - 0.04 - (belt_z - 0.04 - 0.31) * k / 21
-            c0 = seg_point(th, cf, z) if z > cf.z else seg_point(cf, arms[s][5], z)
-            loc, nr = hit(gb, Vector((c0.x + side * 0.4, c0.y, z)), Vector((-side, 0, 0)))
+    if not V3:   # 3차: G-슈트는 5단계(장비)에서 시안대로 다시
+        # G-슈트 — 허리 아래 배·허벅지·종아리, 무릎 앞 열림, 엉덩이 뒤 열림
+        def gkeep(i, p, c):
+            if c == "leg":
+                return p.z > 0.29
+            if c == "torso":
+                return p.z < belt_z + 0.03
+            return False
+        gs = shell("gsuit", gkeep, 0.03, "nvgsuit", smooth=24, clear=0.027)   # 5→3 cm: 제인이 통바지처럼 보였음 (D-66)
+        finish(gs, 0.0, 1)
+        bm = bmesh.new()
+        bm.from_mesh(gs.data)
+        kill = []
+        for f in bm.faces:
+            q = f.calc_center_median()
+            if q.y > pel.y + 0.02 and q.z < pel.z + 0.02 and q.z > pel.z - 0.2 and abs(q.x) < 0.11:
+                kill.append(f)   # 엉덩이 뒤 (CSU 식 열린 시트)
+        bmesh.ops.delete(bm, geom=list(set(kill)), context="FACES")
+        _drop_islands(bm, 400)
+        bm.to_mesh(gs.data)
+        bm.free()
+        finish(gs, 0.004, 0)
+        gb = bvh_of(gs)
+        # G-슈트 밑 비행복은 지움 — 몸 바깥으로 쏜 광선이 G-슈트에 맞는 면 (엉덩이 열린 곳은 광선이 빠져나가 남음). 자세에서 주름이 뚫고 나오던 것 (D-66)
+        bm = bmesh.new()
+        bm.from_mesh(suit.data)
+        kill = [f for f in bm.faces if f.calc_center_median().z < belt_z + 0.02 and covered_by(gb, f.calc_center_median())]
+        bmesh.ops.delete(bm, geom=kill, context="FACES")
+        _drop_islands(bm, 60)
+        bm.to_mesh(suit.data)
+        bm.free()
+        log(f"G-슈트 밑 비행복 면 {len(kill)} 지움")
+        # G-슈트 허리띠, 옆 지퍼, 허벅지 주머니, 끈 조임(바깥 옆 가로 띠), 공기 호스
+        wc = slice_center("torso", belt_z)
+        wp, wn = ring_pts(gb, wc, lambda a: belt_z - 0.005, n=56, off=0.002, radius=0.27)
+        if len(wp) > 20:
+            ribbon("gs_belt", wp, wn, 0.04, 0.004, "nvgsuit", closed=True)
+        for s in ("l", "r"):
+            th, cf = arms[s][3], arms[s][4]
+            side = 1 if th.x > 0 else -1
+            pts, nrms = [], []
+            for k in range(22):
+                z = belt_z - 0.04 - (belt_z - 0.04 - 0.31) * k / 21
+                c0 = seg_point(th, cf, z) if z > cf.z else seg_point(cf, arms[s][5], z)
+                loc, nr = hit(gb, Vector((c0.x + side * 0.4, c0.y, z)), Vector((-side, 0, 0)))
+                if loc:
+                    pts.append(loc + nr * 0.002)
+                    nrms.append(nr)
+            if len(pts) > 3:
+                ribbon("gs_zip", pts, nrms, 0.01, 0.002, "nvzip")
+                for k in range(2, len(pts) - 1, 3):   # 조임 끈
+                    q, nq = pts[k], nrms[k]
+                    fwd = Vector((0, -1, 0))
+                    ribbon("gs_lace", [q + fwd * 0.03 + nq * 0.002, q + nq * 0.004, q - fwd * 0.03 + nq * 0.002],
+                           [nq, nq, nq], 0.012, 0.002, "nvharness")
+            z = th.z - (th.z - cf.z) * 0.45
+            c0 = seg_point(th, cf, z)
+            loc, nr = hit(gb, c0 + Vector((side * 0.3, -0.3, 0)), Vector((-side, 1, 0)))
             if loc:
-                pts.append(loc + nr * 0.002)
-                nrms.append(nr)
-        if len(pts) > 3:
-            ribbon("gs_zip", pts, nrms, 0.01, 0.002, "nvzip")
-            for k in range(2, len(pts) - 1, 3):   # 조임 끈
-                q, nq = pts[k], nrms[k]
-                fwd = Vector((0, -1, 0))
-                ribbon("gs_lace", [q + fwd * 0.03 + nq * 0.002, q + nq * 0.004, q - fwd * 0.03 + nq * 0.002],
-                       [nq, nq, nq], 0.012, 0.002, "nvharness")
-        z = th.z - (th.z - cf.z) * 0.45
-        c0 = seg_point(th, cf, z)
-        loc, nr = hit(gb, c0 + Vector((side * 0.3, -0.3, 0)), Vector((-side, 1, 0)))
-        if loc:
-            m = frame(loc, nr)
-            box("gs_pocket", m, 0.13, 0.15, 0.018, "nvgsuit", 0.005)
-            box("gs_flap", m @ Matrix.Translation((0, 0.055, 0.018)), 0.135, 0.045, 0.005, "nvgsuit", 0.002)
-            box("gs_snap", m @ Matrix.Translation((0, 0.045, 0.023)), 0.014, 0.014, 0.003, "nvmetal", 0.001)
-    p, n_ = front_pt(gb, -0.13 * LEFT, belt_z - 0.06, 0.006)
-    if p:
-        tube("gs_hose", [p, p + Vector((-0.035 * LEFT, -0.02, -0.06)), p + Vector((-0.05 * LEFT, -0.01, -0.16))], 0.012, "nvrubber")
+                m = frame(loc, nr)
+                box("gs_pocket", m, 0.13, 0.15, 0.018, "nvgsuit", 0.005)
+                box("gs_flap", m @ Matrix.Translation((0, 0.055, 0.018)), 0.135, 0.045, 0.005, "nvgsuit", 0.002)
+                box("gs_snap", m @ Matrix.Translation((0, 0.045, 0.023)), 0.014, 0.014, 0.003, "nvmetal", 0.001)
+        p, n_ = front_pt(gb, -0.13 * LEFT, belt_z - 0.06, 0.006)
+        if p:
+            tube("gs_hose", [p, p + Vector((-0.035 * LEFT, -0.02, -0.06)), p + Vector((-0.05 * LEFT, -0.01, -0.16))], 0.012, "nvrubber")
 
     # 전투화
     combat_boots(top=0.2, key="nvboot", sole_key="nvsole", lace_key="nvrubber")   # D-66 2차: 오리발 부츠 → 발목 덮는 전투화
 
     # 하네스 — 앞: 어깨 넘어 내려와 가슴 금속 버클 → 허리, 등: 두 어깨 끈이 날개뼈 사이 버클로 모여 한 줄로 허리까지
     sh_top = J(f"clavicle_{sL}").z + 0.05
-    meet_z = chest_z - 0.07
+    meet_z = chest_z + (0.03 if V3 else -0.07)   # 3차 시안: 버클이 날개뼈 사이 높이
     for side in (1, -1):
         pts, nrms = [], []
         for k in range(9):   # 어깨 위 (뒤 → 앞)
@@ -2339,9 +2626,20 @@ def build_navy():
         m = frame(bp, bn)
         box("h_back_plate", m, 0.06, 0.07, 0.008, "nvharness", 0.004)
         box("h_back_buckle", m @ Matrix.Translation((0, 0, 0.008)), 0.04, 0.045, 0.005, "nvmetal", 0.002)
-    vp, vn = _strap_path(sb, [(0.0, meet_z - 0.03 - (meet_z - 0.03 - (belt_z - 0.02)) * k / 11) for k in range(12)], 0.007, back=True)
-    ribbon("harness_back_v", vp, vn, 0.046, 0.006, "nvharness")
-    rp, rn = front_pt(sb, 0.0, (meet_z + belt_z) / 2 - 0.04, 0.012, back=True)
+    if V3:   # 시안 후면: 버클 아래 짧은 탭, 버클에서 두 끈이 엉덩이 옆으로 사선으로 벌어짐
+        vp, vn = _strap_path(sb, [(0.0, meet_z - 0.03 - 0.07 * k / 4) for k in range(5)], 0.008, back=True)
+        ribbon("harness_back_v", vp, vn, 0.04, 0.006, "nvharness")
+        for side in (1, -1):
+            dp, dn = _strap_path(sb, [(side * (0.02 + 0.13 * k / 13), meet_z - 0.02 - (meet_z - 0.02 - belt_z - 0.01) * k / 13) for k in range(14)],
+                                 0.008, back=True)
+            ribbon(f"harness_back_low_{side}", dp, dn, 0.044, 0.006, "nvharness")
+            bp2, bn2 = front_pt(sb, side * 0.09, (meet_z + belt_z) / 2 - 0.02, 0.016, back=True)
+            if bp2:
+                box("h_adj_back", frame(bp2, bn2), 0.05, 0.014, 0.005, "nvmetal", 0.002)
+    else:
+        vp, vn = _strap_path(sb, [(0.0, meet_z - 0.03 - (meet_z - 0.03 - (belt_z - 0.02)) * k / 11) for k in range(12)], 0.007, back=True)
+        ribbon("harness_back_v", vp, vn, 0.046, 0.006, "nvharness")
+    rp, rn = front_pt(sb, 0.0, (belt_z - 0.005) if V3 else ((meet_z + belt_z) / 2 - 0.04), 0.02 if V3 else 0.012, back=True)
     if rp:
         m = frame(rp, rn)
         box("radio", m, 0.05, 0.085, 0.03, "nvboot", 0.004)
@@ -2690,7 +2988,7 @@ if RENDER:
     sc.render.film_transparent = False
     w = bpy.data.worlds.new("w")
     w.use_nodes = True
-    w.node_tree.nodes["Background"].inputs[0].default_value = (0.05, 0.07, 0.1, 1)
+    w.node_tree.nodes["Background"].inputs[0].default_value = (0.42, 0.42, 0.42, 1) if V3 else (0.05, 0.07, 0.1, 1)
     w.node_tree.nodes["Background"].inputs[1].default_value = 0.6
     sc.world = w
     for rot, en in (((50, 0, -30), 4.0), ((60, 0, 150), 2.0), ((80, 0, 90), 1.5)):

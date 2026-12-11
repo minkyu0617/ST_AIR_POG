@@ -68,12 +68,15 @@ SCENARIO = [
     # 실존 배우를 닮게 만들지는 않음 (초상권·퍼블리시티권) — 사용자가 든 배우의 "인상"만 일반적인 특징으로 옮김 (D-45 2차).
     # 잭 (LANCER) — 미국인 25세. 체형은 사용자 참고 사진(4차): 지방이 적은 마른 근육형 — 발달한 가슴·어깨, 가는 허리. 각진 턱, 짧은 금발(사용자 요청 3차), 옅은 수염
     # D-66 (2026-12-11 v2 시안 — 세이지 그린 해군식 비행복): 짙은 갈색 짧은 머리 (0.78 중갈색 → 0.93), 밝은 미소는 촬영 표정 몫
-    dict(cs="LANCER", hair_color=(0.93, 0.22), base="Orlando", mix=("Mikel", 0.25), height=185,
+    # D-66 3차 (2026-12-11 "너무 이상하게 생겼어"): 시안 얼굴은 길고 갸름 — 볼 꺼짐, 광대, 각진 턱이지만 넓지 않음.
+    #   2차는 Mikel 섞기 + 넓은 턱(0.55)으로 얼굴이 넓고 둥글었음 → 마른 얼굴 Victor 를 섞고 턱 폭을 줄이고 턱끝을 길게.
+    #   프리셋 비교: SourceArt/Pilots/Scenario3D/v3/compare/01_face_presets.png
+    dict(cs="LANCER", hair_color=(0.93, 0.22), base="Orlando", mix=("Victor", 0.3), height=185,
          # D-65 (2026-12-11 사용자 시안 — 사진풍 격납고 전신. 얼굴은 시안 속 배우를 닮게 하지 않고 일반 특징만):
          #   30대 중반, 넓은 어깨의 근육질, 짧은 중갈색 머리(앞머리 볼륨 있게 위·뒤로, 옆 짧게), 각진 턱, 옅은 수염 자국,
          #   굵은 눈썹, 청회색 눈, 약간 그을린 피부, 진지한 표정
          body=dict(across_shoulder=50, chest=114, waist=82, hip=95, bicep=38, neck=41, muscularity=1.0, fat=-1.2),
-         face=dict(jaw_width=0.55, chin_width=0.3, chin_length=0.1, jaw_angle=0.3, cheek_full=-0.25, cheekbone=0.2),
+         face=dict(jaw_width=0.25, chin_width=0.15, chin_length=0.45, chin_fwd=0.15, jaw_angle=0.4, cheek_full=-0.7, cheekbone=0.35),
          skin=(0.33, 0.45), eyes_from="Walter",   # 청회색 눈 (프리셋 홍채 값 비교: Walter·Orlando 가 푸른 쪽)
          grooms=dict(Hair="Hair_S_SweptUp", Eyebrows="Eyebrows_M_Thick", Beard="Beard_S_Stubble", Mustache="Mustache_S_Stubble"),
          suit=(0.02, 0.025, 0.03)),

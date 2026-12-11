@@ -121,6 +121,7 @@ def half_width(z, y=None, groups=("pelvis", "spine", "thigh")):
     return best
 
 
+V3 = os.environ.get("FPG_POSE_V3") == "1"   # D-66 3차 잭: 시안 정면 — 다리 어깨너비, 빈 손은 허리띠 위
 HEIGHT = head("head").z / 0.910   # 머리 뼈 높이로 키 추정 (몸 메시는 목 아래뿐)
 K = HEIGHT / 1.85   # 잭 키 기준 비율 (헬멧 크기는 거의 같으므로 몸 치수에만)
 WS = HS   # 무게 실은 다리 = 헬멧 쪽 (엉덩이가 그쪽으로 나와 헬멧을 받침)
@@ -132,7 +133,7 @@ leg_len = {s: (head(f"calf_{s}") - head(f"thigh_{s}")).length + (head(f"foot_{s}
 
 # ---------------------------------------------------------------- 골반: 무게 다리 쪽으로 밀고, 그쪽 엉덩이를 올림
 pel = head("pelvis")
-shift = Vector((sw * 0.032 * K, 0.0, 0.0))
+shift = Vector((sw * (0.008 if V3 else 0.032) * K, 0.0, 0.0))
 set_W("pelvis", Matrix.Translation(shift) @ W("pelvis"))
 rot_axis("pelvis", (0, 1, 0), -sw * 3.2, head("pelvis"))     # 블렌더 정면 -Y — y축 회전 부호로 무게 쪽 엉덩이를 위로
 # 엉덩이 높이를 무게 다리가 거의 펴지게 맞춤
@@ -151,7 +152,9 @@ rot_axis("head", (1, 0, 0), -1.5)   # 턱을 살짝 듦
 back = Vector((0, 1, 0))
 for s in ("l", "r"):
     tgt = foot_rest[s].copy()
-    if s == RS:
+    if V3:   # 시안: 두 발을 어깨너비로 벌려 곧게 섬 (발 중심 ±0.19 m)
+        tgt += Vector((SGN[s] * 0.085 * K, -0.01 * K, 0.0))
+    elif s == RS:
         tgt += Vector((sr * 0.035 * K, -0.07 * K, 0.0))
     knee_pole = Vector((sr * 0.15 if s == RS else SGN[s] * 0.05, -1.0, 0.0))
     two_bone(f"thigh_{s}", f"calf_{s}", f"foot_{s}", tgt, knee_pole, bend_min=4.0)
@@ -169,7 +172,14 @@ ua = (head(f"lowerarm_{FS}") - S).length
 fa = (head(f"hand_{FS}") - head(f"lowerarm_{FS}")).length
 hip_w = half_width(head("pelvis").z - 0.08 * K)
 wrist = Vector((SGN[FS] * max(abs(S.x) + 0.035 * K, hip_w + 0.055), S.y + 0.03 * K, S.z - (ua + fa) * 0.965))
-two_bone(f"upperarm_{FS}", f"lowerarm_{FS}", f"hand_{FS}", wrist, Vector((SGN[FS] * 0.25, 1.0, 0.0)))
+if V3:   # 시안: 왼손을 배꼽 앞 허리띠 위에 얹음 (손가락이 허리띠에 걸침)
+    zb = head("pelvis").z + 0.09 * K
+    belly = half_width(zb, groups=("pelvis", "spine"))
+    wrist = Vector((SGN[FS] * 0.11 * K, head("pelvis").y - 0.165 * K, zb + 0.02))
+two_bone(f"upperarm_{FS}", f"lowerarm_{FS}", f"hand_{FS}", wrist,
+         Vector((SGN[FS] * 1.0, 0.6, -0.1)) if V3 else Vector((SGN[FS] * 0.25, 1.0, 0.0)))
+if V3:
+    rot_axis(f"hand_{FS}", Vector((0, 0, 1)), SGN[FS] * 55)   # 손바닥이 배를 향하게
 log(f"free arm {FS} wrist {tuple(round(c, 3) for c in head('hand_' + FS))} hip_w {hip_w:.3f}")
 
 # ---------------------------------------------------------------- 헬멧 팔: 헬멧을 엉덩이 옆에 세우고 팔뚝으로 감싸 손은 앞(바이저 쪽)
@@ -215,7 +225,7 @@ def curl(s, amounts, thumb):
             rot_axis(b, ax, deg)
 
 
-curl(FS, (14, 22, 14), (6, 8, 8))
+curl(FS, (22, 30, 18) if V3 else (14, 22, 14), (6, 8, 8))
 curl(HS, (38, 48, 30), (14, 16, 14))
 
 # ---------------------------------------------------------------- 헬멧 변환 (머리 둘레 기준 헬멧 → C)

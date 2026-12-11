@@ -366,7 +366,10 @@ def apply_pose(actor, name):
             log("직접 만든 머리 → head 뼈")
     fseq = None
     if face is not None and SMILE > 0 and POSE_JSON:
-        fseq = build_pose_anim(face, name, {k: v * SMILE for k, v in SMILE_CURVES.items()}, "_face")
+        curves = SMILE_CURVES
+        if os.environ.get("FPG_CAP_CLOSED") == "1":   # D-66 3차: 시안은 입 다문 미소 — 입술 벌림·턱 벌림 뺌
+            curves = {k: v for k, v in SMILE_CURVES.items() if not any(t in k for t in ("LipsPart", "jawOpen"))}
+        fseq = build_pose_anim(face, name, {k: v * SMILE for k, v in curves.items()}, "_face")
         log(f"얼굴 미소 {SMILE}")
     POSE_SEQS[name] = (seq, fseq)
     reapply_pose(actor, name)
@@ -515,14 +518,14 @@ def setup_studio():
     import random
     rnd = random.Random(66)
     kp = unreal.Vector(-160, 260, 260)
-    rect(kp, look_rot(kp, unreal.Vector(0, 0, 130)), 16.0, (246, 244, 240), 180, 180, 0)
+    rect(kp, look_rot(kp, unreal.Vector(0, 0, 130)), 48.0, (246, 244, 240), 180, 180, 0)
     fp = unreal.Vector(220, 240, 150)
-    rect(fp, look_rot(fp, unreal.Vector(0, 0, 110)), 7.0, (228, 232, 238), 200, 200)
+    rect(fp, look_rot(fp, unreal.Vector(0, 0, 110)), 20.0, (228, 232, 238), 200, 200)
     for x in (-170, 170):
         rp = unreal.Vector(x, -200, 230)
         rect(rp, look_rot(rp, unreal.Vector(0, 0, 135)), 40.0, (215, 225, 240), 40, 180, 40)
     wp = unreal.Vector(0, 250, 480)
-    rect(wp, look_rot(wp, unreal.Vector(0, -420, 170)), 30.0, (240, 240, 238), 500, 200)   # 벽 위쪽 밝게, 아래로 어둡게
+    rect(wp, look_rot(wp, unreal.Vector(0, -420, 170)), 26.0, (240, 240, 238), 500, 200)   # 벽 위쪽 밝게, 아래로 어둡게 (3차: 시안 밝기로 30→55)
     sky = spawn(unreal.SkyLight, unreal.Vector(0, 0, 400))
     sc = sky.get_component_by_class(unreal.SkyLightComponent)
     sc.set_editor_property("source_type", unreal.SkyLightSourceType.SLS_SPECIFIED_CUBEMAP)
@@ -533,7 +536,7 @@ def setup_studio():
     sc.set_editor_property("light_color", unreal.Color(r=205, g=210, b=220, a=255))
     sc.recapture_sky()
     cube_m = "/Engine/BasicShapes/Cube.Cube"
-    dark_mesh("/Engine/BasicShapes/Plane.Plane", unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0), unreal.Vector(40, 40, 1), (0.055, 0.056, 0.058), 0.55)
+    dark_mesh("/Engine/BasicShapes/Plane.Plane", unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0), unreal.Vector(40, 40, 1), (0.045, 0.046, 0.048), 0.6)
     # 벽: 150 x 120 cm 판, 판 사이 1.2 cm 홈(뒤 어두운 판이 비침), 판마다 밝기 조금씩 다르게, 판마다 폼타이 구멍 6개
     wy = -430.0
     dark_mesh(cube_m, unreal.Vector(0, wy - 8, 300), unreal.Rotator(0, 0, 0), unreal.Vector(16, 0.1, 7), (0.02, 0.02, 0.021), 0.9)
@@ -541,7 +544,7 @@ def setup_studio():
     for ix in range(-5, 5):
         for iz in range(0, 5):
             cx, cz = (ix + 0.5) * PW, iz * PH + PH / 2 - 10
-            v = 0.16 + rnd.uniform(-0.018, 0.018)
+            v = 0.2 + rnd.uniform(-0.02, 0.02)   # 3차: 시안의 밝은 회색 콘크리트 (0.16 은 거의 검정으로 찍힘)
             dark_mesh(cube_m, unreal.Vector(cx, wy, cz), unreal.Rotator(0, 0, 0),
                       unreal.Vector((PW - G) / 100, 0.06, (PH - G) / 100), (v, v * 1.005, v * 1.02), 0.85)
             for hx in (-0.36, 0.0, 0.36):
