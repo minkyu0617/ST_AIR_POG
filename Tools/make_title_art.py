@@ -124,6 +124,11 @@ def main():
         dst = OUT / f'T_FPG_TitleArt_{style}.png'
         img.save(dst)
         print('wrote', dst.relative_to(ROOT))
+        if style == 'DAWN':
+            # 부팅 화면(D-58)은 엔진 에셋 시스템보다 먼저 떠서 .uasset 을 못 읽음 → PNG 를 그대로 둠
+            boot = ROOT / 'Content' / 'Splash' / 'BootArt.png'
+            img.save(boot)
+            print('wrote', boot.relative_to(ROOT))
 
 
 if __name__ == '__main__':

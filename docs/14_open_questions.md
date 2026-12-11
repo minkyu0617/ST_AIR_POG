@@ -354,6 +354,7 @@ UBT가 생성한 `.vsconfig`의 요구 컴포넌트(`Component.Unreal.Ide`, `Com
 | **명령줄** | `-FPGNoLoadingScreen` 끄기 · `-FPGLoadingShot` 촬영 후 종료 (`Tools/capture_loading.ps1`) |
 | **P3·P5 와의 관계** | 게임 상태를 바꾸지 않음(일시정지만 걸고 풂). 시간 값은 연출 값이라 코드 상수 |
 | **미결정** | ① **게임 제목 자리** — 제목 미정이라 넣지 않고 맵 이름이 그 자리를 씀. 제목 확정 후 문자열 테이블에서 읽을 것 ② 맵 이름·부제·팁 문구는 `LOCTEXT` — 문자열 테이블(M2)로 옮길 것 ③ 엔진 기동 직후 첫 레벨 로드 구간(검은 창)은 덮지 못함 — MoviePlayer(Slate 전용 위젯) 필요, 레벨 저장(§5) 후 검토 ④ 맵 생성을 여러 프레임으로 나누면 생성 중에도 막대가 움직임 — 지금은 한 프레임 |
+| **추가 (2026-12-10)** | 미결정 ①·③은 D-58(부팅 화면 제목·그림)로 해결. ②는 맵 이름·부제·단계·팁 문구를 `Content/Strings/FPGStrings.csv` `LOADING_*` 로 옮김. 실제 조작과 달랐던 팁 2개 수정(Q 는 사용이 아니라 아이템 변경, 자동 스로틀은 Space 홀드 중에만 — `FPGInputHandler.h`·`FlightMovementComponent.cpp`). "구름 위" 문구 제거(2026-12-04 사용자 결정). ④ 맵 생성 분할은 그대로 미결정 |
 
 ---
 
@@ -462,7 +463,9 @@ UBT가 생성한 `.vsconfig`의 요구 컴포넌트(`Component.Unreal.Ide`, `Com
 | 2026-08-10 | D-04 | `Space` 홀드 중 **자동 스로틀 유지** | [위 D-04](#d-04-space-홀드-중-가속-처리-) |
 | 2026-08-11 | D-14 | 레벨 곡선 = `RequiredXP` 앵커 유지 + 누적 재계산 (총 88,340 XP) | [위 D-14](#d-14-레벨-곡선-산출--requiredxp-vs-cumulativexp-열-충돌-) |
 | 2026-08-12 | D-16 | 비행 속도 단위 100배 오류 발견 → **거리 계열 값 전부 ×100** | [위 D-16](#d-16-비행-속도-단위-100배-오류-) |
-| 2026-12-09 | D-56 | 타이틀 화면 — 키아트 배경(BATTLE·DAWN·SPACE 설정) · 큰 제목/LAF · 부제 띠 · PRESS START · 저작권 줄 (잠정, 방향 선택 대기) | [위 D-56](#d-56-타이틀초기-화면--키아트-배경--큰-제목--부제-띠--press-start--저작권-줄--잠정-적용--배경-방향-선택-대기-2026-12-09) |
+| 2026-12-09 | D-59 | 시나리오 Season 2→3 전환(「도약 회랑」) 로딩 화면 = 4번 우주 이착륙장 + 시즌 표지, `DT_Scenario.LoadingArt` (잠정) | [위 D-59](#d-59-시나리오-season-2--3-전환-로딩-화면--4번-우주-이착륙장--잠정-적용--직접-보고-재검토-2026-12-09) |
+| 2026-12-09 | D-58 | 로딩 화면(부팅·맵·스플래시)에 새벽 이착륙장 그림 + 하단 연료 게이지 로딩바 (잠정) | [위 D-58](#d-58-로딩-화면에-그림--연료-게이지-로딩바--잠정-적용--직접-보고-재검토-2026-12-09) |
+| 2026-12-09 | D-56 | 타이틀 화면 — 키아트 배경(BATTLE·DAWN·SPACE 설정) · 큰 제목/LAF · 부제 띠 · PRESS START · 저작권 줄 (잠정, 1번 BATTLE·FULL 우선 선택) | [위 D-56](#d-56-타이틀초기-화면--키아트-배경--큰-제목--부제-띠--press-start--저작권-줄--잠정-적용--배경-battlefull-우선-선택-2026-12-09) |
 | 2026-12-04 | D-30 | 경기 흐름 전 단계 — 부팅·타이틀·오프라인 방 로비·카운트다운·일시정지·결과/다시 하기·보상(Sky Coin 키 2개)·세이브 v2·튜토리얼 (잠정) | [위 D-30](#d-30-경기-흐름-전-단계--부팅타이틀로비카운트다운일시정지결과보상튜토리얼--잠정-적용--플레이테스트m3-때-재검토) |
 | 2026-12-04 | D-07 | 게임 제목 `Legend of the Air Force` (사용자 결정, 상표 확인 전) — 문자열 테이블 `GAME_TITLE` | [위 D-07](#d-07-게임-제목-확정--사용자-결정--상표-확인-전) |
 | 2026-12-04 | D-28 | 홈 화면(메인 메뉴) — 출격·개인 설정·환경 설정, 프로필 세이브, 홈 → 경기 URL 옵션 (잠정) | [위 D-28](#d-28-홈-화면메인-메뉴--출격개인-설정환경-설정--잠정-적용--진행도m2멀티m3-때-확장) |
@@ -793,14 +796,15 @@ UBT가 생성한 `.vsconfig`의 요구 컴포넌트(`Component.Unreal.Ide`, `Com
 | **한계** | ⚠️ 자동 촬영(아이템전 케냐·팀전 서울·시나리오 SC_A1_M1)만 확인, 사람이 직접 해 본 적 없음 · 1600×900 창만 · 테이프가 주던 "늘고 줄어드는 흐름" 감각은 없어짐 · 팀전에서 속도 줄이 왼쪽 위 역할 판과 가까움(겹치지는 않음) |
 | **미결정** | ① 라벨을 예시처럼 영어(SPD/ALT)로 할지 한국어(속도/고도) 유지할지 — 지금 한국어 ② 21:9·Steam Deck 해상도 배치 |
 | **영향 문서** | [09 §9.4](09_ui_ux_flow.md) · 코드 `Source/FPG/UI/FPGHudWidget.*`(PaintGaugeTapes · TopCenterHalfWidth) · `FPGHUD.cpp` · 작업 정리 [worklog/2026-12-09_hud_top_readouts](worklog/2026-12-09_hud_top_readouts.md) |
-### D-56. 타이틀(초기) 화면 — 키아트 배경 · 큰 제목 · 부제 띠 · PRESS START · 저작권 줄 🟡 **잠정 적용 · 배경 방향 선택 대기** (2026-12-09)
+### D-56. 타이틀(초기) 화면 — 키아트 배경 · 큰 제목 · 부제 띠 · PRESS START · 저작권 줄 🟡 **잠정 적용 · 배경 BATTLE·FULL 우선 선택** (2026-12-09)
 | | |
 |---|---|
 | **문제** | 사용자 요청(2026-12-09): "초기화면 몇가지 시안 만들어봤어. 이런 구성으로 초기화면 다시 구성해줘" + 시안 4장 (① 도심 상공 공중전 + L.A.F. ② 같은 배경 + LEGEND / OF THE / AIR FORCE + 부제 ③ 새벽 이착륙장 + 엠블럼 + 금속 글자 ④ 우주 이착륙장 + 같은 구성). 기존 타이틀은 홈과 같은 그린 새벽 하늘 + 왼쪽 정렬 제목 + "아무 키나 누르세요" |
-| **결정** | ① **배경은 키아트 그림**(`/Game/FPG/UI/Title/T_FPG_TitleArt_<STYLE>`) — 지금은 **대장 시안 그림에서 글자 자리만 지운 임시 배경**(`Tools/make_title_art.py`: 제목·엠블럼·안내·저작권·워터마크 자리를 주변 색으로 메움 → 1920×1080) ② **방향 3개를 설정으로 고름**: `Config/DefaultGame.ini [FPG.Title] Style = BATTLE / DAWN / SPACE`, 로고 `Logo = FULL`(LEGEND / OF THE / AIR FORCE + 부제 띠) / `SHORT`(약칭 LAF + 전체 제목 띠). 기본 BATTLE·FULL(대장 선택 전 임시) ③ **제목은 여전히 `GAME_TITLE` 하나**에서 — 줄 나눔(가운데 작은 단어 OF THE 를 작은 줄로)과 약칭(큰 단어 머리글자 = LAF)은 코드가 제목에서 계산. 약칭은 D-07 메모대로 점 없는 LAF(시안 ①의 L.A.F. 와 다름) ④ 새 문자열: `TITLE_TAGLINE` "THE ULTIMATE COMBAT FLIGHT SIMULATOR", `TITLE_PRESS_START` "PRESS START TO ENGAGE", `COPYRIGHT_NOTICE` "© 2026 BS STUDIO. ALL RIGHTS RESERVED." ⑤ 연출: 로고·안내 0.8 초 떠오름, 배경 25 초에 4% 천천히 다가옴, PRESS START 2 초 주기 숨쉬기(시안의 "with soft pulse" 는 표시 문구가 아니라 연출 지시로 봄), 전투 시안은 안내 위아래 반짝이 선, 이착륙장 시안은 서리 유리 판 + 엠블럼(날개 달린 별, 코드로 그린 오리지널 도안) ⑥ 촬영 `Tools/capture_title.ps1` (`-FPGTitleShot -FPGTitleStyle= -FPGTitleLogo=`) |
+| **결정** | ① **배경은 키아트 그림**(`/Game/FPG/UI/Title/T_FPG_TitleArt_<STYLE>`) — 지금은 **대장 시안 그림에서 글자 자리만 지운 임시 배경**(`Tools/make_title_art.py`: 제목·엠블럼·안내·저작권·워터마크 자리를 주변 색으로 메움 → 1920×1080) ② **방향 3개를 설정으로 고름**: `Config/DefaultGame.ini [FPG.Title] Style = BATTLE / DAWN / SPACE`, 로고 `Logo = FULL`(LEGEND / OF THE / AIR FORCE + 부제 띠) / `SHORT`(약칭 LAF + 전체 제목 띠). 기본 BATTLE·FULL(대장 선택 전 임시) ③ **제목은 여전히 `GAME_TITLE` 하나**에서 — 줄 나눔(가운데 작은 단어 OF THE 를 작은 줄로)과 약칭(큰 단어 머리글자 = LAF)은 코드가 제목에서 계산. 약칭은 D-07 메모대로 점 없는 LAF(시안 ①의 L.A.F. 와 다름) ④ 새 문자열: `TITLE_TAGLINE` "THE ULTIMATE COMBAT FLIGHT SIMULATOR", `TITLE_PRESS_START` "PRESS START TO ENGAGE", `COPYRIGHT_NOTICE` "© 2026 반석엔터테인먼트. ALL RIGHTS RESERVED." ⑤ 연출: 로고·안내 0.8 초 떠오름, 배경 25 초에 4% 천천히 다가옴, PRESS START 2 초 주기 숨쉬기(시안의 "with soft pulse" 는 표시 문구가 아니라 연출 지시로 봄), 전투 시안은 안내 위아래 반짝이 선, 이착륙장 시안은 서리 유리 판 + 엠블럼(날개 달린 별, 코드로 그린 오리지널 도안) ⑥ 촬영 `Tools/capture_title.ps1` (`-FPGTitleShot -FPGTitleStyle= -FPGTitleLogo=`) |
 | **근거** | 시안 4장의 공통 구성을 그대로 따름. 글자를 그림에 굽지 않고 게임이 그려야 제목·언어·저작권 표기를 문자열 테이블 한 곳에서 바꿀 수 있음(D-07·D-13). 시안 속 "AEROCOM STUDIOS"·"2024" 는 이미지 생성기가 넣은 임시 문구로 보고 쓰지 않음 |
 | **한계** | ⚠️ 배경은 **임시** — 시안 원본이 1408×768 이라 1080p 에서 조금 흐리고, 지운 자리(제목 뒤)는 뭉갠 빛으로 메워 제목이 덮음. 이미지 생성기 결과물이라 **전투 시안의 기체가 실존 기체(F-22·F-35)와 닮음** — 출시 키아트로 쓰기 전 라이선스 문제 확인 필요(2026-12-04 메모와 같은 이유). 글꼴은 엔진 기본 Roboto(Black·BoldCondensed·Medium) — 시안의 베벨·크롬 그라데이션 글자는 아직 못 냄(글꼴 머티리얼 필요) |
-| **미결정** | ① **배경 방향**(전투 / 새벽 이착륙장 / 우주) — 대장 선택 대기 ② 로고 FULL vs SHORT(LAF) ③ **저작권 줄의 스튜디오 표기·연도** — "BS STUDIO" 는 저장소 폴더명에서 따온 추정, 대장 확인 필요 ④ 부제 "THE ULTIMATE COMBAT FLIGHT SIMULATOR" 유지 여부(게임은 아케이드라 "SIMULATOR" 가 맞는지) ⑤ 최종 키아트(고해상도·글자 없는 원본) 제작 방법 |
+| **선택** | 2026-12-09 대장: **1번(전투 + LEGEND / OF THE / AIR FORCE, `Style=BATTLE` `Logo=FULL`) 우선 선택**, 나중에 3·4번(DAWN·SPACE)으로 바꿀 수 있으니 **그 배경 그림은 지우지 않고 유지**. 저작권 표기는 **반석엔터테인먼트** |
+| **미결정** | ① 나중에 DAWN·SPACE 로 바꿀지 ② 부제 "THE ULTIMATE COMBAT FLIGHT SIMULATOR" 유지 여부(게임은 아케이드라 "SIMULATOR" 가 맞는지) ③ 최종 키아트(고해상도·글자 없는 원본) 제작 방법 |
 | **영향 문서** | [09 §9.1](09_ui_ux_flow.md) · 코드 `Source/FPG/UI/FPGTitleWidget.*` · `Modes/FPGFrontEndGameMode.cpp`(-FPGTitleShot) · `Content/Strings/FPGStrings.csv` · `Config/DefaultGame.ini` · `Tools/make_title_art.py` · `import_title_art.ps1` · `capture_title.ps1` · 원본 `SourceArt/UI/TitleMockups`·`TitleArt` · 작업 정리 [worklog/2026-12-09_title_screen](worklog/2026-12-09_title_screen.md) |
 
 ### D-57. 시점 모드 — 추적(3인칭) ↔ 조종석(1인칭) 🟡 **잠정 적용 · 로컬 확인 완료** (2026-12-07)
@@ -814,6 +818,46 @@ UBT가 생성한 `.vsconfig`의 요구 컴포넌트(`Component.Unreal.Ide`, `Com
 | **확인** | ✅ 빌드·테스트 43개 통과 (2026-12-09 병합 때) · ✅ **로컬 PC 게임 화면 확인 (2026-12-11)** — main a1114d3(조준경 줌 수정 포함) 빌드 OK · `run_tests.ps1` **43개 통과** · 자동 촬영 `run_match.ps1 -Map MAP_SEOUL -ViewShot`(`-FPGViewShot`, 8장 → `SourceArt/UI/CockpitView/`). 확인한 것: ① 조종석에서 내 기체가 전혀 안 보임(추적은 그대로 보임) ② 계기판·앞유리 기둥·위 아치·HUD 유리·받침대가 HUD 판(속도·고도·HP·무장·미니맵) 아래에 깔림 — 판을 가리지 않음 ③ 눈높이: 계기판 위로 도시·지평선이 화면 가운데쯤, 자연스러움 ④ 롤 40°에서 화면과 피치 사다리가 같이 돎 ⑤ 조준경 줌: 조종석 FOV 90 → 60(×1.9 표시), 놓으면 90 복귀 ⑥ 격추 → 추적 카메라(FOV 95)·조종석 틀 사라짐 ⑦ 부활 → 조종석 복귀. 수정할 버그 없음. **남은 것(조종석 전용 아님)**: 조준경 바깥 어둡게 칠하기가 겹친 원 여러 개라 줄무늬(무아레)로 보임(D-54 `FPGHudCombat.cpp`) · 격추 직후 0.2 초쯤은 섬광이 화면을 하얗게 덮음. 확인 방법: 경기 중 `V` · 콘솔 `FPGSetView cockpit` · 명령줄 `-FPGView=Cockpit` · `run_match.ps1 -View Cockpit` |
 | **번호 변경** | GitHub main 에서 D-44 로 적었으나 로컬 main 의 D-44(시나리오 지원 부대)와 겹쳐 2026-12-09 병합 때 **D-57** 로 바꿈. 세이브는 v5 → **v7**(시나리오 v5·v6 뒤), 패드 전환 버튼은 오른쪽 → **왼쪽 스틱 누르기**(오른쪽은 조준경 D-54) — [worklog/2026-12-09_merge_origin_main](worklog/2026-12-09_merge_origin_main.md) |
 | **영향 문서** | [03 §3.1](03_controls_input_spec.md) · [09 §9.4](09_ui_ux_flow.md) |
+
+### D-58. 로딩 화면에 그림 · 연료 게이지 로딩바 🟡 **잠정 적용 · 직접 보고 재검토** (2026-12-09)
+| | |
+|---|---|
+| **문제** | 사용자 요청(2026-12-09, 부팅 화면 캡처 첨부): "로딩 화면에도 이미지가 나왔으면 좋겠어. 로딩화면을 3번 이미지 기준으로 구성해줘. 그리고 로딩바가 연료 충전처럼 하단에 표기되게 해줘." 부팅 화면은 남색 바탕 + 왼쪽 제목 + 오른쪽 아래 "시작하는 중…" 스피너뿐이었음 |
+| **결정** | ① **배경 = 타이틀 3번 시안(새벽 이착륙장, D-56 DAWN 그림)** — 부팅 화면(`FPGStartup`)·맵 로딩 화면(`UFPGLoadingWidget`)·창 뜨기 전 Windows 스플래시(`Splash.bmp`) 셋 다. 부팅 화면은 엔진 에셋 시스템보다 먼저 떠서 `.uasset` 을 못 읽으므로 PNG 파일(`Content/Splash/BootArt.png`, `make_title_art.py` 가 DAWN 과 함께 씀)을 직접 읽음, 패키징은 `DirectoriesToAlwaysStageAsUFS=Splash` ② **로딩바 = 하단 연료 게이지**: "FUEL" 라벨 + 단계 문구 + %, 아래 E [칸 40개] F, 1/4 눈금. 채운 칸은 주황(E) → 금색 → 민트(F), 맨 앞 칸은 숨쉬듯 밝아지고 채운 구간을 따라 빛 띠가 흐름(주유 중). 그리기는 두 화면이 같은 헤더 `Source/FPG/UI/FPGFuelGaugePaint.h` ③ 부팅 화면 제목은 3번 시안처럼 위 가운데 금속색 대문자 한 줄 ④ 맵 로딩 화면은 맵 이름·팁·단계 문구 그대로, 벡터 하늘·격자·기체 대신 그림 + 위아래 어둡게 |
+| **근거** | 타이틀(D-56)과 같은 그림을 써서 부팅 → 타이틀로 넘어가는 흐름이 이어짐. 맵 로딩 진행률은 기존 단계값(맵 생성·셰이더 준비)을 그대로 씀 |
+| **한계** | ⚠️ **부팅 화면 진행률은 시간 추정** — 엔진 초기화는 진행 정도를 알려 주지 않아 처음엔 빨리, 갈수록 천천히 95% 까지 차고 초기화가 끝나면 넘어감(100% 를 보여 주지 않을 수 있음). 그림은 D-56 과 같은 임시본(1408×768 시안 확대). 맵마다 다른 그림은 아직 없음(모든 맵이 같은 새벽 그림). 부팅 화면은 엔진이 창을 띄운 뒤(이 PC 약 9초)부터 보이고, 그 전엔 Windows 스플래시 |
+| **미결정** | ① 맵별 로딩 그림(서울·우주 등)을 따로 만들지 ② 부팅 진행률을 실제 단계(모듈 로드 수 등)로 바꿀지 |
+| **추가 (2026-12-09)** | 사용자 요청(배열 시안 첨부): "타이틀 배열은 이런 식이었으면 좋겠고, 저 문양도 넣어줘." → 부팅 화면·Windows 스플래시 제목을 **문양(날개 달린 별) + 두 줄**("LEGEND OF THE" / 더 큰 "AIR FORCE")로. 문양은 타이틀 화면 도안과 같은 모양을 `Tools/make_emblem.py` 가 `Content/Splash/Emblem.png` 로 그림(부팅 화면은 에셋을 못 읽어 PNG). 줄 나누기는 타이틀 화면과 같은 규칙(가운데 OF·THE 까지 첫 줄) |
+| **영향 문서** | 코드 `Source/FPGStartup/Private/FPGStartupModule.cpp` · `Source/FPG/UI/FPGFuelGaugePaint.h`(신규) · `FPGLoadingWidget.*` · `Content/Splash/BootArt.png`·`Splash.bmp` · `Config/DefaultGame.ini` · `Tools/make_title_art.py` · `make_splash.py` · `capture_boot.ps1`(신규, `-FPGBootHold=`) · 작업 정리 [worklog/2026-12-09_loading_fuel](worklog/2026-12-09_loading_fuel.md) |
+
+### D-59. 시나리오 Season 2 → 3 전환 로딩 화면 = 4번 우주 이착륙장 🟡 **잠정 적용 · 직접 보고 재검토** (2026-12-09)
+| | |
+|---|---|
+| **문제** | 사용자 요청(2026-12-09): "4번은 시나리오모드에서 2막에서 3막 넘어갈 때 로딩화면으로 사용하면 좋을 거 같아. 그것도 개발해줘." 4번 = 타이틀 시안 ④ 우주 이착륙장(D-56 SPACE 그림, 타이틀에는 쓰지 않고 보관 중) |
+| **결정** | ① **2막 → 3막 = Season 3 첫 에피소드 「도약 회랑」(`SC_A3_M1`) 의 로딩 화면** — 2막 마지막(궤도 결전)을 깨고 다음 에피소드로 넘어갈 때 보임. 메뉴에서 그 에피소드를 다시 골라도 같은 화면 ② **데이터로** — `DT_Scenario` 에 `LoadingArt` 열 추가(BATTLE·DAWN·SPACE), `SC_A3_M1` 만 `SPACE`. 다른 에피소드에 그림을 붙이려면 CSV 만 고치면 됨 ③ **화면** — 그림 = 4번 우주 이착륙장, 위 가운데 **시즌 전환 표지**: 금색 "SEASON 3" + 가는 줄 + 큰 흰 글씨 시즌 제목 「그분이 오기 전에」. 왼쪽 아래 큰 제목 = 에피소드 이름 「도약 회랑」, 부제 "Season 3, Episode 1 · 우주", 왼쪽 위 표지 "새 시즌". 연료 게이지·팁은 D-58 그대로 |
+| **근거** | 3막은 외계 행성 본진으로 가는 우주 전투(D-42) — 우주 이착륙장 그림이 이야기 전환과 맞음. 그림 선택을 코드가 아닌 CSV 에 둬서(P5 정신) 시즌 1→2 등 다른 전환에도 바로 쓸 수 있게 |
+| **한계** | Season 1 → 2(「침공」 첫 에피소드) 에는 아직 그림 없음. 그림은 D-56 과 같은 임시본(시안 확대). 시즌 표지는 정지 화면(등장 연출 없음) |
+| **미결정** | ① Season 1 → 2 전환에도 표지·그림을 넣을지(어떤 그림) ② Season 3 의 다른 에피소드도 우주 그림으로 할지 |
+| **수정 (2026-12-09)** | 사용자 피드백: "시즌 타이틀은 좀 더 하위로 내려줘. 그리고 Season 3가 중앙에 표현이 되어 있는데 왼쪽 아래에 또 나와서 이상해. 그리고 우주는 왜 들어간거야? Episode 타이틀인 \"도약 회랑\"을 잘 표현해줘. 텍스트 폰트도 좀 변경해줘." · "왼쪽 위에 새시즌 표시도 빼줘." → ① 시즌 표지를 화면 높이 17% → 31% 로 내림 ② 왼쪽 아래 부제("Season 3, Episode 1 · 우주")와 왼쪽 위 "새 시즌" 표지 삭제 ③ 에피소드 = 금색 "EPISODE 1" + 큰 「도약 회랑」 ④ **한글 폰트** — 에피소드 제목 **Black Han Sans(검은고딕)**, 시즌 제목 **Noto Sans KR Bold**. 둘 다 SIL OFL 1.1, `Content/Fonts/` 에 TTF 로 두고 코드가 직접 읽음(패키징 `StageAsUFS=Fonts`). ⚠️ 출시 전 OFL 전문·크레딧 고지 필요([Content/Fonts/README](../Content/Fonts/README.md)) |
+| **영향 문서** | 코드 `UFPGLoadingWidget::SetScenarioMission` · `UFPGLoadingScreenSubsystem::Begin`(미션 인자) · `AFPGAircraftPawn`(URL `FPGMission`, 촬영용 `-FPGLoadingMission=`) · `FFPGScenarioRow::LoadingArt` · 데이터 `DT_Scenario.csv` · 검사 E10 · 테스트 `FPG.Scenario` · [17 데이터 스키마](17_data_schema.md) · 촬영 `capture_loading.ps1 -Maps MAP_SPACE -Mission SC_A3_M1` · 작업 정리 [worklog/2026-12-09_loading_fuel](worklog/2026-12-09_loading_fuel.md) |
+
+### D-60. 전투기 v4 마감 — 무광 건메탈 · 패널 선 · 주황 정비 표식 🟡 **디자인 시안 · 게임 미반영** (2026-12-09)
+| | |
+|---|---|
+| **문제** | 사용자 요청(2026-12-09, 이미지 3장): "지금 있는 전투기 디자인들을 이런 식으로 세련되게 개선해줘." |
+| **결정** | 모든 기체를 같은 마감(무광 건메탈 · 촘촘한 패널 선 · 주황 정비 표식 · 꼬리 번호)으로 통일. 기체 구분은 색이 아니라 실루엣으로 |
+| **미결정** | 주황 표식을 11종 공통으로 둘지 기체별 색으로 나눌지 (지금은 공통) |
+| **영향 문서** | `Tools/blender/make_aircraft_real.py` `V4` · `aircraft_sheet.py`(신규) · 작업 정리 [worklog/2026-12-10_aircraft_design_v4](worklog/2026-12-10_aircraft_design_v4.md) |
+
+### D-61. 전투기 11종 새 형상 · 정찰기 SENTINEL 신규 · 3D 격납고 🟡 **디자인 시안 · 사용자 확인 대기 · 게임 미반영** (2026-12-10)
+| | |
+|---|---|
+| **문제** | 사용자 요청(2026-12-10): "정찰기 컨셉의 전투기가 필요해" · "BULWARK는 SKY-HAMMER 기준으로" · "HALCYON은 이 이미지대로" · "나머지들도 디자인 개선해줘" · "3D렌더링해서 회전하며 볼 수 있게" |
+| **결정** | ① SENTINEL · HALCYON · BULWARK 는 사용자 이미지의 네 면 윤곽을 재서 맞춤 ② 나머지 8종은 같은 문법으로 역할이 보이게 새로 설계 ③ SENTINEL 로터는 **위를 보는 자세**(사용자 결정) ④ 웹 뷰어 "전투기 3D 격납고" |
+| **한계** | Unreal 임포트 전. BULWARK · NOVA 는 엔진 위치가 여러 줄이라 불꽃 코드(`FModelFit`) 확장 필요 |
+| **미결정** | ① 게임 반영 시점 ② SENTINEL 을 11번째 기체로 넣을지 HAULER 자리에 넣을지(D-33) ③ SENTINEL 능력치 — 제안 22/16/26/14/22 |
+| **외부 확인** | ⚠️ HALCYON 은 F-22, NOVA 는 SR-71 과 닮음 — **출시 전 권리 확인**. 사용자 이미지의 출처 · 사용권도 함께 확인 |
+| **영향 문서** | `Tools/blender/make_aircraft.py` · `make_aircraft_real.py` · `SourceArt/Aircraft/Sheets/` · `SourceArt/Aircraft/Viewer/` · 작업 정리 [worklog/2026-12-10_aircraft_design_v4](worklog/2026-12-10_aircraft_design_v4.md) |
 
 ## 설계 검토 시 확인된 원안의 공백 (요약)
 

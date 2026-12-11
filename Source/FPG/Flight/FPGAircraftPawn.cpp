@@ -253,7 +253,13 @@ void AFPGAircraftPawn::BeginPlay()
 
 	UFPGLoadingScreenSubsystem* Loading = GetGameInstance() ? GetGameInstance()->GetSubsystem<UFPGLoadingScreenSubsystem>() : nullptr;
 	APlayerController* PC = Cast<APlayerController>(GetController());
-	if (!Loading || !Loading->Begin(PC, CmdMap.IsEmpty() ? NAME_None : FName(*CmdMap), CmdMap.IsEmpty() ? TFunction<void()>() : Build, Start))
+	// 시나리오 미션이면 로딩 화면이 에피소드 그림·시즌 표지를 씀 (D-59)
+	FString LoadMission = UGameplayStatics::ParseOption(LaunchOptions, TEXT("FPGMission"));
+#if !UE_BUILD_SHIPPING
+	if (LoadMission.IsEmpty()) { FParse::Value(FCommandLine::Get(), TEXT("FPGLoadingMission="), LoadMission); }   // 촬영용
+#endif
+	if (!Loading || !Loading->Begin(PC, CmdMap.IsEmpty() ? NAME_None : FName(*CmdMap), CmdMap.IsEmpty() ? TFunction<void()>() : Build, Start,
+		LoadMission.IsEmpty() ? NAME_None : FName(*LoadMission)))
 	{
 		Build();
 		Start();
