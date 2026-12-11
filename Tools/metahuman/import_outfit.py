@@ -41,6 +41,8 @@ def material(key, spec):
     MEL.set_material_instance_scalar_parameter_value(mi, "Roughness", float(spec["roughness"]))
     MEL.set_material_instance_scalar_parameter_value(mi, "Metallic", float(spec["metallic"]))
     MEL.set_material_instance_scalar_parameter_value(mi, "Specular", 0.4)
+    em = float(spec.get("emissive", 0.0))   # 빛나는 패치 (D-65 잭 왼가슴 엠블럼) — 색 × 세기
+    MEL.set_material_instance_vector_parameter_value(mi, "Emissive", unreal.LinearColor(c[0] * em, c[1] * em, c[2] * em, 1.0))
     MEL.update_material_instance(mi)
     unreal.EditorAssetLibrary.save_loaded_asset(mi)
     return mi

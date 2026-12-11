@@ -27,7 +27,7 @@ OUT = os.path.abspath(argv[1])   # 상대 경로면 렌더가 드라이브 루�
 N_STRANDS = int(argv[2]) if len(argv) > 2 else 30000
 SEG = 18
 RADIUS = float(os.environ.get("FPG_HAIR_RADIUS", "0.00011"))   # m — 언리얼에서 0.00007 은 숱이 적어 보였음 (b5)
-STYLE = os.environ.get("FPG_HAIR_STYLE", "bob")   # bob(턱선 단발, 6차) / pixie(짧은 커트, 5차)
+STYLE = os.environ.get("FPG_HAIR_STYLE", "ponytail")
 os.makedirs(OUT, exist_ok=True)
 rng = random.Random(7)
 
@@ -116,6 +116,8 @@ def hairline(az):
     """방위각(도, 0=정면, ±=좌우, 180=뒤)별 머리선 앙각(도) — 이마는 높게, 귀 위는 낮게, 목덜미는 아주 낮게"""
     a = abs(az)
     pts = [(0, 27), (35, 24), (60, 16), (80, 9), (100, 6), (120, -6), (150, -30), (180, -42)]
+    if STYLE == "ponytail":   # 묶은 머리는 이마 머리선이 드러남 — 이마 위로 뿌리가 내려오면 가닥이 이마를 가로질렀음 (D-65 2차)
+        pts = [(0, 31), (35, 28), (60, 19), (80, 10), (100, 6), (120, -6), (150, -30), (180, -42)]
     for (a0, e0), (a1, e1) in zip(pts, pts[1:]):
         if a <= a1:
             return lerp(e0, e1, (a - a0) / (a1 - a0))
@@ -237,7 +239,7 @@ def design_bob(root_l, az, el):
     return d.normalized(), length * (0.95 + 0.1 * rng.random()), lift
 
 
-STYLE = os.environ.get("FPG_HAIR_STYLE", "bob")   # bob(턱선 단발, 6차) / pixie(짧은 커트, 5차)
+STYLE = os.environ.get("FPG_HAIR_STYLE", "ponytail")   # ponytail(D-65) / bob(턱선 단발, 6차) / pixie(짧은 커트, 5차)
 if STYLE == "bob":
     design = design_bob   # noqa: F811
 log(f"style {STYLE}")
@@ -337,46 +339,263 @@ def cut_below(pts, end_z):
     return out
 
 
-log("가이드 기르는 중")
-guides = []
-for _ in range(N_GUIDE):
-    p, n = sample_root()
-    l = local(p)
-    az, el = angles(l)
-    flow, length, lift = design(l, az, el)
-    j = Vector((rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-1, 1))) * 0.6
-    guides.append((p, grow(p, n, flow, length, lift, j)))
-gkd = __import__("mathutils").kdtree.KDTree(len(guides))
-for i, (p, _) in enumerate(guides):
-    gkd.insert(p, i)
-gkd.balance()
+# ---------------------------------------------------------------- 포니테일 (D-65, 2026-12-11 사용자 시안)
+# 가운데 가르마 → 옆을 부풀려 귀 위로 넘김 → 뒤통수 중간 높이에서 묶음 → 굵은 웨이브 꼬리가 어깨뼈 사이까지 + 얼굴 옆 잔머리
+BODY_BVH = None
+if STYLE == "ponytail" and os.environ.get("FPG_HAIR_BODY"):
+    # 몸 메시(같은 액터 좌표) — 꼬리가 목·등을 뚫지 않게 (비행복 두께만큼 띄움)
+    _before = set(bpy.data.objects)
+    bpy.ops.import_scene.fbx(filepath=os.environ["FPG_HAIR_BODY"])
+    _new = [o for o in bpy.data.objects if o not in _before and o.type == "MESH"]
+    _bo = max(_new, key=lambda o: len(o.data.vertices))
+    _bme = bpy.data.meshes.new_from_object(_bo)
+    _bme.transform(_bo.matrix_world)
+    if max(v.co.z for v in _bme.vertices) - min(v.co.z for v in _bme.vertices) > 5:
+        _bme.transform(Matrix.Scale(0.01, 4))
+    _bb = bmesh.new()
+    _bb.from_mesh(_bme)
+    BODY_BVH = BVHTree.FromBMesh(_bb)
+    for o in [o for o in bpy.data.objects if o not in _before]:
+        bpy.data.objects.remove(o, do_unlink=True)
+    log("몸 메시 충돌 사용")
 
-log("가닥 기르는 중")
-strands = []
-for k in range(N_STRANDS):
-    p, n = sample_root()
-    l = local(p)
-    az, el = angles(l)
-    flow, length, lift = design(l, az, el)
-    j = Vector((rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-1, 1))) * 0.35
-    pts = grow(p, n, flow, length, lift, j)
-    # 가까운 가이드 쪽으로 끝을 모음 (뭉침 — 머리 다발 느낌)
-    gp, gi, gd = gkd.find(p)
-    g = guides[gi][1]
-    if gd < 0.02:
-        clump = 0.35 + 0.25 * rng.random()
-        for i in range(1, SEG):
-            t = i / (SEG - 1)
-            gpt = g[i] + (p - guides[gi][0])
-            pts[i] = pts[i].lerp(g[i] + (pts[i] - g[i]) * 0.4, clump * t * t)
-            pts[i] = surface_push(pts[i], 0.0015)
-    strands.append(pts)
-    if k % 5000 == 0:
-        log(f"  {k}/{N_STRANDS}")
+
+def body_clear(p, off):
+    """몸(어깨·등) 피부에서 off 만큼 밖으로."""
+    if BODY_BVH is None:
+        return p
+    q, n, _, d = BODY_BVH.find_nearest(p, 0.3)
+    if q is None:
+        return p
+    if (p - q).dot(n) < off:
+        p = q + n * off
+    return p
+
+
+def resample(pts, n):
+    seg = [(b - a).length for a, b in zip(pts, pts[1:])]
+    tot = sum(seg) or 1e-6
+    out, k, acc = [], 0, 0.0
+    for i in range(n):
+        s = tot * i / (n - 1)
+        while k < len(seg) - 1 and acc + seg[k] < s:
+            acc += seg[k]
+            k += 1
+        t = (s - acc) / max(seg[k], 1e-9)
+        out.append(pts[k].lerp(pts[k + 1], min(1.0, max(0.0, t))))
+    return out
+
+
+def ponytail():
+    PSEG = 56
+    # 묶는 자리: 뒤통수 중간 높이 (머리 중심보다 3 cm 아래), 두피 바로 뒤
+    tz = -0.03
+    o = world(Vector((0, -0.4, tz)))
+    hit_ = bvh.ray_cast(o, F, 1.0)
+    back_y = local(hit_[0]).y if hit_[0] else -RAD_Y
+    T = world(Vector((0, back_y - 0.012, tz)))
+    TIE_R = 0.013
+    log(f"tie at local y {back_y:.3f}")
+    # 꼬리 중심선: 묶은 자리에서 뒤·아래로 살짝 나왔다가 등을 따라 내려감 (어깨뼈 사이까지)
+    TAIL_L = float(os.environ.get("FPG_PONY_LEN", "0.36"))
+    cl = [T.copy()]
+    d = (-F * 0.85 - U * 0.5).normalized()
+    p = T.copy()
+    for i in range(1, 60):
+        s = TAIL_L * i / 59
+        tgt = (-U * 1.0 - F * 0.12).normalized()
+        d = d.lerp(tgt, 0.12).normalized()
+        p = p + d * (TAIL_L / 59)
+        p = body_clear(p, 0.045)   # 비행복·깃 두께 + 꼬리 반지름
+        cl.append(p.copy())
+    cl = resample(cl, 60)
+
+    def tail_at(s):
+        f = max(0.0, min(1.0, s / TAIL_L)) * 59
+        i = min(58, int(f))
+        a, b = cl[i], cl[i + 1]
+        t = (b - a).normalized()
+        return a.lerp(b, f - i), t
+
+    def tail_frame(t):
+        x = R - t * R.dot(t)
+        x.normalize()
+        y = t.cross(x).normalized()
+        return x, y
+
+    NCL = 90
+    clumps = []
+    for k in range(NCL):
+        r = math.sqrt(rng.random())
+        a = rng.random() * 2 * math.pi
+        clumps.append((r * math.cos(a), r * math.sin(a), rng.random() * 6.28, 0.85 + 0.3 * rng.random()))
+
+    def tail_radius(s):
+        # 묶은 곳 1.3 cm → 7 cm 아래 3.2 cm 로 퍼졌다가 끝으로 갈수록 조금 모임
+        return lerp(TIE_R, 0.032, smooth(0.0, 0.07, s)) * (1 - 0.25 * smooth(0.18, TAIL_L, s))
+
+    def tail_strand(ci, ox, oy, length):
+        cx, cy, ph, per = clumps[ci]
+        pts = []
+        n = 34
+        for i in range(n):
+            s = length * i / (n - 1)
+            c, t = tail_at(s)
+            x, y = tail_frame(t)
+            rr = tail_radius(s)
+            # 다발 중심 + 다발 안 흩어짐, 웨이브(다발마다 위상), 끝으로 갈수록 다발이 또렷
+            w = smooth(0.04, 0.12, s)
+            wave = 0.008 * w * math.sin(s / (0.075 * per) * 2 * math.pi + ph)
+            wave2 = 0.006 * w * math.cos(s / (0.075 * per) * 2 * math.pi + ph)
+            tight = lerp(0.9, 0.35, smooth(0.05, 0.25, s))   # 묶은 곳은 고르게, 아래는 다발로
+            px = (cx * (1 - tight) + ox * tight) * rr + wave
+            py = (cy * (1 - tight) + oy * tight) * rr + wave2
+            q = c + x * px + y * py
+            q = body_clear(q, 0.026)
+            pts.append(q)
+        return pts
+
+    def scalp_path(p0, n0, l0):
+        """뿌리 → 두피를 따라 묶은 자리까지."""
+        pts = [p0.copy()]
+        p = p0.copy()
+        front = smooth(-0.02, 0.06, l0.y)
+        sidek = smooth(0.03, 0.07, abs(l0.x))
+        sgn = 1.0 if l0.x >= 0 else -1.0
+        # 들뜸: 옆(관자놀이~귀 위)을 부풀리고 정수리는 매끈하게, 묶은 곳 가까이는 두피에 붙음
+        puff = 0.006 + 0.028 * sidek * smooth(-0.09, 0.02, l0.z) * (1 - 0.5 * smooth(-0.02, -0.07, l0.y)) + 0.007 * front
+        d = n0.normalized()
+        step = 0.004
+        dist0 = (p0 - T).length
+        for i in range(200):
+            to = T - p
+            if to.length < TIE_R * 0.9:
+                break
+            q, n = bvh.find_nearest(p)[:2]
+            tdir = to.normalized()
+            if q is not None:
+                tdir = (tdir - n * tdir.dot(n)).normalized()
+            # 가르마: 앞·정수리 뿌리는 처음에 자기 쪽 옆으로 비켜 감
+            lp = local(p)
+            if front > 0 and abs(lp.x) < 0.05 and lp.y > -0.02:
+                tdir = (tdir + R * sgn * 0.05 * front * (1 - smooth(0.0, 0.03, abs(lp.x)))).normalized()
+            w = smooth(0, 3, i)
+            d = (d * (1 - w) + tdir * w).normalized() if i < 3 else (d * 0.5 + tdir * 0.5).normalized()
+            p = p + d * step
+            prog = 1 - min(1.0, (p - T).length / max(dist0, 1e-4))
+            off = 0.0012 + puff * smooth(0.0, 0.25, prog) * (1 - smooth(0.6, 1.0, prog)) * 1.0
+            q, n = bvh.find_nearest(p)[:2]
+            if q is not None and (p - T).length > TIE_R * 1.5:
+                p = q + n * off
+            pts.append(p.copy())
+        return pts
+
+    strands = []
+    log("포니테일 기르는 중")
+    for k in range(N_STRANDS):
+        p, n = sample_root()
+        l = local(p)
+        sp = scalp_path(p, n, l)
+        # 묶은 자리 단면에서 뿌리 방향에 맞는 자리로 (위 뿌리는 위쪽, 왼쪽 뿌리는 왼쪽)
+        ang = math.atan2(l.z + 0.5 * l.y, l.x)
+        rr = math.sqrt(rng.random())
+        ox, oy = rr * math.cos(ang + rng.uniform(-0.6, 0.6)), rr * math.sin(ang + rng.uniform(-0.6, 0.6))
+        ci = min(range(NCL), key=lambda c: (clumps[c][0] - ox) ** 2 + (clumps[c][1] - oy) ** 2) \
+            if rng.random() < 0.85 else rng.randrange(NCL)
+        length = TAIL_L * (0.55 + 0.45 * math.sqrt(rng.random())) * clumps[ci][3]
+        tp = tail_strand(ci, ox, oy, length)
+        full = sp + tp
+        strands.append(resample(full, PSEG))
+        if k % 5000 == 0:
+            log(f"  {k}/{N_STRANDS}")
+    # 고무줄을 감싼 머리 한 줌
+    for k in range(400):
+        pts = []
+        a0 = rng.random() * 6.28
+        zoff = rng.uniform(-0.004, 0.004)
+        for i in range(30):
+            t = i / 29
+            c, tt = tail_at(0.006 + 0.012 * t + zoff * 0.3)
+            x, y = tail_frame(tt)
+            a = a0 + t * 4 * math.pi
+            pts.append(c + (x * math.cos(a) + y * math.sin(a)) * (TIE_R * 1.08))
+        strands.append(resample(pts, PSEG))
+    # 얼굴 옆 잔머리 (관자놀이·귀 앞에서 늘어진 몇 가닥)
+    for k in range(int(os.environ.get("FPG_PONY_WISPS", "60"))):
+        side = 1 if k % 2 else -1
+        az = side * rng.uniform(52, 72)
+        el = hairline(az) + rng.uniform(0.5, 4)
+        a, e = math.radians(az), math.radians(el)
+        dirl = Vector((math.sin(a) * math.cos(e), math.cos(a) * math.cos(e), math.sin(e)))
+        hit2 = bvh.ray_cast(world(dirl * 0.3), -(R * dirl.x + F * dirl.y + U * dirl.z), 1.0)
+        if hit2[0] is None:
+            continue
+        p = hit2[0]
+        n = hit2[1]
+        L_ = rng.uniform(0.05, 0.10)
+        pts = [p.copy()]
+        d = (n * 0.5 + R * side * 0.2 - U * 0.8 + F * 0.15).normalized()
+        ph = rng.random() * 6.28
+        for i in range(1, 24):
+            t = i / 23
+            d = (d + (-U * 1.0 + R * side * 0.15) * 0.15).normalized()
+            p = p + d * (L_ / 23) + (R * side * 0.003 + F * 0.002) * math.sin(t * 9 + ph)
+            q, nn = bvh.find_nearest(p)[:2]
+            if q is not None and (p - q).dot(nn) < 0.003:
+                p = q + nn * 0.003
+            pts.append(p.copy())
+        strands.append(resample(pts, PSEG))
+    log(f"포니테일 strands {len(strands)}")
+    return strands
+
+
+if STYLE == "ponytail":
+    STRANDS_PONY = ponytail()
+
+
+if STYLE != "ponytail":
+    log("가이드 기르는 중")
+    guides = []
+    for _ in range(N_GUIDE):
+        p, n = sample_root()
+        l = local(p)
+        az, el = angles(l)
+        flow, length, lift = design(l, az, el)
+        j = Vector((rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-1, 1))) * 0.6
+        guides.append((p, grow(p, n, flow, length, lift, j)))
+    gkd = __import__("mathutils").kdtree.KDTree(len(guides))
+    for i, (p, _) in enumerate(guides):
+        gkd.insert(p, i)
+    gkd.balance()
+
+    log("가닥 기르는 중")
+    strands = []
+    for k in range(N_STRANDS):
+        p, n = sample_root()
+        l = local(p)
+        az, el = angles(l)
+        flow, length, lift = design(l, az, el)
+        j = Vector((rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-1, 1))) * 0.35
+        pts = grow(p, n, flow, length, lift, j)
+        # 가까운 가이드 쪽으로 끝을 모음 (뭉침 — 머리 다발 느낌)
+        gp, gi, gd = gkd.find(p)
+        g = guides[gi][1]
+        if gd < 0.02:
+            clump = 0.35 + 0.25 * rng.random()
+            for i in range(1, SEG):
+                t = i / (SEG - 1)
+                gpt = g[i] + (p - guides[gi][0])
+                pts[i] = pts[i].lerp(g[i] + (pts[i] - g[i]) * 0.4, clump * t * t)
+                pts[i] = surface_push(pts[i], 0.0015)
+        strands.append(pts)
+        if k % 5000 == 0:
+            log(f"  {k}/{N_STRANDS}")
+else:
+    strands = STRANDS_PONY
 
 # ---------------------------------------------------------------- 커브 객체 (Curves)
 cd = bpy.data.hair_curves.new("HALO_Hair")
-cd.add_curves([SEG] * len(strands))
+cd.add_curves([len(st) for st in strands])
 flat = [c for s in strands for v in s for c in v]
 cd.attributes["position"].data.foreach_set("vector", flat)
 # 기본(Catmull-Rom)으로 내보내면 언리얼 그룸 가져오기가 "knots 수 초과"로 가닥을 버림 → 꺾은선(POLY)으로
@@ -389,8 +608,8 @@ try:
     rad = cd.attributes.new("radius", "FLOAT", "POINT")
     rv = []
     for s in strands:
-        for i in range(SEG):
-            t = i / (SEG - 1)
+        for i in range(len(s)):
+            t = i / (len(s) - 1)
             rv.append(RADIUS * (1 - 0.6 * t))
     rad.data.foreach_set("value", rv)
 except Exception as e:
@@ -409,9 +628,9 @@ out = nt.nodes.new("ShaderNodeOutputMaterial")
 try:
     hb = nt.nodes.new("ShaderNodeBsdfHairPrincipled")
     hb.parametrization = "MELANIN"
-    hb.inputs["Melanin"].default_value = 1.0
+    hb.inputs["Melanin"].default_value = 0.85
     try:
-        hb.inputs["Melanin Redness"].default_value = 0.15
+        hb.inputs["Melanin Redness"].default_value = 0.3
     except Exception:
         pass
     hb.inputs["Roughness"].default_value = 0.32
@@ -503,11 +722,11 @@ cam_d.lens = 85
 cam = bpy.data.objects.new("Cam", cam_d)
 sc.collection.objects.link(cam)
 sc.camera = cam
-aim = world(Vector((0, 0.01, -0.01)))
+aim = world(Vector((0, 0.01, -0.01))) if STYLE != "ponytail" else world(Vector((0, -0.03, -0.12)))
 views = {"front": (0, 5), "q34": (35, 8), "side": (90, 5), "side_l": (-90, 5), "back": (180, 10), "top": (20, 55)}
 for name, (az, el) in views.items():
     a, e = math.radians(az), math.radians(el)
-    dist = 0.75
+    dist = 0.75 if STYLE != "ponytail" else 1.15
     l = Vector((math.sin(a) * math.cos(e), math.cos(a) * math.cos(e), math.sin(e))) * dist
     cam.location = aim + R * l.x + F * l.y + U * l.z
     cam.rotation_euler = (aim - cam.location).to_track_quat("-Z", "Y").to_euler()

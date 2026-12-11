@@ -67,20 +67,28 @@ SCENARIO = [
     #   어깨 폭(across_shoulder)을 넓히고 엉덩이(hip·high_hip)를 줄여 어깨 > 엉덩이로. 남자는 근육(muscularity)↑·지방(fat)↓.
     # 실존 배우를 닮게 만들지는 않음 (초상권·퍼블리시티권) — 사용자가 든 배우의 "인상"만 일반적인 특징으로 옮김 (D-45 2차).
     # 잭 (LANCER) — 미국인 25세. 체형은 사용자 참고 사진(4차): 지방이 적은 마른 근육형 — 발달한 가슴·어깨, 가는 허리. 각진 턱, 짧은 금발(사용자 요청 3차), 옅은 수염
-    dict(cs="LANCER", hair_color=(0.55, 0.3), base="Orlando", height=188,
-         body=dict(across_shoulder=48, chest=112, waist=76, hip=92, bicep=37, muscularity=1.0, fat=-1.6),
-         face=dict(jaw_width=0.4, chin_width=0.25, chin_length=0.1, jaw_angle=0.2, cheek_full=-0.2),
-         grooms=dict(Hair="Hair_S_SlickBack", Beard="Beard_S_Stubble", Mustache=None), suit=(0.025, 0.035, 0.07)),
+    dict(cs="LANCER", hair_color=(0.78, 0.33), base="Orlando", mix=("Mikel", 0.25), height=185,
+         # D-65 (2026-12-11 사용자 시안 — 사진풍 격납고 전신. 얼굴은 시안 속 배우를 닮게 하지 않고 일반 특징만):
+         #   30대 중반, 넓은 어깨의 근육질, 짧은 중갈색 머리(앞머리 볼륨 있게 위·뒤로, 옆 짧게), 각진 턱, 옅은 수염 자국,
+         #   굵은 눈썹, 청회색 눈, 약간 그을린 피부, 진지한 표정
+         body=dict(across_shoulder=50, chest=114, waist=82, hip=95, bicep=38, neck=41, muscularity=1.0, fat=-1.2),
+         face=dict(jaw_width=0.55, chin_width=0.3, chin_length=0.1, jaw_angle=0.3, cheek_full=-0.25, cheekbone=0.2),
+         skin=(0.33, 0.45), eyes_from="Walter",   # 청회색 눈 (프리셋 홍채 값 비교: Walter·Orlando 가 푸른 쪽)
+         grooms=dict(Hair="Hair_S_SweptUp", Eyebrows="Eyebrows_M_Thick", Beard="Beard_S_Stubble", Mustache="Mustache_S_Stubble"),
+         suit=(0.02, 0.025, 0.03)),
     # 제인 (HALO) — 27세 교관 센티널. 날씬한 글래머 체형 (가슴·엉덩이 볼륨, 가는 허리), 단정하고 지적인 인상
     #   5차 (2026-12-08 사용자 참고 사진 — 머리·옷·분위기만 참고, 사진 속 사람을 닮게 하지 않음): 옆으로 넘긴 짧은 흑발 픽시컷,
     #   흰 피부(프리셋 가장 밝은 쪽 0.20 보다 더 밝게), 검정 크루넥 상의(기본 의상을 검정으로), 차분하고 진지한 인상
     #   5차-2 (사용자 "헤어·얼굴·체형 모두 이미지처럼"): 숱 많은 픽시컷, 갸름하고 홀쭉한 얼굴·조금 긴 턱끝, 가늘고 마른 체형.
     #   얼굴은 여전히 일반 특징만 (실존 인물을 닮게 하지 않음)
-    dict(cs="HALO", hair_color=(1.0, 0.08), base="Vivian", mix=("Jelena", 0.25), height=170, feminine=True,
-         body=dict(across_shoulder=35, chest=84, waist=61, hip=88, high_hip=80, thigh=50),
-         face=dict(jaw_width=-0.4, chin_width=-0.25, chin_length=0.1, cheekbone=0.25, cheek_full=-0.3),
-         skin=(0.12, 0.40), eyes_from="Asha",   # 짙은 갈색 눈
-         grooms=dict(Hair=None, Beard=None, Mustache=None), suit=(0.008, 0.008, 0.009)),   # 머리카락은 블렌더로 직접 만든 그룸 (5차, blender_hair_halo.py)
+    #   D-65 (2026-12-11 사용자 시안, 5·6차 짧은 머리 대체): 30대 초반, 키 172 날씬하고 다리가 긺, 짙은 갈색 머리를 가운데 가르마로
+    #   나눠 옆을 부풀려 귀 위로 넘기고 뒤통수 중간 높이에서 묶은 굵은 웨이브 포니테일(어깨뼈 사이까지) + 얼굴 옆 잔머리,
+    #   큰 갈색 눈, 도톰한 입술, 또렷한 눈썹, 높은 광대. 머리카락은 블렌더로 직접 기름 (blender_hair_halo.py ponytail)
+    dict(cs="HALO", hair_color=(0.85, 0.3), base="Vivian", mix=("Jelena", 0.3), height=172, feminine=True,
+         body=dict(across_shoulder=37, chest=86, waist=63, hip=90, high_hip=81, thigh=51),
+         face=dict(jaw_width=-0.3, chin_width=-0.2, chin_length=0.05, cheekbone=0.45, cheek_full=-0.25),
+         skin=(0.17, 0.42), eyes_from="Asha",   # 짙은 갈색 눈
+         grooms=dict(Hair=None, Eyebrows="Eyebrows_M_Full", Beard=None, Mustache=None), suit=(0.02, 0.025, 0.03)),
     # IRONSIDE 존 메이슨 — 52세 부대장, 반백 짧은 머리·짧은 수염, 단단한 체격
     dict(cs="IRONSIDE", hair_color=(0.45, 0.05), base="Jorge", mix=("Bruce", 0.4), height=185,
          body=dict(across_shoulder=48, chest=112, underbust=102, waist=90, hip=99, high_hip=91, muscularity=0.6),

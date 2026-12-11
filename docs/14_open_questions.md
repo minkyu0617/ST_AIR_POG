@@ -764,6 +764,16 @@ UBT가 생성한 `.vsconfig`의 요구 컴포넌트(`Component.Unreal.Ide`, `Com
 | **미결정** | ① 디자인 확인(색·부품·계급 표시) ② 나머지 9명 진행 여부 ③ 게임 반영 방식 — 컷신 전용 정지 메시 / 스켈레탈 의상 ④ 계급 금줄 수를 `DT_Scenario` Rank 와 연결할지 |
 | **영향 문서** | [21 §21.5](21_character_design.md) · 코드 `Tools/metahuman/export_body_mesh.py` · `blender_outfit.py` · `import_outfit.py` · `make_outfit.ps1` · `capture_pilots_mh.py`(FPG_CAP_OUTFIT·FPG_CAP_HIDEHAIR) · 에셋 `/Game/FPG/Characters/Scenario/Outfits/` · 작업 정리 [worklog/2026-12-08_pilot_uniforms_3d](worklog/2026-12-08_pilot_uniforms_3d.md) |
 
+### D-65. 시나리오 인물 잭·제인 — 사용자 시안대로 메타휴먼 + 전술 비행복 + 격납고 렌더 🟡 **시안 · 사용자 확인 대기** (2026-12-11)
+| | |
+|---|---|
+| **문제** | 사용자 "제인이 내가 보낸 이미지와 전혀 달라. 이미지대로 구현해줘." — 시안: 사진풍 어두운 격납고, 잭(30대 중반·185·근육질·짧은 중갈색 머리)·제인(30대 초반·172·날씬·가운데 가르마 웨이브 포니테일), 짙은 청회색 가죽풍 전술 비행복 |
+| **결정** | ① 제인 머리를 D-45 5·6차의 짧은 머리 → **가운데 가르마·옆을 부풀린 웨이브 포니테일**(블렌더 직접 기름, 8만 가닥) ② 잭 머리를 밝은 금발(3차) → **짧은 중갈색, 앞 볼륨** ③ 두 사람 모두 Epic 클라우드 리깅·고해상도 텍스처까지 ④ 비행복은 D-52 세이지·위장 대신 **짙은 청회색 가죽풍 전술 비행복**(`blender_outfit.py` 세트 `tactical`): 스탠드 칼라·지퍼·퀼팅 가슴 패드·분절 팔 패드·G슈트 리브·무릎/정강이 보호대·롱부츠·장갑·등 리브 패드·하네스(잭만 앞 Y·가슴끈·허벅지 끈)·패치(왼가슴 엠블럼—잭은 파란빛, 오른가슴 명찰, 왼팔 LAF 기, 오른팔 엠블럼) ⑤ 촬영은 어두운 격납고 무대(옆 키·차가운 림) 정면·3/4·측면·후면·얼굴 |
+| **근거** | 사용자 시안. 얼굴은 시안 속 배우를 닮게 하지 않음(D-45 원칙) — 나이대·인상·머리·체형·옷만 |
+| **한계** | A 자세(헬멧을 옆구리에 끼는 자세 아님), 비행복은 정지 스태틱 메시·단색 재질, 제인 가르마 부근 두피 비침. 자세한 것은 작업 기록 |
+| **미결정** | ① 얼굴·머리·비행복 디자인 사용자 확인 ② 다른 인물에 전술 비행복 적용 여부 ③ D-52 위장 비행복과의 관계(교체 / 상황별) ④ 포즈·표정 단계 진행 여부 |
+| **영향 문서** | [21](21_character_design.md) (HALO·LANCER 외형 — 확인 뒤 갱신) · 코드 `Tools/metahuman/make_pilots_mh.py` · `blender_hair_halo.py` · `blender_outfit.py` · `capture_pilots_mh.py` · `export_body_mesh.py` · `import_outfit.py` · `make_scenario_v65.ps1` · 그림 `SourceArt/Pilots/Scenario3D/` · 작업 기록 [worklog/2026-12-11_scenario_chars_metahuman](worklog/2026-12-11_scenario_chars_metahuman.md) |
+
 ## 설계 검토 시 확인된 원안의 공백 (요약)
 
 이 프로젝트 설계 과정에서 원 요구사항에 **명시되지 않아 설계자가 판단해 채운 항목**입니다. 의도와 다르면 알려주세요.

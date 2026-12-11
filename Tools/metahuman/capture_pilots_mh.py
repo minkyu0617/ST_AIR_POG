@@ -43,7 +43,7 @@ def log(m):
 # 블렌더로 직접 기른 머리카락 그룸 (2026-12-08 D-45 5차, 사용자 "이미지를 기준으로 직접 그려봐")
 # 프리셋 머리를 뺀(Hair=None) 인물의 빈 Hair 그룸 컴포넌트에 넣음. 바인딩 없이 얼굴 메시 기준 정지 촬영용.
 CUSTOM_GROOMS = {"HALO": "/Game/FPG/Characters/Scenario/Hair/HALO_hair"}
-CUSTOM_HAIR_COLOR = {"HALO": (1.0, 0.0)}   # (멜라닌, 붉은기) — make_pilots_mh.py 의 hair_color 와 같은 값
+CUSTOM_HAIR_COLOR = {"HALO": (0.78, 0.38)}   # (멜라닌, 붉은기) — make_pilots_mh.py 의 hair_color 와 같은 값
 HAIR_MAT = "/MetaHumanCharacter/Materials/MI_Hair"
 
 
@@ -80,7 +80,7 @@ def apply_custom_groom(actor, name):
         # 기본색만 — 옴브레·하이라이트·부분 염색은 끔 (켜 두면 정수리에 붉은 얼룩이 생겼음)
         vals = {"hairMelanin": mel, "hairRedness": red, "RedVariation": 0.0,
                 "Ombre": 0.0, "Highlights": 0.0, "Region": 0.0, "WhiteAmount": 0.0,
-                "TRTSaturation": 0.0, "HairRoughness": 0.5}   # 헬멧처럼 번들거려서 거칠기 올림   # 두 번째 반사광이 붉게 물들던 것 (5차 두 번째 촬영)
+                "TRTSaturation": 0.0, "HairRoughness": 0.42}   # 헬멧처럼 번들거려서 거칠기 올림   # 두 번째 반사광이 붉게 물들던 것 (5차 두 번째 촬영)
         for n, v in vals.items():
             if n in names:
                 mid.set_scalar_parameter_value(n, v)
@@ -176,8 +176,89 @@ def turn_stage(yaw):
         a.set_actor_location_and_rotation(turn_vec(loc, -yaw), unreal.MathLibrary.compose_rotators(rot, unreal.Rotator(0, 0, -yaw)), False, False)
 
 
+STAGE_KIND = os.environ.get("FPG_CAP_STAGE", "").strip().lower()   # hangar = 어두운 격납고 시안 무대 (D-65)
+SHOTS_KIND = os.environ.get("FPG_CAP_SHOTS", "").strip().lower()   # hangar = 얼굴·정면·3/4·측면·후면 (1080p 이상)
+
+
+def dark_mesh(mesh_path, loc, rot, scale, color, rough):
+    a = spawn(unreal.StaticMeshActor, loc, rot)
+    smc = a.static_mesh_component
+    smc.set_static_mesh(unreal.load_asset(mesh_path))
+    a.set_actor_scale3d(scale)
+    base = unreal.load_asset("/Game/FPG/Materials/M_FPG_Surface")
+    if base:
+        mid = smc.create_dynamic_material_instance(0, base)
+        mid.set_vector_parameter_value("Color", unreal.LinearColor(*color, 1.0))
+        mid.set_scalar_parameter_value("Roughness", rough)
+        mid.set_scalar_parameter_value("Specular", 0.35)
+    return a
+
+
+def rect(loc, rot, intensity, color, w=100.0, h=100.0, barn=0.0):
+    a = spawn(unreal.RectLight, loc, rot)
+    c = a.get_component_by_class(unreal.RectLightComponent)
+    c.set_editor_property("intensity", intensity)
+    c.set_editor_property("light_color", unreal.Color(r=color[0], g=color[1], b=color[2], a=255))
+    c.set_editor_property("source_width", w)
+    c.set_editor_property("source_height", h)
+    c.set_editor_property("attenuation_radius", 3000.0)
+    if barn:
+        c.set_editor_property("barn_door_angle", barn)
+        c.set_editor_property("barn_door_length", 40.0)
+    return a
+
+
+def look_rot(frm, to):
+    return unreal.MathLibrary.find_look_at_rotation(frm, to)
+
+
+def setup_hangar():
+    """어두운 격납고 (사용자 시안 D-65): 차가운 청회색 분위기, 옆 키라이트, 뒤 양쪽 차가운 림라이트, 어두운 바닥·뒷벽, 옅은 안개.
+    인물 정면 = 카메라 쪽(+Y). 턴테이블처럼 무대를 돌려 찍으므로 조명은 늘 카메라 기준으로 같음."""
+    tgt = unreal.Vector(0, 0, 120)
+    # 키: 인물 오른쪽 앞 옆 (카메라에서 보면 왼쪽), 약간 차가운 흰색
+    kp = unreal.Vector(-230, 170, 210)
+    rect(kp, look_rot(kp, unreal.Vector(0, 0, 135)), 60.0, (235, 238, 245), 90, 160, 70)
+    # 림: 뒤 양쪽 높게, 차가운 청색
+    for x in (-190, 190):
+        rp = unreal.Vector(x, -230, 230)
+        rect(rp, look_rot(rp, unreal.Vector(0, 0, 130)), 90.0, (175, 198, 240), 40, 200, 35)
+    # 아주 약한 채움 (카메라 반대쪽 옆)
+    fp = unreal.Vector(260, 220, 140)
+    rect(fp, look_rot(fp, tgt), 6.0, (200, 205, 215), 200, 200)
+    # 뒷벽을 위에서 쓸어내리는 차가운 빛 (배경 그라데이션)
+    wp = unreal.Vector(0, -520, 520)
+    rect(wp, look_rot(wp, unreal.Vector(0, -900, 120)), 14.0, (150, 170, 200), 600, 80)
+    sky = spawn(unreal.SkyLight, unreal.Vector(0, 0, 400))
+    sc = sky.get_component_by_class(unreal.SkyLightComponent)
+    sc.set_editor_property("source_type", unreal.SkyLightSourceType.SLS_SPECIFIED_CUBEMAP)
+    cube = unreal.load_asset("/Engine/MapTemplates/Sky/SunsetAmbientCubemap.SunsetAmbientCubemap")
+    if cube:
+        sc.set_editor_property("cubemap", cube)
+    sc.set_editor_property("intensity", 0.08)
+    sc.set_editor_property("light_color", unreal.Color(r=170, g=190, b=230, a=255))
+    sc.recapture_sky()
+    cube_m = "/Engine/BasicShapes/Cube.Cube"
+    dark_mesh("/Engine/BasicShapes/Plane.Plane", unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0), unreal.Vector(60, 60, 1), (0.012, 0.0125, 0.014), 0.8)
+    dark_mesh(cube_m, unreal.Vector(0, -900, 400), unreal.Rotator(0, 0, 0), unreal.Vector(30, 0.2, 8), (0.03, 0.035, 0.045), 0.7)
+    # 뒷벽 세로 기둥 (격납고 구조 느낌)
+    for x in (-420, -140, 140, 420):
+        dark_mesh(cube_m, unreal.Vector(x, -860, 400), unreal.Rotator(0, 0, 0), unreal.Vector(0.4, 0.4, 8), (0.012, 0.013, 0.016), 0.5)
+    fog = spawn(unreal.ExponentialHeightFog, unreal.Vector(0, 0, 0))
+    fc = fog.get_component_by_class(unreal.ExponentialHeightFogComponent)
+    fc.set_editor_property("fog_density", 0.006)
+    fc.set_editor_property("fog_inscattering_luminance", unreal.LinearColor(0.02, 0.03, 0.05, 1.0)) if hasattr(fc, "fog_inscattering_luminance") else None
+    try:
+        fc.set_editor_property("fog_inscattering_color", unreal.LinearColor(0.02, 0.03, 0.05, 1.0))
+    except Exception as e:
+        log(f"fog color {e}")
+
+
 def setup_stage():
     # 빈 맵은 명령줄로 엽니다 (/Engine/Maps/Entry). 파이썬 new_level 은 이 흐름에서 에디터를 크래시시켰음
+    if STAGE_KIND == "hangar":
+        setup_hangar()
+        return capture_actor()
     # 3점 조명 + 약한 하늘광, 어두운 회색 배경판
     key = spawn(unreal.RectLight, unreal.Vector(220, 160, 230), unreal.Rotator(0, -20, -145))
     kc = key.get_component_by_class(unreal.RectLightComponent)
@@ -211,6 +292,10 @@ def setup_stage():
     mat = unreal.load_asset("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")
     if mat:
         floor.static_mesh_component.set_material(0, mat)
+    return capture_actor()
+
+
+def capture_actor():
     cap = spawn(unreal.SceneCapture2D, unreal.Vector(0, 300, 160), unreal.Rotator(0, 0, -90))
     cc = cap.capture_component2d
     cc.set_editor_property("capture_every_frame", False)
@@ -268,6 +353,11 @@ def kind_done(runner):
 class Runner:
     def __init__(self):
         self.items = targets()
+        # 리깅한 캐릭터는 틱 콜백 안에서 편집을 열면 에디터가 죽음 (D-65, export_body_mesh.py 참고) → 첫 인물은 지금 엶
+        if self.items:
+            ch0 = unreal.load_asset(self.items[0][1])
+            if ch0 is not None and not SUB.is_object_added_for_editing(ch0):
+                log(f"pre-open edit {SUB.try_add_object_to_edit(ch0)}")
         self.i = 0
         self.state = "warmup"
         self.t = time.time()
@@ -326,7 +416,7 @@ class Runner:
             self.ch = unreal.load_asset(path)
             if self.ch is None:
                 raise RuntimeError(f"{name}: 에셋 없음 {path}")
-            if not SUB.try_add_object_to_edit(self.ch):
+            if not SUB.is_object_added_for_editing(self.ch) and not SUB.try_add_object_to_edit(self.ch):
                 raise RuntimeError(f"{name}: 편집 열기 실패")
             self.actor = SUB.spawn_meta_human_actor(self.ch, True)
             # 머리카락·눈썹·의상은 미리보기 조립을 돌려야 액터에 붙음
@@ -360,7 +450,16 @@ class Runner:
                    f" vis={c.is_visible()}]" if isinstance(c, unreal.GroomComponent) else "")
                 for c in comps))
             self.shots = [(name, "face", unreal.Vector(head.x, head.y, head.z - 2), 95, 30, 1024, 1024)]
-            if TURN > 0:   # 전신을 돌려 가며 — 액터를 돌리고 카메라는 그대로 (2026-12-08 4차: 상반신 → 전신, 체형 확인용)
+            if SHOTS_KIND == "hangar":
+                # 1080p 이상: 전신 1200x2000 (가로 FOV 22도 → 세로 약 36도, 거리 330cm 면 2.1m 높이가 들어감)
+                mid = unreal.Vector(head.x, head.y, (head.z + 8) / 2.0)
+                self.shots = [(name, "hangar_face", unreal.Vector(head.x, head.y, head.z - 3), 105, 22, 1600, 1600, 0.0, 2.0),
+                              (name, "hangar_face_q34", unreal.Vector(head.x, head.y, head.z - 3), 105, 22, 1600, 1600, 30.0, 2.0),
+                              (name, "hangar_front", mid, 345, 22, 1200, 2000, 0.0, 3.0),
+                              (name, "hangar_q34", mid, 345, 22, 1200, 2000, 35.0, 3.0),
+                              (name, "hangar_side", mid, 345, 22, 1200, 2000, 90.0, 3.0),
+                              (name, "hangar_back", mid, 345, 22, 1200, 2000, 180.0, 3.0)]
+            elif TURN > 0:   # 전신을 돌려 가며 — 액터를 돌리고 카메라는 그대로 (2026-12-08 4차: 상반신 → 전신, 체형 확인용)
                 mid = unreal.Vector(head.x, head.y, (head.z + 10) / 2.0)
                 self.shots = [(name, f"turn_p{pi}_{k:02d}", mid, 290, 35, 960, 1200, 360.0 * k / TURN, pt)
                               for pi, pt in enumerate(PITCHES) for k in range(TURN)]

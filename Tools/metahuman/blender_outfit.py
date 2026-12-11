@@ -125,6 +125,9 @@ bpy.ops.import_scene.fbx(filepath=FACE_FBX)
 
 
 def bake_world(o):
+    # 리깅(클라우드)한 얼굴 메시는 셰이프 키가 수백 개 — 키를 두면 transform 이 기본 키에 안 먹어 얼굴이 cm 크기로 남음 (D-65)
+    if o.data.shape_keys:
+        o.shape_key_clear()
     o.data.transform(o.matrix_world)
     o.parent = None
     o.matrix_world = Matrix.Identity(4)
@@ -1263,7 +1266,390 @@ def build_cap():
         flat("cap_star", m @ Matrix.Translation((0, 0.004, 0.0015)), [star(0.009)], "gold", 0, 0.0015)
 
 
-{"flight": build_flight, "ground": build_ground, "dress": build_dress}[SET]()
+# ---------------------------------------------------------------- 전술 비행복 (tactical) — D-65, 2026-12-11 사용자 시안
+# 짙은 청회색·차콜 가죽풍 원피스. 스탠드 칼라·중앙 지퍼·가슴 패널 솔기와 퀼팅 패드·왼가슴 엠블럼·오른가슴 명찰·왼팔 국기·오른팔 엠블럼,
+# 허리 벨트·분절 팔 패드·허벅지 G슈트 패드·큰 무릎 보호대·정강이 패드·검은 롱부츠·검은 가죽 장갑, 등에 세로 리브 등 패드와 하네스.
+# 잭(LANCER)은 앞 Y 하네스·가슴 가로끈·허벅지 끈까지, 제인(HALO)은 앞이 깔끔(앞 하네스 없음). 헬멧(짙은 쉘·검은 바이저)은 손 옆에 듦.
+# 몸은 메타휴먼 A 자세 그대로 (헬멧을 옆구리에 끼는 자세는 리깅·포즈 단계 몫).
+PAL.update({
+    "txsuit": ("#2A3038", 0.62, 0.0),     # 짙은 청회색 가죽
+    "txpad": ("#343B44", 0.6, 0.0),       # 퀼팅·리브 패드 (조금 밝게)
+    "txseam": ("#121519", 0.8, 0.0),      # 솔기 홈
+    "txstrap": ("#15171A", 0.75, 0.0),    # 하네스·벨트 웨빙
+    "txhard": ("#23272C", 0.38, 0.0),     # 무릎·정강이 보호대 (단단한 쉘)
+    "txboot": ("#0E0F11", 0.5, 0.0),
+    "txsole": ("#070708", 0.9, 0.0),
+    "txglove": ("#101113", 0.42, 0.0),
+    "txhelmet": ("#2B3038", 0.42, 0.0),
+    "txvisor": ("#040506", 0.04, 0.4),
+    "txglow": ("#3A8DFF", 0.3, 0.0),      # 잭 왼가슴 엠블럼 파란빛 (언리얼에서 Emissive)
+    "txbuckle": ("#5C636B", 0.3, 0.9),
+})
+EMISSIVE = {"txglow": 6.0}
+
+
+def J(name):
+    """언리얼 소켓 위치(cm, 정면 +Y) → 블렌더 몸 좌표(m, 정면 -Y)."""
+    with open(_bj, encoding="utf-8") as f:
+        s = json.load(f)["sockets"].get(name)
+    return Vector((s[0] / 100, -s[1] / 100, s[2] / 100)) if s else None
+
+
+def seg_t(p, a, b):
+    ab = b - a
+    t = (p - a).dot(ab) / max(ab.length_squared, 1e-9)
+    q = a + ab * max(0.0, min(1.0, t))
+    return t, (p - q)
+
+
+def sstep(e0, e1, x):
+    t = max(0.0, min(1.0, (x - e0) / (e1 - e0)))
+    return t * t * (3 - 2 * t)
+
+
+def band_(d, w, soft=0.003):
+    return 1 - sstep(w / 2 - soft, w / 2, abs(d))
+
+
+def build_tactical():
+    jack = NAME == "LANCER"
+    sideL = "l" if LEFT > 0 else "r"
+    pel, sp3, sp5, nk = J("pelvis"), J("spine_03"), J("spine_05"), L["neck_01"]
+    arms = {}
+    for s in ("l", "r"):
+        arms[s] = (J(f"upperarm_{s}"), J(f"lowerarm_{s}"), J(f"hand_{s}"), J(f"thigh_{s}"), J(f"calf_{s}"), J(f"foot_{s}"))
+    belt_z = pel.z + 0.075
+    chest_z = sp5.z
+    knee_z = sum(arms[s][4].z for s in arms) / 2
+    log(f"tactical belt {belt_z:.3f} chest {chest_z:.3f} knee {knee_z:.3f}")
+
+    suit = make_suit(0.011)
+    suit.data.materials.clear()
+    for k in ("txsuit", "txpad", "txseam"):
+        suit.data.materials.append(mat(k))
+    finish(suit, 0.0, 1)
+    me = suit.data
+    n = len(me.vertices)
+    disp = [0.0] * n
+    cls = [0] * n   # 0 suit 1 pad 2 seam
+    for i, v in enumerate(me.vertices):
+        p, nr = v.co, v.normal
+        d = 0.0
+        pad = 0.0
+        seam = 0.0
+        front = -nr.y
+        back = nr.y
+        ax = abs(p.x)
+        torso = CAT_NEAR(p) == "torso"
+        # 가슴 패드 (가로 퀼팅) + 테두리 솔기
+        if torso and front > 0.2:
+            z0, z1 = chest_z - 0.16, chest_z + 0.035
+            for s in (1, -1):
+                cx = 0.085 * s
+                m = (1 - sstep(0.055, 0.07, abs(p.x - cx))) * sstep(z0, z0 + 0.012, p.z) * (1 - sstep(z1 - 0.012, z1, p.z))
+                if m > 0:
+                    q = 0.5 + 0.5 * math.cos((p.z - z0) / 0.03 * 2 * math.pi)
+                    d += m * (0.005 + 0.005 * q)
+                    pad = max(pad, m)
+                    seam = max(seam, m * (1 - q) * 0.0)
+            # 패드 둘레 솔기 (네모 테두리)
+            for s in (1, -1):
+                cx = 0.085 * s
+                inx = abs(p.x - cx) < 0.075
+                inz = z0 - 0.006 < p.z < z1 + 0.006
+                if inz and abs(abs(p.x - cx) - 0.072) < 0.005:
+                    seam = 1.0
+                if inx and (abs(p.z - (z0 - 0.004)) < 0.005 or abs(p.z - (z1 + 0.004)) < 0.005):
+                    seam = 1.0
+            # 어깨 요크 솔기, 배 패널 가로 솔기 두 줄
+            if abs(p.z - (chest_z + 0.07)) < 0.005:
+                seam = 1.0
+            if belt_z + 0.03 < p.z < chest_z - 0.17:
+                for zz in (belt_z + 0.07, belt_z + 0.14):
+                    if abs(p.z - zz) < 0.005 and ax < 0.13:
+                        seam = 1.0
+                if ax < 0.11:
+                    d += 0.0025
+            # 중앙 지퍼 홈
+            if ax < 0.006 and belt_z - 0.12 < p.z < nk.z:
+                d -= 0.002
+        # 등 패드 — 세로 리브
+        if torso and back > 0.25:
+            m = (1 - sstep(0.12, 0.14, ax)) * sstep(belt_z + 0.06, belt_z + 0.1, p.z) * (1 - sstep(chest_z + 0.0, chest_z + 0.04, p.z))
+            if m > 0:
+                rib = 0.5 + 0.5 * math.cos(p.x / 0.05 * 2 * math.pi)
+                d += m * (0.010 + 0.012 * rib)
+                pad = max(pad, m)
+        # 옆 솔기
+        # 팔: 어깨 캡 + 분절 패드, 아래팔 패드
+        for s in ("l", "r"):
+            ua, la, hd = arms[s][0], arms[s][1], arms[s][2]
+            if (p.x > 0) != (ua.x > 0) or ax < 0.12:
+                continue
+            t, r = seg_t(p, ua, la)
+            out = Vector((r.x, 0, r.z)).normalized() if r.length > 1e-5 else Vector()
+            outer = out.dot(Vector((math.copysign(1, ua.x), 0, 0.6)).normalized())
+            if -0.05 < t < 0.62 and outer > -0.1:
+                m = sstep(-0.1, 0.25, outer) * (1 - sstep(0.55, 0.62, t))
+                segp = (t + 0.05) / 0.2
+                q = abs((segp % 1.0) - 0.5) * 2   # 0 가운데, 1 경계
+                d += m * (0.008 * (1 - q ** 4))
+                pad = max(pad, m)
+            t2, r2 = seg_t(p, la, hd)
+            out2 = Vector((r2.x, 0, r2.z)).normalized() if r2.length > 1e-5 else Vector()
+            outer2 = out2.dot(Vector((math.copysign(1, ua.x), 0, 0.6)).normalized())
+            if 0.12 < t2 < 0.72 and outer2 > -0.2:
+                m = sstep(-0.2, 0.2, outer2) * sstep(0.12, 0.18, t2) * (1 - sstep(0.66, 0.72, t2))
+                q = abs((((t2 - 0.12) / 0.15) % 1.0) - 0.5) * 2
+                d += m * 0.0055 * (1 - q ** 4)
+                pad = max(pad, m)
+            # 팔꿈치 덧댐
+            if (p - la).length < 0.055 and r2.y > -0.01:
+                d += 0.004 * (1 - (p - la).length / 0.055)
+        # 다리: 허벅지 G슈트 리브 (앞·바깥)
+        for s in ("l", "r"):
+            th, cf = arms[s][3], arms[s][4]
+            if (p.x > 0) != (th.x > 0) or torso:
+                continue
+            t, r = seg_t(p, th, cf)
+            if 0.22 < t < 0.84:
+                out = Vector((r.x * math.copysign(1, th.x), -r.y, 0)).normalized() if r.length > 1e-5 else Vector()
+                fo = out.dot(Vector((0.55, 0.85, 0)).normalized())
+                m = sstep(-0.35, 0.1, fo) * sstep(0.22, 0.3, t) * (1 - sstep(0.78, 0.84, t))
+                if m > 0:
+                    q = 0.5 + 0.5 * math.cos(t * (th - cf).length / 0.032 * 2 * math.pi)
+                    d += m * (0.006 + 0.004 * q)
+                    pad = max(pad, m)
+        disp[i] = d
+        cls[i] = 1 if pad > 0.45 else 0   # 솔기 재질은 계단처럼 끊겨 보여 뺌 — 패드 높낮이로 경계가 보임
+    # 변위·방향을 이웃끼리 고르게 (1차 시험: 껍질 법선이 들쭉날쭉해 등 패드·팔 패드가 구겨진 종이처럼 됐음)
+    nb = [[] for _ in range(n)]
+    for e in me.edges:
+        a, b = e.vertices
+        nb[a].append(b)
+        nb[b].append(a)
+    nrm = [v.normal.copy() for v in me.vertices]
+    for _ in range(6):
+        nrm = [(nrm[i] * 2 + sum((nrm[j] for j in nb[i]), Vector())).normalized() if nb[i] else nrm[i] for i in range(n)]
+    for _ in range(1):
+        disp = [(disp[i] * 2 + sum(disp[j] for j in nb[i])) / (2 + len(nb[i])) for i in range(n)]
+    for i, v in enumerate(me.vertices):
+        v.co = v.co + nrm[i] * disp[i]
+    for poly in me.polygons:
+        c = [cls[k] for k in poly.vertices]
+        poly.material_index = 2 if c.count(2) >= 2 else (1 if c.count(1) * 2 >= len(c) else 0)
+    me.update()
+    suit_collar(suit, nk, h=0.038)   # 두께를 주기 전 (열린 목둘레 가장자리가 있어야 함)
+    finish(suit, 0.003, 0)
+    sb = bvh_of(suit)
+
+    zipper(sb, nk.z - 0.04, belt_z - 0.13, "txstrap")
+
+    # 장갑 (손목까지, 소매 끝 커프)
+    gl = shell("gloves", lambda i, p, c: c == "hand" or (c == "arm" and (near(p, L["hand_l"], 0.11) or near(p, L["hand_r"], 0.11))),
+               0.005, "txglove", smooth=3, clear=0.0035)
+    finish(gl, 0.002, 1)
+    # 롱부츠 (무릎 아래까지)
+    boots(off=0.02, top=knee_z - 0.075, key="txboot")
+
+    # 무릎 보호대 — 큰 단단한 쉘 (앞쪽)
+    for s in ("l", "r"):
+        K = arms[s][4]
+        kp = shell(f"knee_{s}", lambda i, p, c, K=K: c == "leg" and (p - K).length < 0.085 and p.y < K.y + 0.01,
+                   0.034, "txhard", smooth=6, clear=0.03)
+        finish(kp, 0.008, 1)
+        # 정강이 보호대 (부츠 위 앞쪽 판)
+        F_ = arms[s][5]
+        sh = shell(f"shin_{s}", lambda i, p, c, K=K, F_=F_: c in ("leg", "foot") and F_.z + 0.09 < p.z < K.z - 0.09
+                   and p.y < seg_point(K, F_, p.z).y - 0.02, 0.036, "txhard", smooth=6, clear=0.032)
+        finish(sh, 0.006, 1)
+
+    # 벨트 + 버클
+    wc = slice_center("torso", belt_z)
+    wp, wn = ring_pts(sb, wc, lambda a: belt_z, n=56, off=0.003, radius=0.27)   # 0.5 면 A 자세 손에 걸림
+    ribbon("belt", wp, wn, 0.048, 0.006, "txstrap", closed=True)
+    p, nrm_ = front_pt(sb, 0.0, belt_z, 0.009)
+    if p:
+        box("belt_buckle", frame(p, nrm_), 0.065, 0.05, 0.008, "txbuckle", 0.002)
+
+    # 하네스 — 등: 어깨에서 내려와 허리 가운데로 모이는 V, 앞(잭만): 어깨 → 가슴 → 벨트 Y 와 가슴 가로끈, 허벅지 끈
+    sh_z = J(f"clavicle_{sideL}").z + 0.04
+    for side in (1, -1):
+        pts, nrms = [], []
+        for k in range(20):
+            t = k / 19
+            z = (sh_z - 0.02) + (belt_z + 0.02 - (sh_z - 0.02)) * t
+            x = side * (0.10 - 0.07 * t)
+            pp, nn = front_pt(sb, x, z, 0.004, back=True)
+            if pp:
+                pts.append(pp)
+                nrms.append(nn)
+        ribbon(f"harness_back_{side}", pts, nrms, 0.04, 0.006, "txstrap")
+        if jack:
+            pts, nrms = [], []
+            for k in range(9):   # 어깨 위 (뒤 → 앞)
+                y = 0.07 - 0.14 * k / 8
+                loc, nr = hit(sb, (0.115 * side, y, 2.3), (0, 0, -1))
+                if loc:
+                    pts.append(loc + nr * 0.004)
+                    nrms.append(nr)
+            for k in range(20):
+                t = k / 19
+                z = (sh_z - 0.03) + (belt_z + 0.01 - (sh_z - 0.03)) * t
+                x = side * (0.12 - 0.015 * math.sin(t * math.pi) + 0.005 * t)
+                pp, nn = front_pt(sb, x, z, 0.005)
+                if pp:
+                    pts.append(pp)
+                    nrms.append(nn)
+            ribbon(f"harness_front_{side}", pts, nrms, 0.042, 0.006, "txstrap")
+            # 허벅지 끈
+            sk = "l" if (arms["l"][3].x > 0) == (side > 0) else "r"
+            th, cf = arms[sk][3], arms[sk][4]
+            lz = th.z - (th.z - cf.z) * 0.22
+            tc = slice_center("leg", lz, side)
+            lp, ln = ring_pts(sb, tc, lambda a, lz=lz: lz + 0.025 * math.sin(a), n=44, off=0.004, radius=0.13)
+            ribbon(f"legloop_{side}", lp, ln, 0.04, 0.006, "txstrap", closed=True)
+            pp, nn = front_pt(sb, 0.085 * side, belt_z - 0.02, 0.012)
+            if pp:
+                box("harness_buckle", frame(pp, nn), 0.045, 0.04, 0.008, "txbuckle", 0.002)
+    if jack:
+        cz = chest_z - 0.11
+        pts, nrms = [], []
+        for k in range(16):
+            pp, nn = front_pt(sb, -0.12 + 0.24 * k / 15, cz, 0.012)
+            if pp:
+                pts.append(pp)
+                nrms.append(nn)
+        ribbon("chest_strap", pts, nrms, 0.032, 0.005, "txstrap")
+        pp, nn = front_pt(sb, 0.0, cz, 0.017)
+        if pp:
+            box("chest_buckle", frame(pp, nn), 0.05, 0.042, 0.008, "txbuckle", 0.002)
+
+    # 패치: 왼가슴 엠블럼(잭은 파란빛 테두리), 오른가슴 명찰, 왼팔 국기, 오른팔 엠블럼
+    px = 0.058 if jack else 0.085   # 잭은 앞 하네스(x 0.12) 안쪽으로
+    pp, nn = front_pt(sb, px * LEFT, chest_z - 0.02, 0.006)
+    if pp:
+        m = frame(pp, nn)
+        make_patch("squadron", m, 0.75 if jack else 0.85)
+        if jack:
+            ring = disc(0.033)
+            inner = disc(0.027)
+            for k in range(len(ring)):
+                j = (k + 1) % len(ring)
+                flat("glow_rim", m, [[ring[k], ring[j], inner[j], inner[k]]], "txglow", 0.0028, 0.0008)
+    if jack:
+        p2, n2 = front_pt(sb, -0.058 * LEFT, chest_z - 0.02, 0.003)
+        if p2:
+            m2 = frame(p2, n2)
+            box("tag", m2, 0.075, 0.026, 0.004, "tag", 0.0015)
+            text_obj("tagtext", NAME, m2 @ Matrix.Translation((0, 0, 0.004)), 0.0135, "tagtext")
+    else:
+        name_tag(sb, -1, chest_z - 0.02, w=0.095, h=0.03)
+    patch_on(sb, 1, "flag")
+    patch_on(sb, -1, "squadron")
+    tactical_helmet(-LEFT if jack else LEFT)
+
+
+def suit_collar(suit, nk, h=0.038):
+    """스탠드 칼라 — 비행복 목둘레 가장자리를 그대로 따라 위로 세움 (얼굴 메시로 고리를 잡으면 턱·가슴 쪽에 걸려 앞이 넓은 판이 됐음)."""
+    me = suit.data
+    edge_count = {}
+    for poly in me.polygons:
+        vs = list(poly.vertices)
+        for a, b in zip(vs, vs[1:] + vs[:1]):
+            k = (min(a, b), max(a, b))
+            edge_count[k] = edge_count.get(k, 0) + 1
+    bverts = {v for k, c in edge_count.items() if c == 1 for v in k}
+    pts = [me.vertices[i].co.copy() for i in bverts
+           if me.vertices[i].co.z > nk.z - 0.09 and math.hypot(me.vertices[i].co.x, me.vertices[i].co.y - nk.y) < 0.13]
+    if len(pts) < 12:
+        log(f"collar: 목둘레 가장자리 점 부족 {len(pts)}")
+        return
+    N = 64
+    ring = []
+    for k in range(N):
+        a = 2 * math.pi * k / N
+        sel = [p for p in pts if abs(((math.atan2(p.y - nk.y, p.x) - a + math.pi) % (2 * math.pi)) - math.pi) < math.pi / N * 1.5]
+        if sel:
+            ring.append(max(sel, key=lambda p: p.z))   # 같은 방향에서 가장 위 (안쪽 겹 대신 바깥 가장자리)
+    # 고르게
+    for _ in range(3):
+        ring = [(ring[i - 1] + ring[i] * 2 + ring[(i + 1) % len(ring)]) / 4 for i in range(len(ring))]
+    bm = bmesh.new()
+    lo, hi = [], []
+    for p in ring:
+        inward = Vector((nk.x - p.x, nk.y - p.y, 0))
+        inward = inward.normalized() if inward.length > 1e-5 else Vector()
+        lo.append(bm.verts.new(p - Vector((0, 0, 0.006))))
+        hi.append(bm.verts.new(p + Vector((0, 0, h)) + inward * 0.008))
+    n = len(ring)
+    for i in range(n):
+        j = (i + 1) % n
+        bm.faces.new((lo[i], lo[j], hi[j], hi[i]))
+    o = new_obj("collar", bm, ["txsuit"])
+    finish(o, 0.005, 1)
+
+
+def seg_point(a, b, z):
+    t = (z - a.z) / ((b.z - a.z) or 1e-6)
+    return a.lerp(b, max(0.0, min(1.0, t)))
+
+
+_CAT_KD = None
+
+
+def CAT_NEAR(p):
+    """옷 껍질 점 → 가장 가까운 몸 점의 부위."""
+    global _CAT_KD
+    if _CAT_KD is None:
+        from mathutils.kdtree import KDTree
+        _CAT_KD = KDTree(len(POS))
+        for i, q in enumerate(POS):
+            _CAT_KD.insert(q, i)
+        _CAT_KD.balance()
+    return CAT[_CAT_KD.find(p)[1]]
+
+
+def tactical_helmet(hold_x):
+    """짙은 쉘 + 검은 바이저 헬멧을 머리 둘레로 만든 뒤 손(hold_x 쪽) 옆으로 옮김."""
+    hc = Vector((0.0, 0.012, HEAD_TOP - 0.135))
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=72, v_segments=44, radius=1.0)
+    for v in bm.verts:
+        d = v.co.normalized()
+        loc, nrm = hit(FACE_BVH, hc + d * 0.5, -d)
+        r = (loc - hc).length if loc else 0.12
+        v.co = hc + d * (r + 0.024)
+    for _ in range(30):
+        bmesh.ops.smooth_vert(bm, verts=bm.verts, factor=0.5, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+    dele = []
+    for v in bm.verts:
+        d = (v.co - hc).normalized()
+        fr = sstep(0.35, -0.2, d.y)   # 앞쪽일수록 1 (턱 아래 열림)
+        if v.co.z < hc.z - 0.125 + 0.05 * fr:
+            dele.append(v)
+    bmesh.ops.delete(bm, geom=dele, context="VERTS")
+    h = new_obj("helmet", bm, ["txhelmet", "txvisor"])
+    for poly in h.data.polygons:
+        c = poly.center
+        d = (c - hc).normalized()
+        if d.y < -0.45 and hc.z - 0.07 < c.z < hc.z + 0.045 and abs(d.x) < 0.72:
+            poly.material_index = 1
+    # 바이저 면을 조금 앞으로
+    vis = {k for poly in h.data.polygons if poly.material_index == 1 for k in poly.vertices}
+    for k in vis:
+        v = h.data.vertices[k]
+        v.co = v.co + (v.co - hc).normalized() * 0.006
+    finish(h, 0.006, 1)
+    # 손 옆으로: 바이저가 앞(약간 바깥)을 보게, 손이 헬멧 윗면에 얹히게
+    hand = L["hand_l"] if hold_x * LEFT > 0 else L["hand_r"]
+    tgt = hand + Vector((0.035 * math.copysign(1, hand.x), -0.01, -0.135))
+    rot = Matrix.Rotation(math.radians(18 * math.copysign(1, hand.x)), 4, "Z")
+    h.data.transform(Matrix.Translation(tgt) @ rot @ Matrix.Translation(-hc))
+    log(f"helmet at {tuple(round(c, 3) for c in tgt)}")
+
+
+{"flight": build_flight, "ground": build_ground, "dress": build_dress, "tactical": build_tactical}[SET]()
 
 # ---------------------------------------------------------------- 내보내기
 for o in OUT_OBJS:
@@ -1278,7 +1664,8 @@ bpy.ops.export_scene.fbx(filepath=fbx, use_selection=True, object_types={"MESH"}
 used = sorted({s.material.name[2:] for o in OUT_OBJS for s in o.material_slots if s.material})
 with open(os.path.join(OUT, f"{NAME}_{SET}_{TEAM}_mats.json"), "w", encoding="utf-8") as f:
     json.dump({f"M_{k}": dict({"color": lin(PAL[k][0]), "roughness": PAL[k][1], "metallic": PAL[k][2]},
-                             **({"camo": [lin(h) for h in CAMO[k][0]], "cell": CAMO[k][1], "blob": CAMO[k][2]} if k in CAMO else {}))
+                             **({"camo": [lin(h) for h in CAMO[k][0]], "cell": CAMO[k][1], "blob": CAMO[k][2]} if k in CAMO else {}),
+                             **({"emissive": globals().get("EMISSIVE", {})[k]} if k in globals().get("EMISSIVE", {}) else {}))
                for k in used}, f, indent=1)
 log(f"wrote {fbx} objects={len(OUT_OBJS)} mats={used}")
 # 언리얼용: 한 메시로 합쳐 내보냄 (조각마다 스태틱 메시 에셋이 생기지 않게). 재질 슬롯 이름 M_<키> 는 그대로.

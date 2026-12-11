@@ -1,4 +1,4 @@
-"""
+﻿"""
 메타휴먼 인물의 몸·얼굴 메시를 FBX 로 뽑기 — 블렌더에서 비행복·제복을 몸에 맞춰 만드는 바탕 (2026-12-08, D-52).
 사용: Tools/metahuman/make_outfit.ps1 -Step Export  (또는 에디터에서 py Tools/metahuman/export_body_mesh.py)
   환경 변수 FPG_MH_BODY=/Game/FPG/Characters/Scenario/MHC_LANCER (기본), FPG_MH_QUIT=1 이면 끝나고 닫음
@@ -37,6 +37,13 @@ def export(mesh, fn):
     return fn if ok else f"export failed {[str(e) for e in task.errors]}"
 
 
+# 리깅(클라우드)을 마친 캐릭터는 편집을 열 때 DNA 를 Interchange 로 가져오는데, 슬레이트 틱 콜백 안에서 열면
+# "Null assigned to TNotNull" 로 에디터가 죽었음 (2026-12-11 D-65) → 스크립트 시작(-ExecCmds) 때 바로 엶
+PRE_CH = unreal.load_asset(path)
+PRE_OK = PRE_CH is not None and (SUB.is_object_added_for_editing(PRE_CH) or SUB.try_add_object_to_edit(PRE_CH))
+log(f"pre-open edit {PRE_OK}")
+
+
 class Runner:
     def __init__(self):
         self.t = 0.0
@@ -44,12 +51,19 @@ class Runner:
         self.h = unreal.register_slate_post_tick_callback(self.tick)
 
     def tick(self, dt):
+        # 메타휴먼 조립(assemble_for_preview)이 안에서 슬레이트를 돌려 이 콜백이 다시 불림 → 재진입 막기
+        # (막지 않으면 조립이 수백 번 겹쳐 불려 메모리가 바닥났음, 2026-12-11 D-65)
+        if getattr(self, "busy", False):
+            return
+        self.busy = True
         try:
             self._tick(dt)
         except Exception as e:
             unreal.log_error(f"FPG BODY: {e}")
             self.state = "end"
             self.finish()
+        finally:
+            self.busy = False
 
     def finish(self):
         unreal.unregister_slate_post_tick_callback(self.h)
