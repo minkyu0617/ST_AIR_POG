@@ -6,11 +6,13 @@
 #include "Core/Services/FPGDataRegistry.h"
 #include "Core/Types/FPGDataRowTypes.h"
 #include "Flight/FPGAircraftPawn.h"
+#include "Gameplay/FPGAllyView.h"
 #include "Gameplay/FPGItemRules.h"
 #include "Gameplay/FPGMatchFlow.h"
 #include "Gameplay/FPGTeamMatchDirector.h"
 #include "Items/FPGItemVisuals.h"
 #include "Modes/FPGFrontEndGameMode.h"
+#include "Net/FPGRoomSubsystem.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -19,6 +21,8 @@
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
 #include "Components/ProgressBar.h"
 #include "Components/SizeBox.h"
 #include "Components/Spacer.h"
@@ -28,6 +32,7 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Components/WidgetSwitcher.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Misc/CommandLine.h"
@@ -104,6 +109,21 @@ namespace
 // ─────────────────────────────────────────────────────────────
 // 경기 중 판 정보
 // ─────────────────────────────────────────────────────────────
+
+namespace
+{
+	/** 아군 시점 창 크기 (px, 16:9) — UX 상수. */
+	constexpr float AllyFeedW = 480.f;
+	constexpr float AllyFeedH = 270.f;
+
+	/** "KAI · 정찰" — 참가자 이름 + 역할 짧은 이름. */
+	FString AllyLabel(const UObject* Ctx, const AFPGTeamMatchDirector::FMember& Mb)
+	{
+		const UFPGDataRegistry* Reg = FPGItems::Registry(Ctx);
+		const FFPGTeamRoleRow* Role = Reg && !Mb.RoleId.IsNone() ? Reg->FindTeamRole(Mb.RoleId) : nullptr;
+		return Role ? FString::Printf(TEXT("%s · %s"), *Mb.Name, *Role->Short) : Mb.Name;
+	}
+}
 
 AFPGTeamMatchDirector* UFPGTeamHudWidget::Director() const
 {
@@ -260,16 +280,102 @@ void UFPGTeamHudWidget::BuildTree()
 
 	// ── 관전 ──
 	{
+		UVerticalBox* V = T->ConstructWidget<UVerticalBox>();
 		UTextBlock* Spec = MakeDynText([this]()
 		{
 			const AFPGTeamMatchDirector* D = Director();
 			const AFPGAircraftPawn* P = D ? D->GetSpectateTarget() : nullptr;
 			const FString Name = P && P->Tags.Num() ? P->Tags[0].ToString() : FString(TEXT("-"));
+			if (D && D->IsSpectator())
+			{
+				// 관전자 (D-62) — 누구를 보고 있는지 팀 이름과 함께
+				const int32 i = D->GetSpectateIndex();
+				const AFPGTeamMatchDirector::FMember* Mb = D->GetMembers().IsValidIndex(i) ? &D->GetMembers()[i] : nullptr;
+				const FFPGTeamRoleRow* Role = nullptr;
+				if (const UFPGDataRegistry* Reg = FPGItems::Registry(this); Reg && Mb && !Mb->RoleId.IsNone()) { Role = Reg->FindTeamRole(Mb->RoleId); }
+				return FText::Format(LOCTEXT("Spectator", "관전 중 · {0} {1}{2}"), Mb ? D->GetTeamName(Mb->Team) : FText::GetEmpty(),
+					FText::FromString(Mb ? Mb->Name : Name), Role ? FText::Format(LOCTEXT("SpecRole", " · {0}"), FText::FromString(Role->Short)) : FText::GetEmpty());
+			}
 			return FText::Format(LOCTEXT("Spectate", "격추됨 — 아군 {0} 관전 중 · 다음 판에 다시 출격합니다"), FText::FromString(Name));
 		}, Font(22.f, "Bold"), Ink());
-		SpectatePanel = MakePlate(T, Spec, FMargin(24.f, 10.f), PlateDeep(), 12.f);
+		Spec->SetJustification(ETextJustify::Center);
+		V->AddChildToVerticalBox(Spec)->SetHorizontalAlignment(HAlign_Center);
+		UTextBlock* Keys = MakeDynText([this]()
+		{
+			const AFPGTeamMatchDirector* D = Director();
+			if (!D || !D->IsSpectator()) { return FText::GetEmpty(); }
+			return FText::Format(LOCTEXT("SpecKeys", "← → 기체 바꾸기  ·  ↑ ↓ 상대 팀으로  ·  관전석 {0}/{1}"),
+				FText::AsNumber(D->GetSpectatorCount()), FText::AsNumber(UFPGRoomSubsystem::MaxSpectators));
+		}, Font(18.f), InkSub());
+		Keys->SetJustification(ETextJustify::Center);
+		V->AddChildToVerticalBox(Keys)->SetHorizontalAlignment(HAlign_Center);
+		SpectatePanel = MakePlate(T, V, FMargin(24.f, 10.f), PlateDeep(), 12.f);
+		SpectateBorder = Cast<UBorder>(SpectatePanel);
+		SpectateKeys = Keys;
 		Pin(Root, SpectatePanel, FVector2D(0.5f, 0.70f));
 	}
+
+	// ── 아군 시점 (D-63) — 오른쪽 가운데 작은 창(숫자 키로 연 아군 시점). 번호는 왼쪽 아군 현황(D-53) 칸에 ──
+	{
+		UVerticalBox* Col = T->ConstructWidget<UVerticalBox>();
+
+		// 창: 제목 줄 + 렌더 타깃 그림 (+ 격추됨)
+		UVerticalBox* FeedV = T->ConstructWidget<UVerticalBox>();
+		UTextBlock* FeedTitle = MakeDynText([this]()
+		{
+			const AFPGTeamMatchDirector* D = Director();
+			const AFPGAllyView* AV = AFPGAllyView::Get(GetWorld());
+			if (!D || !AV || !AV->IsShowing()) { return FText::GetEmpty(); }
+			const TArray<int32> Slots = D->GetAllySlots();
+			const int32 Slot = AV->GetSlot();
+			const AFPGTeamMatchDirector::FMember* Mb = Slots.IsValidIndex(Slot - 1) ? &D->GetMembers()[Slots[Slot - 1]] : nullptr;
+			return FText::Format(LOCTEXT("AllyFeedTitle", "{0}  {1} 시점   ·   {0} 다시 누르면 닫기"),
+				FText::AsNumber(Slot), FText::FromString(Mb ? AllyLabel(this, *Mb) : FString(TEXT("-"))));
+		}, Font(17.f, "Bold"), Ink());
+		FeedV->AddChildToVerticalBox(FeedTitle)->SetPadding(FMargin(2.f, 0.f, 2.f, 6.f));
+		UOverlay* Ov = T->ConstructWidget<UOverlay>();
+		AllyFeedImage = T->ConstructWidget<UImage>();
+		AllyFeedImage->SetColorAndOpacity(FLinearColor::White);
+		Ov->AddChildToOverlay(Sized(T, AllyFeedImage, AllyFeedW, AllyFeedH));
+		UTextBlock* Down = MakeText(T, LOCTEXT("AllyDown", "격추됨"), Font(34.f, "Bold"), Hex(TEXT("FF6A5C")));
+		Down->SetJustification(ETextJustify::Center);
+		AllyDownText = MakePlate(T, Down, FMargin(22.f, 8.f), PlateDeep(), 10.f);
+		if (UOverlaySlot* OS = Ov->AddChildToOverlay(AllyDownText)) { OS->SetHorizontalAlignment(HAlign_Center); OS->SetVerticalAlignment(VAlign_Center); }
+		FeedV->AddChildToVerticalBox(Ov);
+		AllyFeedPanel = MakePlate(T, FeedV, FMargin(10.f, 8.f, 10.f, 10.f), PlateDeep(), 12.f);
+		Col->AddChildToVerticalBox(AllyFeedPanel)->SetHorizontalAlignment(HAlign_Right);
+
+		AllyColumn = Col;
+		// 오른쪽 가운데 — 위는 처치 알림, 아래 오른쪽은 속도계
+		Pin(Root, AllyColumn, FVector2D(1.f, 0.5f), FVector2D(-32.f, -30.f));
+	}
+}
+
+void UFPGTeamHudWidget::SyncAllyView(AFPGTeamMatchDirector* D)
+{
+	using EPhase = AFPGTeamMatchDirector::EPhase;
+	const bool bShowColumn = D->GetPhase() == EPhase::Round && !D->IsSpectator() && D->GetAllySlots().Num() > 0
+		&& D->GetMembers().IsValidIndex(D->GetPlayerIndex()) && D->GetMembers()[D->GetPlayerIndex()].bAlive;
+	if (AllyColumn) { AllyColumn->SetVisibility(bShowColumn ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed); }
+	if (!bShowColumn || !AllyFeedPanel) { return; }
+
+	const AFPGAllyView* AV = AFPGAllyView::Get(GetWorld());
+	const bool bFeed = AV && AV->IsShowing() && AV->GetRenderTarget();
+	AllyFeedPanel->SetVisibility(bFeed ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	if (!bFeed) { return; }
+	if (AllyFeedTexture != AV->GetRenderTarget())
+	{
+		AllyFeedTexture = AV->GetRenderTarget();
+		FSlateBrush B;
+		B.SetResourceObject(AllyFeedTexture);
+		B.ImageSize = FVector2D(AllyFeedW, AllyFeedH);
+		B.TintColor = FSlateColor(FLinearColor::White);
+		AllyFeedImage->SetBrush(B);
+	}
+	if (AllyDownText) { AllyDownText->SetVisibility(AV->IsTargetDown() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed); }
+	// 창 테두리 = 우리 팀 색
+	const FLinearColor C = D->GetTeamColor(D->GetPlayerTeam());
+	if (!C.Equals(AllyEdge)) { AllyEdge = C; AllyFeedPanel->SetBrush(RoundedBrush(PlateDeep(), 12.f, C, 2.f)); }
 }
 
 void UFPGTeamHudWidget::TogglePick(FName ItemId)
@@ -320,6 +426,7 @@ void UFPGTeamHudWidget::FeedMinimap(AFPGTeamMatchDirector* D)
 	AFPGHUD* Hud = PC ? Cast<AFPGHUD>(PC->GetHUD()) : nullptr;
 	UFPGHudWidget* HudW = Hud ? Hud->GetHudWidget() : nullptr;
 	if (!HudW) { return; }
+	if (D->IsSpectator()) { FeedSpectatorMinimap(D, HudW); return; }
 	const int32 MyTeam = D->GetPlayerTeam();
 	const AActor* Viewed = D->GetSpectateTarget();
 	if (!Viewed && D->GetMembers().IsValidIndex(D->GetPlayerIndex())) { Viewed = D->GetMembers()[D->GetPlayerIndex()].Pawn.Get(); }
@@ -373,12 +480,17 @@ void UFPGTeamHudWidget::FeedMinimap(AFPGTeamMatchDirector* D)
 	const AFPGAircraftPawn* MyPawn = D->GetMembers().IsValidIndex(D->GetPlayerIndex()) ? D->GetMembers()[D->GetPlayerIndex()].Pawn.Get() : nullptr;
 	const FVector From = Viewed->GetActorLocation();
 	TArray<FFPGHudMate> Mates;
+	// 아군 시점 번호(D-63) — 칸 순서 = 숫자 키 1~4 (GetAllySlots 와 같은 순서). 작은 창으로 보는 아군도 테두리 강조
+	const int32 ViewedSlot = D->GetViewedAllySlot();
+	int32 SlotNo = 0;
 	for (int32 i = 0; i < D->GetMembers().Num(); ++i)
 	{
 		const AFPGTeamMatchDirector::FMember& Mb = D->GetMembers()[i];
 		if (Mb.Team != MyTeam || i == D->GetPlayerIndex()) { continue; }
+		++SlotNo;
 		FFPGHudMate& Mt = Mates.AddDefaulted_GetRef();
 		Mt.Name = Mb.Name;
+		Mt.ViewKey = SlotNo <= 4 ? SlotNo : 0;
 		Mt.BadgeColor = D->GetTeamColor(MyTeam);
 		Mt.Badge = Mb.Name.Left(1);
 		if (const FFPGTeamRoleRow* Role = (Reg && !Mb.RoleId.IsNone()) ? Reg->FindTeamRole(Mb.RoleId) : nullptr)
@@ -387,11 +499,73 @@ void UFPGTeamHudWidget::FeedMinimap(AFPGTeamMatchDirector* D)
 			if (!Role->Color.IsEmpty()) { Mt.BadgeColor = Hex(*Role->Color); }
 		}
 		Mt.bAlive = Mb.bAlive;
-		Mt.bFocus = Mb.Pawn.Get() == Viewed && Viewed != MyPawn;
+		Mt.bFocus = (Mb.Pawn.Get() == Viewed && Viewed != MyPawn) || (ViewedSlot == SlotNo && Mb.bAlive);
 		if (Mb.bAlive) { UFPGHudWidget::FillMateFromPawn(Mt, Mb.Pawn.Get(), From); }
 		if (Mt.bFocus) { Mt.DistanceM = -1.f; }
 	}
 	HudW->SetTeamRoster(MoveTemp(Mates));
+}
+
+void UFPGTeamHudWidget::FeedSpectatorMinimap(AFPGTeamMatchDirector* D, UFPGHudWidget* HudW)
+{
+	// 관전 지도 (D-62, 사용자 요구 2026-12-07) — 아군/적 대신 레드/블루 팀 색.
+	//   두 팀 모두 같은 표식(채운 삼각형 + 콜사인 앞글자), 스텔스 기체도 그대로 보임(숨김은 선수 지도에만),
+	//   거점 둘 다 같은 고리, 관전 대상이 지도 가운데(화살표 = 그 팀 색).
+	AFPGAircraftPawn* Viewed = D->GetSpectateTarget();
+	HudW->SetViewPawnOverride(Viewed);
+	if (!Viewed) { return; }
+	const int32 ViewedIdx = D->GetSpectateIndex();
+	const int32 ViewedTeam = D->GetMembers().IsValidIndex(ViewedIdx) ? D->GetMembers()[ViewedIdx].Team : 0;
+
+	TArray<FFPGMinimapMark> Marks;
+	for (const AFPGTeamMatchDirector::FMember& Mb : D->GetMembers())
+	{
+		const AFPGAircraftPawn* P = Mb.Pawn.Get();
+		if (!P || !Mb.bAlive || P == Viewed) { continue; }
+		FFPGMinimapMark& K = Marks.AddDefaulted_GetRef();
+		K.Kind = FFPGMinimapMark::EKind::Ally;   // 채운 표식 — 관전자에게는 적이 없음
+		K.World = P->GetActorLocation();
+		K.YawDeg = P->GetActorRotation().Yaw;
+		K.Color = D->GetTeamColor(Mb.Team);
+		K.Label = Mb.Name;                        // 미니맵은 앞글자만, 전체 지도(M)는 이름 전체 (D-50)
+		K.Actor = const_cast<AFPGAircraftPawn*>(P);
+		K.bClampToEdge = true;                    // 멀리 있는 기체도 테두리에 방향 표시
+	}
+	for (int32 Team = 0; Team < FPGTeamBattle::NumTeams; ++Team)
+	{
+		FVector C; double R; FString Label;
+		if (!D->GetBase(Team, C, R, Label)) { continue; }
+		FFPGMinimapMark& K = Marks.AddDefaulted_GetRef();
+		K.Kind = FFPGMinimapMark::EKind::Base;
+		K.World = C;
+		K.Color = D->GetTeamColor(Team);
+		K.Label = D->GetTeamName(Team).ToString();
+		K.bClampToEdge = true;
+	}
+	HudW->SetMinimapMarks(MoveTemp(Marks), Viewed->GetActorLocation(), 4000.f, D->GetTeamColor(ViewedTeam));
+
+	// 왼쪽 현황 (D-53) — 관전자는 보고 있는 기체의 팀 5칸, 보고 있는 칸 강조
+	const UFPGDataRegistry* Reg = FPGItems::Registry(this);
+	const FVector From = Viewed->GetActorLocation();
+	TArray<FFPGHudMate> Mates;
+	for (const AFPGTeamMatchDirector::FMember& Mb : D->GetMembers())
+	{
+		if (Mb.Team != ViewedTeam) { continue; }
+		FFPGHudMate& Mt = Mates.AddDefaulted_GetRef();
+		Mt.Name = Mb.Name;
+		Mt.BadgeColor = D->GetTeamColor(ViewedTeam);
+		Mt.Badge = Mb.Name.Left(1);
+		if (const FFPGTeamRoleRow* Role = (Reg && !Mb.RoleId.IsNone()) ? Reg->FindTeamRole(Mb.RoleId) : nullptr)
+		{
+			if (!Role->Short.IsEmpty()) { Mt.Badge = Role->Short; }
+			if (!Role->Color.IsEmpty()) { Mt.BadgeColor = Hex(*Role->Color); }
+		}
+		Mt.bAlive = Mb.bAlive;
+		Mt.bFocus = Mb.Pawn.Get() == Viewed;
+		if (Mb.bAlive) { UFPGHudWidget::FillMateFromPawn(Mt, Mb.Pawn.Get(), From); }
+		if (Mt.bFocus) { Mt.DistanceM = -1.f; }
+	}
+	HudW->SetTeamRoster(MoveTemp(Mates), D->GetTeamName(ViewedTeam).ToString());   // 머리글 "BLUE 5/5" (관전자에게 아군은 없음)
 }
 
 void UFPGTeamHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
@@ -412,8 +586,20 @@ void UFPGTeamHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 	if (BannerPanel) { BannerPanel->SetVisibility(Ph == EPhase::Intermission ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed); }
 	if (ItemPanel) { ItemPanel->SetVisibility(bPicking ? ESlateVisibility::Visible : ESlateVisibility::Collapsed); }
 	const bool bDead = D->GetMembers().IsValidIndex(D->GetPlayerIndex()) && !D->GetMembers()[D->GetPlayerIndex()].bAlive && D->GetSpectateTarget();
-	if (SpectatePanel) { SpectatePanel->SetVisibility(bDead && Ph == EPhase::Round ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed); }
+	// 관전자는 판 사이에도 표시 (판 결과 배너와 겹치지 않는 아래쪽)
+	const bool bSpectator = D->IsSpectator() && D->GetSpectateTarget();
+	if (SpectatePanel) { SpectatePanel->SetVisibility((bDead && Ph == EPhase::Round) || bSpectator ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed); }
+	if (SpectateKeys) { SpectateKeys->SetVisibility(bSpectator ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed); }
+	if (SpectateBorder && bSpectator)
+	{
+		// 테두리 = 보고 있는 기체의 팀 색
+		const int32 i = D->GetSpectateIndex();
+		const int32 Team = D->GetMembers().IsValidIndex(i) ? D->GetMembers()[i].Team : 0;
+		const FLinearColor C = D->GetTeamColor(Team);
+		if (!C.Equals(SpectateEdge)) { SpectateEdge = C; SpectateBorder->SetBrush(RoundedBrush(PlateDeep(), 12.f, C, 2.f)); }
+	}
 	FeedMinimap(D);
+	SyncAllyView(D);
 	for (TFunction<void()>& F : TickHooks) { F(); }
 }
 
@@ -455,13 +641,17 @@ UWidget* UFPGTeamResultsWidget::BuildSummary(AFPGTeamMatchDirector* D)
 	const int32 W = D->GetMatchWinner();
 	const int32 Mine = D->GetPlayerTeam();
 	const bool bWin = W == Mine;
+	const bool bSpec = D->IsSpectator();
 	const FPGTeamBattle::FSeries& S = D->GetSeries();
 
-	// 머리
+	// 머리 — 관전자는 승패 대신 이긴 팀 (D-62)
 	{
 		UHorizontalBox* H = T->ConstructWidget<UHorizontalBox>();
-		H->AddChildToHorizontalBox(MakeText(T, W < 0 ? LOCTEXT("Draw", "무승부") : (bWin ? LOCTEXT("Win", "승리!") : LOCTEXT("Lose", "패배")),
-			Font(64.f, "Bold"), W < 0 ? Ink() : (bWin ? Select() : InkSub())))->SetVerticalAlignment(VAlign_Bottom);
+		const FText Head = W < 0 ? LOCTEXT("Draw", "무승부")
+			: bSpec ? FText::Format(LOCTEXT("SpecWin", "{0} 승리"), D->GetTeamName(W))
+			: (bWin ? LOCTEXT("Win", "승리!") : LOCTEXT("Lose", "패배"));
+		const FLinearColor HeadCol = W < 0 ? Ink() : bSpec ? D->GetTeamColor(W) : (bWin ? Select() : InkSub());
+		H->AddChildToHorizontalBox(MakeText(T, Head, Font(64.f, "Bold"), HeadCol))->SetVerticalAlignment(VAlign_Bottom);
 		UVerticalBox* Side = T->ConstructWidget<UVerticalBox>();
 		Side->AddChildToVerticalBox(MakeText(T, FText::Format(LOCTEXT("Score", "{0} {1} : {2} {3}"), D->GetTeamName(0), FText::AsNumber(S.Wins[0]),
 			FText::AsNumber(S.Wins[1]), D->GetTeamName(1)), Numeric(40.f), Ink()));

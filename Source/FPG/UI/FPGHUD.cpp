@@ -139,6 +139,8 @@ void AFPGHUD::ShowTutorialIfNeeded()
 	const UFPGProfileSubsystem* Profiles = UFPGProfileSubsystem::Get(this);
 	if (TutorialWidget || !PC || !Profiles) { return; }
 	const bool bForce = FParse::Param(FCommandLine::Get(), TEXT("FPGFlowShot"));
+	// 관전자는 조종하지 않으니 비행 튜토리얼이 필요 없습니다 (D-62)
+	if (const AFPGTeamMatchDirector* TD = AFPGTeamMatchDirector::Get(GetWorld()); TD && TD->IsSpectator()) { return; }
 	// 시나리오는 도입 컷신이 같은 키(Enter·Backspace)를 씁니다 — 조작 연습은 출격 메뉴 쪽에서 (D-42)
 	const AGameModeBase* GM = GetWorld() ? GetWorld()->GetAuthGameMode() : nullptr;
 	if (GM && UGameplayStatics::ParseOption(GM->OptionsString, TEXT("FPGPlayMode")) == FPGScenario::ModeId()) { return; }

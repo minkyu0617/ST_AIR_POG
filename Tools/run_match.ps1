@@ -15,6 +15,7 @@
   .\Tools\run_match.ps1
   .\Tools\run_match.ps1 -Map MAP_KENYA -Bots 4 -MatchTime 240 -NoLab
   .\Tools\run_match.ps1 -Team -Map MAP_SEOUL -RoundTime 40 -RoundsToWin 2
+  .\Tools\run_match.ps1 -Team -Spectate -Map MAP_SEOUL     # spectator view (D-62): no own aircraft, cycles both teams
 #>
 [CmdletBinding()]
 param(
@@ -23,6 +24,7 @@ param(
     [int]$MatchTime = 150,
     [switch]$NoLab,
     [switch]$Team,
+    [switch]$Spectate,
     [switch]$MapShot,   # D-50: send team signals + capture full map (FPG_MAP_*.png)
     [switch]$HudShot,   # D-54: weapon/lock-on HUD showcase only (FPG_MATCH_*_HUD_*.png), no lab/battle
     [switch]$ViewShot,  # D-57: chase/cockpit view showcase only (FPG_MATCH_*_VIEW_*.png), no lab/battle
@@ -49,6 +51,7 @@ if ($Team) {
     $TArgs = @("`"$UProject`"", "${Level}?game=/Script/FPG.FPGGameModeBase?FPGPlayMode=BattleTeam?FPGPlayMap=$Map", '-game', '-LiveCoding=false',
                '-windowed', '-ResX=1600', '-ResY=900', "-FPGMap=$Map", '-FPGTeamTest', "-FPGRoundTime=$RoundTime",
                "-FPGRoundsToWin=$RoundsToWin", '-nosplash', '-log=FPGTeamTest.log')
+    if ($Spectate) { $TArgs += '-FPGSpectate' }
     if ($MapShot) { $TArgs += '-FPGMapShot' }
     $Proc = Start-Process -FilePath $Exe -ArgumentList $TArgs -PassThru
     if (-not $Proc.WaitForExit($TimeoutSec * 1000)) { $Proc.Kill(); Write-Host 'TIMEOUT' -ForegroundColor Red; exit 1 }

@@ -592,15 +592,21 @@ void UFPGHudWidget::RefreshSlots()
 // 매 프레임 갱신
 // ─────────────────────────────────────────────────────────────
 
+APawn* UFPGHudWidget::GetHudPawn() const
+{
+	if (AFPGAircraftPawn* P = ViewPawnOverride.Get()) { return P; }
+	return GetOwningPlayerPawn();
+}
+
 UFlightMovementComponent* UFPGHudWidget::GetMovement() const
 {
-	const AFPGAircraftPawn* Aircraft = Cast<AFPGAircraftPawn>(GetOwningPlayerPawn());
+	const AFPGAircraftPawn* Aircraft = Cast<AFPGAircraftPawn>(GetHudPawn());
 	return Aircraft ? Aircraft->GetFlightMovement() : nullptr;
 }
 
 UFPGHealthComponent* UFPGHudWidget::GetHealthComp() const
 {
-	const AFPGAircraftPawn* Aircraft = Cast<AFPGAircraftPawn>(GetOwningPlayerPawn());
+	const AFPGAircraftPawn* Aircraft = Cast<AFPGAircraftPawn>(GetHudPawn());
 	return Aircraft ? Aircraft->GetHealth() : nullptr;
 }
 
@@ -618,7 +624,7 @@ void UFPGHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	const FFPGFlightParams Params = Movement->GetEffectiveParams();
 
 	// ── 비행 거리 (표시 전용) ──
-	APawn* Pawn = GetOwningPlayerPawn();
+	APawn* Pawn = GetHudPawn();
 	if (TrackedPawn.Get() != Pawn)
 	{
 		TrackedPawn = Pawn;
@@ -1084,8 +1090,9 @@ void UFPGHudWidget::PaintRoster(const FGeometry& Geo, FSlateWindowElementList& O
 	int32 Alive = 0;
 	for (const FFPGHudMate& M : Roster) { Alive += M.bAlive ? 1 : 0; }
 	const FSlateFontInfo HeadFont = Font(18.f, "Bold");
-	ShadowText(Out, Layer + 1, Geo, TEXT("아군"), FVector2f(X + 2.f, Y - 18.f), HeadFont, Gauge(), 0.f, 0.5f);
-	ShadowText(Out, Layer + 1, Geo, FString::Printf(TEXT("%d/%d"), Alive, N), FVector2f(X + 2.f + MeasureText(TEXT("아군"), HeadFont).X + 10.f, Y - 18.f),
+	const FString Head = RosterTitle.IsEmpty() ? FString(TEXT("아군")) : RosterTitle;
+	ShadowText(Out, Layer + 1, Geo, Head, FVector2f(X + 2.f, Y - 18.f), HeadFont, Gauge(), 0.f, 0.5f);
+	ShadowText(Out, Layer + 1, Geo, FString::Printf(TEXT("%d/%d"), Alive, N), FVector2f(X + 2.f + MeasureText(Head, HeadFont).X + 10.f, Y - 18.f),
 		Numeric(18.f), GaugeDim(), 0.f, 0.5f);
 
 	const FSlateFontInfo NameFont = Font(18.f, "Bold");
@@ -1120,6 +1127,15 @@ void UFPGHudWidget::PaintRoster(const FGeometry& Geo, FSlateWindowElementList& O
 			const FLinearColor XC = HpCritical();
 			Line(Out, Layer + 4, Geo, BP + FVector2f(8.f, 8.f), BP + FVector2f(B - 8.f, B - 8.f), XC, 3.f);
 			Line(Out, Layer + 4, Geo, BP + FVector2f(B - 8.f, 8.f), BP + FVector2f(8.f, B - 8.f), XC, 3.f);
+		}
+		// 아군 시점 숫자 키 (D-63) — 칸 머리 왼쪽 위 모서리에 작은 키캡 (이름 칸 폭을 쓰지 않음)
+		if (M.ViewKey > 0)
+		{
+			const float K = 17.f;
+			const FVector2f KP = BP - FVector2f(5.f, 5.f);
+			RoundBox(Out, Layer + 5, Geo, KP, FVector2f(K, K), RoundedBrush(Hex(TEXT("061222"), 0.92f), 4.f, M.bFocus ? Select() : Ink(), 1.f));
+			ShadowText(Out, Layer + 6, Geo, FString::FromInt(M.ViewKey), KP + FVector2f(K, K) * 0.5f, Font(12.f, "Bold"),
+				M.bFocus ? Select() : Ink(), 0.5f, 0.5f);
 		}
 
 		// 이름 + 거리
@@ -1238,7 +1254,7 @@ void UFPGHudWidget::PaintSafeZone(const FGeometry& Geo, FSlateWindowElementList&
 
 void UFPGHudWidget::UpdateItemHud()
 {
-	AFPGAircraftPawn* Pawn = Cast<AFPGAircraftPawn>(GetOwningPlayerPawn());
+	AFPGAircraftPawn* Pawn = Cast<AFPGAircraftPawn>(GetHudPawn());
 	UFPGLoadoutComponent* L = Pawn ? Pawn->GetLoadout() : nullptr;
 	UWorld* World = GetWorld();
 	if (!Pawn || !L || !World || !CreditsText) { return; }
