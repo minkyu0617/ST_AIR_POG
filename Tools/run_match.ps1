@@ -27,6 +27,8 @@ param(
     [switch]$Spectate,
     [switch]$MapShot,   # D-50: send team signals + capture full map (FPG_MAP_*.png)
     [switch]$HudShot,   # D-54: weapon/lock-on HUD showcase only (FPG_MATCH_*_HUD_*.png), no lab/battle
+    [switch]$ViewShot,  # D-57: chase/cockpit view showcase only (FPG_MATCH_*_VIEW_*.png), no lab/battle
+    [ValidateSet('', 'Cockpit', 'Chase')][string]$View = '',   # D-57: start view (-FPGView), empty = profile setting
     [int]$RoundTime = 40,
     [int]$RoundsToWin = 2,
     [string]$EngineDir = 'D:\UE_5.8',
@@ -72,6 +74,8 @@ $Args = @("`"$UProject`"", $Level, '-game', '-LiveCoding=false', '-windowed', '-
 if ($NoLab) { $Args += '-FPGNoLab' }
 if ($MapShot) { $Args += '-FPGMapShot' }
 if ($HudShot) { $Args += '-FPGHudShot' }
+if ($ViewShot) { $Args += '-FPGViewShot' }
+if ($View) { $Args += "-FPGView=$View" }
 
 $Proc = Start-Process -FilePath $Exe -ArgumentList $Args -PassThru
 if (-not $Proc.WaitForExit($TimeoutSec * 1000)) {
@@ -82,7 +86,7 @@ if (-not $Proc.WaitForExit($TimeoutSec * 1000)) {
 
 $Shots = @(Get-ChildItem $ShotDir -Filter 'FPG_MATCH_*.png' -ErrorAction SilentlyContinue)
 Write-Host "screenshots: $($Shots.Count)"
-if ($HudShot) { $Shots | ForEach-Object { Write-Host "  $($_.Name)" }; exit 0 }
+if ($HudShot -or $ViewShot) { $Shots | ForEach-Object { Write-Host "  $($_.Name)" }; exit 0 }
 if (-not (Test-Path $Report)) {
     Write-Host "no report - see Saved/Logs/FPGMatchTest.log" -ForegroundColor Red
     exit 1
