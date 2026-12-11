@@ -60,3 +60,9 @@
 - `Content/FPG/UI/Title/*.uasset` · `SourceArt/UI/TitleMockups/*.png` · `SourceArt/UI/TitleArt/*.png`
 - `Tools/make_title_art.py` · `Tools/import_title_art.py/.ps1` · `Tools/capture_title.ps1`
 - `docs/14_open_questions.md`(D-56) · `FPG.md`
+
+## 추가 (2026-12-09 오후) — 대장 답
+- 저작권 표기: "BS STUDIO 아니고 반석엔터테인먼트" → `COPYRIGHT_NOTICE` = "© 2026 반석엔터테인먼트. ALL RIGHTS RESERVED."
+- 배경: **1번(BATTLE·FULL) 우선 선택** — 설정 기본값 그대로.
+- 3·4번(DAWN·SPACE)으로 나중에 바꿀 수 있으니 그림은 버리지 말 것 → `SourceArt/UI/TitleMockups`·`TitleArt` PNG 와
+  `/Game/FPG/UI/Title/T_FPG_TitleArt_{DAWN,SPACE,BATTLE_SHORT}` 에셋 모두 유지. 바꿀 때는 `Config/DefaultGame.ini [FPG.Title] Style=` 한 줄.

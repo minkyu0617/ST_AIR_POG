@@ -22,6 +22,7 @@
 
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
@@ -106,6 +107,7 @@ void AFPGMatchDirector::StartMatch(AFPGAircraftPawn* InPlayer, int32 BotCount, f
 	Register(InPlayer, FPGItemVisuals::Hex(TEXT("5CC8FF")));
 
 	if (bTest && FParse::Param(FCommandLine::Get(), TEXT("FPGHudShot"))) { BeginHudShot(); }
+	else if (bTest && FParse::Param(FCommandLine::Get(), TEXT("FPGViewShot"))) { BeginViewShot(); }
 	else if (bTest && bRunLab) { BeginLab(); }
 	else { BeginBattle(); }
 }
@@ -783,6 +785,65 @@ void AFPGMatchDirector::BeginHudShot()
 	Step(0.12f, [this]() { Shot(TEXT("HUD_11_FLARE_SIDE"), false); });
 
 	Step(1.5f, []() { FPlatformMisc::RequestExit(false, TEXT("FPGHudShot")); });
+}
+
+// ─────────────────────────────────────────────────────────────
+// 시점 모드 촬영 (-FPGViewShot, D-57) — 추적 ↔ 조종석, 롤, 조준경, 격추 → 추적 복귀, 부활 → 조종석 복귀
+// ─────────────────────────────────────────────────────────────
+
+void AFPGMatchDirector::BeginViewShot()
+{
+	if (!Player.IsValid()) { return; }
+	bLabRunning = true;
+	Banner = TEXT("시점 촬영");
+
+	// 도시가 보이는 고도(약 900 m)에서 맵 중심을 향해
+	const FVector At = LabOrigin + FVector(-2200.f * M, 0, -2600.f * M);
+	Dummy = SpawnBot(-1, At + FVector(450.f * M, 30.f * M, 14.f * M), FRotator::ZeroRotator);
+	if (AFPGAircraftPawn* D = Dummy.Get())
+	{
+		D->GetBotPilot()->SetEnabled(false);
+		D->SetFrozen(true);
+		Register(D, FLinearColor(0.85f, 0.85f, 0.9f));
+	}
+
+	auto Pose = [this, At](bool bCockpit, const FRotator& Rot)
+	{
+		if (AFPGAircraftPawn* P = Player.Get()) { P->SetCockpitView(bCockpit); LabPose(P, At, Rot); ViewPlayer(); }
+	};
+	// 눈으로 본 것과 실제 상태를 함께 남깁니다
+	auto Snap = [this](const TCHAR* Name)
+	{
+		const AFPGAircraftPawn* P = Player.Get();
+		const APlayerController* PC = P ? Cast<APlayerController>(P->GetController()) : nullptr;
+		UE_LOG(LogFPGDirector, Display, TEXT("FPGViewShot %s: 조종석카메라=%d FOV=%.1f HP=%.0f"), Name,
+			P && P->IsCockpitCameraActive() ? 1 : 0, PC && PC->PlayerCameraManager ? PC->PlayerCameraManager->GetFOVAngle() : 0.f, HpOf(P));
+		Shot(Name, true);
+	};
+
+	Step(4.0f, [Pose]() { Pose(false, FRotator::ZeroRotator); });   // 스폰 무적(3 s)이 끝난 뒤
+	Step(2.0f, [Snap]() { Snap(TEXT("VIEW_01_CHASE_LEVEL")); });
+	Step(0.3f, [Pose]() { Pose(true, FRotator::ZeroRotator); });
+	Step(1.0f, [Snap]() { Snap(TEXT("VIEW_02_COCKPIT_LEVEL")); });
+	Step(0.3f, [Pose]() { Pose(true, FRotator(0.f, 0.f, 40.f)); });
+	Step(1.0f, [Snap]() { Snap(TEXT("VIEW_03_COCKPIT_ROLL")); });
+	Step(0.3f, [this, Pose]() { Pose(true, FRotator::ZeroRotator); if (Player.IsValid()) { Player->SetDevForceAim(true); } });
+	Step(1.0f, [Snap]() { Snap(TEXT("VIEW_04_COCKPIT_SCOPE")); });
+	Step(0.3f, [this]() { if (Player.IsValid()) { Player->SetDevForceAim(false); } });
+	Step(1.0f, [Snap]() { Snap(TEXT("VIEW_05_COCKPIT_SCOPE_OFF")); });
+	// 격추 — 실전과 같은 경로(HandleDeath: 섬광·기체 숨김)를 타도록 실험실 표시를 잠깐 끕니다
+	Step(0.3f, [this]()
+	{
+		bLabRunning = false;
+		if (Player.IsValid()) { Player->GetHealth()->ApplyDamage(1000.f, Dummy.Get()); }
+		bLabRunning = true;
+	});
+	Step(0.25f, [Snap]() { Snap(TEXT("VIEW_06_DEATH")); });
+	Step(1.0f, [Snap]() { Snap(TEXT("VIEW_06B_DEATH_CHASE")); });   // 섬광이 걷힌 뒤 — 추적 시점으로 돌아간 것이 보이게
+	Step(0.5f, [this, At]() { if (Player.IsValid()) { Player->RespawnAt(At, FRotator::ZeroRotator); } });
+	Step(1.0f, [Snap]() { Snap(TEXT("VIEW_07_RESPAWN")); });
+
+	Step(1.5f, []() { FPlatformMisc::RequestExit(false, TEXT("FPGViewShot")); });
 }
 
 // ─────────────────────────────────────────────────────────────

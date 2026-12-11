@@ -607,6 +607,9 @@ def extra_scenario(tables: dict[str, list[dict]], report: Report) -> None:
     for i, row in enumerate(missions, start=2):
         if not row.get("Rank", "").strip() and not row.get("Medal", "").strip():
             report.fail("E10", f"DT_Scenario:{i}: {row.get('Id')} 진급(Rank)·훈장(Medal) 둘 다 비어 있음")
+        art = row.get("LoadingArt", "").strip().upper()   # 시즌 전환 로딩 그림 (D-59) — 타이틀 시안 텍스처 이름
+        if art and art not in ("BATTLE", "DAWN", "SPACE"):
+            report.fail("E10", f"DT_Scenario:{i}: {row.get('Id')} LoadingArt '{art}' 모름 (BATTLE·DAWN·SPACE)")
     # D-44 소속 부대 — 2행, 엠블럼 참조, ASCII. 문구의 부대 이름은 토큰으로만
     factions = tables.get("DT_ScenarioFaction", [])
     if len(factions) != 2:
