@@ -25,6 +25,7 @@
 원본과 다른 사람이 되게 합니다. 머리·수염·의상·체형(키)은 조종사 설정에 맞게 바꿉니다.
 값은 아트 값이라 코드에 둡니다 (P5 는 밸런스 수치 대상).
 """
+import json
 import os
 
 import unreal
@@ -71,14 +72,16 @@ SCENARIO = [
     # D-66 3차 (2026-12-11 "너무 이상하게 생겼어"): 시안 얼굴은 길고 갸름 — 볼 꺼짐, 광대, 각진 턱이지만 넓지 않음.
     #   2차는 Mikel 섞기 + 넓은 턱(0.55)으로 얼굴이 넓고 둥글었음 → 마른 얼굴 Victor 를 섞고 턱 폭을 줄이고 턱끝을 길게.
     #   프리셋 비교: SourceArt/Pilots/Scenario3D/v3/compare/01_face_presets.png
-    dict(cs="LANCER", hair_color=(0.93, 0.22), base="Orlando", mix=("Victor", 0.3), height=185,
+    dict(cs="LANCER", hair_color=(0.98, 0.04),   # 3차: 흑갈색 (0.93·붉은기 0.22 는 밝고 붉었음)
+         base="Orlando", mix=("Victor", 0.3), height=185,
          # D-65 (2026-12-11 사용자 시안 — 사진풍 격납고 전신. 얼굴은 시안 속 배우를 닮게 하지 않고 일반 특징만):
          #   30대 중반, 넓은 어깨의 근육질, 짧은 중갈색 머리(앞머리 볼륨 있게 위·뒤로, 옆 짧게), 각진 턱, 옅은 수염 자국,
          #   굵은 눈썹, 청회색 눈, 약간 그을린 피부, 진지한 표정
-         body=dict(across_shoulder=50, chest=114, waist=82, hip=95, bicep=38, neck=41, muscularity=1.0, fat=-1.2),
+         body=dict(across_shoulder=50, chest=114, waist=82, hip=95, bicep=38, neck=37, muscularity=1.0, fat=-1.2),
          face=dict(jaw_width=0.25, chin_width=0.15, chin_length=0.45, chin_fwd=0.15, jaw_angle=0.4, cheek_full=-0.7, cheekbone=0.35),
-         skin=(0.33, 0.45), eyes_from="Walter",   # 청회색 눈 (프리셋 홍채 값 비교: Walter·Orlando 가 푸른 쪽)
-         grooms=dict(Hair="Hair_S_SweptUp", Eyebrows="Eyebrows_M_Thick", Beard="Beard_S_Stubble", Mustache="Mustache_S_Stubble"),
+         landmark_moves="data/LANCER_face_v3.json",   # D-66 3차: 시안 비율 측정 → face_moves_v3.py
+         skin=(0.42, 0.5), eyes_from="Walter",   # 3차: 시안처럼 살짝 그을린 톤 (0.33 은 분홍·밝음)   # 청회색 눈 (프리셋 홍채 값 비교: Walter·Orlando 가 푸른 쪽)
+         grooms=dict(Hair="Hair_S_Casual", Eyebrows="Eyebrows_M_Thick", Beard="Beard_S_Stubble", Mustache="Mustache_S_Stubble"),   # 3차 r7: 내장 헤어 11종 썸네일 비교(compare/02_hair_presets.png) — 옆가르마·앞으로 쓸린 윗머리·짧은 옆머리
          suit=(0.02, 0.025, 0.03)),
     # 제인 (HALO) — 27세 교관 센티널. 날씬한 글래머 체형 (가슴·엉덩이 볼륨, 가는 허리), 단정하고 지적인 인상
     #   5차 (2026-12-08 사용자 참고 사진 — 머리·옷·분위기만 참고, 사진 속 사람을 닮게 하지 않음): 옆으로 넘긴 짧은 흑발 픽시컷,
@@ -245,6 +248,20 @@ def sculpt_face(ch, p):
     log(f"  얼굴 윤곽 {face}")
 
 
+def landmark_moves(ch, p):
+    """D-66 3차: 시안 사진 비율을 재서 만든 기준점 이동표(face_moves_v3.py) — [[idx, dx, dy, dz], …] cm."""
+    f = p.get("landmark_moves")
+    if not f:
+        return
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), f)
+    data = json.load(open(path, encoding="utf-8"))
+    rounds = data["rounds"] if isinstance(data, dict) else [data]
+    for mv in rounds:   # 회차마다 재고 고친 것이라 순서대로 적용
+        SUB.translate_face_landmarks(ch, [int(m[0]) for m in mv], [unreal.Vector(m[1], m[2], m[3]) for m in mv])
+        SUB.commit_face_state(ch)
+    log(f"  기준점 이동표 {f} ({[len(m) for m in rounds]})")
+
+
 def eyes(ch, p):
     """눈 색은 다른 프리셋에서 통째로 가져옴 (예: 케냐 출신인데 바탕 프리셋 눈이 초록일 때)."""
     if p.get("eyes_from"):
@@ -407,7 +424,7 @@ def main():
                 except Exception as e:
                     unreal.log_error(f"FPG MH: {p['cs']} eyes 실패: {e}")
             if not only_cloud:
-                for step in (mix_face, sculpt_face, eyes, skin, sculpt_body, wardrobe):
+                for step in (mix_face, sculpt_face, landmark_moves, eyes, skin, sculpt_body, wardrobe):
                     try:
                         step(ch, p)
                     except Exception as e:

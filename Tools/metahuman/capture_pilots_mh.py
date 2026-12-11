@@ -368,7 +368,9 @@ def apply_pose(actor, name):
     if face is not None and SMILE > 0 and POSE_JSON:
         curves = SMILE_CURVES
         if os.environ.get("FPG_CAP_CLOSED") == "1":   # D-66 3차: 시안은 입 다문 미소 — 입술 벌림·턱 벌림 뺌
-            curves = {k: v for k, v in SMILE_CURVES.items() if not any(t in k for t in ("LipsPart", "jawOpen"))}
+            # r8: 윗입술 올림·아랫입술 내림도 빼고(이가 보였음), 입꼬리 옆으로 벌림은 줄임(입이 너무 넓었음) — 입꼬리만 살짝 올림
+            curves = {k: (v * 0.4 if "CornerWide" in k else v) for k, v in SMILE_CURVES.items()
+                      if not any(t in k for t in ("LipsPart", "jawOpen", "UpperLipRaise", "LowerLipDepress"))}
         fseq = build_pose_anim(face, name, {k: v * SMILE for k, v in curves.items()}, "_face")
         log(f"얼굴 미소 {SMILE}")
     POSE_SEQS[name] = (seq, fseq)

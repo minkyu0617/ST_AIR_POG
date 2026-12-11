@@ -1669,7 +1669,8 @@ PAL.update({
     "nvtee": ("#1A2031", 0.9, 0.0),       # 남색 티셔츠
     "nvzip": ("#2C3026", 0.55, 0.0),
     "nvmetal": ("#A3A8AD", 0.28, 1.0),
-    "nvboot": ("#141516", 0.72, 0.0),   # 3차: 무광 전투화 (시안)
+    "nvboot": ("#141516", 0.88, 0.0),   # 3차: 무광 전투화 (시안 — r6 UE 에서 아직 번들거림)
+    "nvlace": ("#0E0F10", 0.92, 0.0),   # 3차 r7: 끈은 부츠와 거의 같은 검정 (시안에선 끈이 거의 안 보임)
     "nvhelmet": ("#62676C", 0.5, 0.1),   # 은회색 쉘
     "nvvisor": ("#050607", 0.04, 0.5),
     "nvrubber": ("#2E3133", 0.6, 0.0),    # 마스크·호스
@@ -1886,11 +1887,11 @@ def combat_boots(top=0.2, key="nvboot", sole_key="nvsole", lace_key="nvrubber"):
             hw = (lmax - lmin) / 2 + 0.008
             lc = (lmin + lmax) / 2
             ztop = min(zt + 0.012, 0.125)
-            toe = sstep(u1 - 0.065, u1, u)   # 둥근 앞코: 폭·높이를 원 모양으로 줄임
+            toe = sstep(u1 - (0.05 if V3 else 0.065), u1, u)   # 둥근 앞코: 폭·높이를 원 모양으로 줄임 (3차: 뭉툭·높게)
             heel = sstep(u0 + 0.04, u0, u)
             r = math.sqrt(max(0.0, 1 - toe * toe)) * math.sqrt(max(0.0, 1 - heel * heel))
-            hw *= max(0.25, r) if toe > 0 else max(0.55, r)
-            ztop = SOLE_TOP + (ztop - SOLE_TOP) * (max(0.3, r) if toe > 0 else 1.0)
+            hw *= max(0.4 if V3 else 0.25, r) if toe > 0 else max(0.55, r)
+            ztop = SOLE_TOP + (ztop - SOLE_TOP) * (max(0.55 if V3 else 0.3, r) if toe > 0 else 1.0)
             ztop = max(ztop, SOLE_TOP + 0.03 * (1 - toe) + 0.012)
             zc, hz = (SOLE_TOP - 0.004 + ztop) / 2, (ztop - SOLE_TOP + 0.004) / 2
             ring = []
@@ -1999,14 +2000,14 @@ def combat_boots(top=0.2, key="nvboot", sole_key="nvsole", lace_key="nvrubber"):
         for k, row in enumerate(eyes):
             for loc, nrm in row:
                 if loc:
-                    box(f"eyelet_{s_}", frame(loc + nrm * 0.001, nrm), 0.007, 0.007, 0.003, "nvmetal", 0.001)
+                    box(f"eyelet_{s_}", frame(loc + nrm * 0.001, nrm), 0.006, 0.006, 0.002, "nvboot" if V3 else "nvmetal", 0.001)
             if k + 1 < len(eyes):
                 for a, b in ((0, 1), (1, 0)):
                     p0, n0 = eyes[k][a]
                     p1, n1 = eyes[k + 1][b]
                     if p0 and p1:
                         m = (p0 + p1) / 2 + (n0 + n1).normalized() * 0.004
-                        tube(f"lace_{s_}", [p0 + n0 * 0.002, m, p1 + n1 * 0.002], 0.0018, lace_key)
+                        tube(f"lace_{s_}", [p0 + n0 * 0.0015, m, p1 + n1 * 0.0015], 0.0012 if V3 else 0.0018, "nvlace" if V3 else lace_key)
     log("전투화 (단면 + 밑창 + 끈)")
 
 
@@ -2331,6 +2332,84 @@ def coverall_v3(arms, belt_z, chest_z, roll_end):
     return o
 
 
+def _folds_v3(o, arms, belt_z):
+    """시안 주름 (3차 r7): 팔꿈치 둘레 몰림, 무릎 앞뒤 가로 주름, 발목 위 쌓임, 허리 밴드 아래 세로 잔주름, 가랑이에서 허벅지로 사선 주름.
+    정점 법선 방향으로 밀고 이웃 평균 2번. 크기는 시안 사진에서 주름 간격 3~5 cm, 깊이 수 mm 로 봄."""
+    me = o.data
+    me.update()
+    n = len(me.vertices)
+    disp = [0.0] * n
+    for i, v in enumerate(me.vertices):
+        p = v.co
+        c = CAT_NEAR(p)
+        nz = _noise.noise(p * 9.0)
+        nz2 = _noise.noise(p * 4.0 + Vector((3.1, 7.2, 1.7)))
+        d = 0.0
+        if c == "arm":
+            s_ = "l" if (p.x > 0) == (arms["l"][0].x > 0) else "r"
+            ua, la, hd = arms[s_][0], arms[s_][1], arms[s_][2]
+            t1, _ = seg_t(p, ua, la)
+            t2, _ = seg_t(p, la, hd)
+            sarc = (la - ua).length * min(t1, 1.0) + (hd - la).length * max(0.0, t2)
+            j = math.exp(-((sarc - (la - ua).length) / 0.07) ** 2)   # 팔꿈치
+            d = 0.0045 * j * math.sin(2 * math.pi * sarc / 0.032 + 2.5 * nz2) * (0.6 + 0.4 * nz)
+            d += 0.0015 * math.sin(2 * math.pi * sarc / 0.06 + 3.0 * nz2)
+        elif c in ("leg", "foot"):
+            s_ = "l" if (p.x > 0) == (arms["l"][3].x > 0) else "r"
+            th, cf = arms[s_][3], arms[s_][4]
+            kz = cf.z
+            jk = math.exp(-((p.z - kz) / 0.07) ** 2)          # 무릎
+            ja = sstep(0.32, 0.2, p.z)                         # 발목 위 쌓임
+            d = (0.0028 * jk + 0.0032 * ja) * math.sin(2 * math.pi * p.z / 0.035 + 4.5 * nz2) * max(0.0, 0.35 + nz)   # r8: 아코디언처럼 고르던 띠 → 잡음으로 끊음
+            jt = sstep(th.z - 0.02, th.z - 0.12, p.z) * sstep(kz + 0.05, kz + 0.15, p.z)   # 허벅지 사선
+            d += 0.0025 * jt * math.sin(2 * math.pi * (p.z + 0.6 * abs(p.x - th.x)) / 0.07 + 2.0 * nz2)
+        elif c == "torso" and belt_z - 0.14 < p.z < belt_z - 0.04:   # 허리 밴드 아래 세로 잔주름
+            a = math.atan2(p.x, p.y)
+            d = 0.0025 * math.sin(a * 22 + 2.0 * nz2) * sstep(belt_z - 0.14, belt_z - 0.07, p.z)
+        disp[i] = d
+    nb = [[] for _ in range(n)]
+    for e in me.edges:
+        a, b = e.vertices
+        nb[a].append(b)
+        nb[b].append(a)
+    for _ in range(2):
+        disp = [(disp[i] * 2 + sum(disp[j] for j in nb[i]) / max(1, len(nb[i])) * 2) / 4 for i in range(n)]
+    for i, v in enumerate(me.vertices):
+        v.co += v.normal * disp[i]
+    me.update()
+
+
+def _clear_skin(o, zlo, zhi, gap):
+    """3차 r8: 어깨 위에서 피부(몸+얼굴 메시 목 자락)가 비행복을 뚫고 나오던 것 — zlo~zhi 높이의 정점을
+    가까운 피부에서 바깥 방향으로 최소 gap 만큼 떨어지게 밀고, 이웃 평균으로 매끈하게."""
+    me = o.data
+    n = len(me.vertices)
+    off = [Vector() for _ in range(n)]
+    hit_n = 0
+    for i, v in enumerate(me.vertices):
+        p = v.co
+        if not (zlo < p.z < zhi):
+            continue
+        loc, nrm, _, dist = nearest_skin(p)
+        if loc is None:
+            continue
+        d = (p - loc).dot(nrm)
+        if d < gap:
+            off[i] = nrm * (gap - d)
+            hit_n += 1
+    nb = [[] for _ in range(n)]
+    for e in me.edges:
+        a, b = e.vertices
+        nb[a].append(b)
+        nb[b].append(a)
+    for _ in range(3):
+        off = [(off[i] + sum((off[j] for j in nb[i]), Vector()) / max(1, len(nb[i]))) / 2 if True else off[i] for i in range(n)]
+    for i, v in enumerate(me.vertices):
+        v.co += off[i]
+    me.update()
+    log(f"피부 비침 밀어냄 {hit_n}")
+
+
 def _smooth_ring_v(ring, it=2):
     n = len(ring)
     for _ in range(it):
@@ -2379,6 +2458,8 @@ def build_navy():
         suit = coverall_v3(arms, belt_z, chest_z, roll_t + 0.04)
         finish(suit, 0.0, 1)
         _fold_disp(suit.data, arms, belt_z, loose_leg=0.0, loose_arm=0.0, amp=0.0012)
+        _folds_v3(suit, arms, belt_z)
+        _clear_skin(suit, nk.z - 0.17, nk.z + 0.03, 0.014)
     else:
         suit = shell("suit", keep, 0.016, "nvsuit", smooth=12, clear=0.011, neck=0.022)
         finish(suit, 0.0, 1)
@@ -2414,7 +2495,7 @@ def build_navy():
     bm.free()
     log(f"깃 가장자리 고리 {[len(l) for l in loops]}")
     finish(suit, 0.003, 0)
-    if len(cpts) > 20:
+    if len(cpts) > 20 and not V3:   # 3차는 아래 깃 스탠드 + 접힌 깃 한 메시로 (따로 만든 판이 UE 에서 찢어진 조각처럼 보였음)
         # 깃 폭: 목 뒤·옆 4 cm, V 아래로 갈수록 좁아짐(앞섶이 겹쳐 닫히는 곳)
         fold_collar("collar", cpts, "nvsuit",
                     lambda p: 0.042 if p.y > nk.y - 0.03 else 0.042 * (0.25 + 0.75 * sstep(vz, vz + 0.09, p.z)), lift=0.019)
@@ -2423,16 +2504,28 @@ def build_navy():
         ring.sort(key=lambda q: math.atan2(q.x - nk.x, q.y - nk.y))
         ring = resample_pts(ring, 48, closed=False) if len(ring) > 8 else ring
         bm = bmesh.new()
-        lo, hi = [], []
-        for q in ring:
+        rows = [[], [], [], []]
+        nr = len(ring)
+        for k, q in enumerate(ring):
             out = Vector((q.x - nk.x, q.y - nk.y, 0)).normalized()
             fr = sstep(nk.y - 0.01, nk.y - 0.05, q.y)   # 앞쪽 끝은 낮게 (깃끝이 앞으로 눕는 곳)
-            h = 0.036 * (1 - 0.6 * fr)
-            lo.append(bm.verts.new(q + out * 0.004 - Vector((0, 0, 0.006))))
-            hi.append(bm.verts.new(q + out * (0.010 + 0.006 * fr) + Vector((0, 0, h))))
-        for k in range(len(ring) - 1):
-            bm.faces.new((lo[k], lo[k + 1], hi[k + 1], hi[k]))
+            h = 0.034 * (1 - 0.55 * fr)
+            top = q + out * (0.010 + 0.006 * fr) + Vector((0, 0, h))
+            # 접힌 깃: 스탠드 위에서 바깥·아래로 접혀 내려옴 (앞 끝은 길고 뾰족하게 — 셔츠 깃끝)
+            flen = 0.028 + 0.022 * fr   # r8: 4~7 cm 는 UE 에서 들뜬 판처럼 보였음
+            rows[0].append(bm.verts.new(q + out * 0.004 - Vector((0, 0, 0.006))))
+            rows[1].append(bm.verts.new(top))
+            rows[2].append(bm.verts.new(top + out * 0.010 + Vector((0, 0, 0.004))))
+            rows[3].append(bm.verts.new(top + out * (0.012 + 0.006 * fr) - Vector((0, 0, flen)) + Vector((0, -0.008 * fr, 0))))
+        for r in range(3):
+            for k in range(nr - 1):
+                bm.faces.new((rows[r][k], rows[r][k + 1], rows[r + 1][k + 1], rows[r + 1][k]))
         st = new_obj("collar_stand", bm, ["nvsuit"])
+        for _ in range(2):
+            bmesh_smooth = st.modifiers.new("sm", "SMOOTH")
+            bmesh_smooth.iterations = 3
+            bmesh_smooth.factor = 0.4
+            _apply(st, bmesh_smooth)
         finish(st, 0.003, 1)
     sb = bvh_of(suit, *[o for o in OUT_OBJS if o.name.startswith("collar")])   # 하네스 끈이 깃 위에 얹히게
 
