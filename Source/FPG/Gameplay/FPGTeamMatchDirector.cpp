@@ -505,6 +505,11 @@ int32 AFPGTeamMatchDirector::CountAlive(int32 Team) const
 	return N;
 }
 
+int32 AFPGTeamMatchDirector::GetSpectateIndex() const
+{
+	return IndexOf(SpectateTarget.Get());
+}
+
 int32 AFPGTeamMatchDirector::IndexOf(const AActor* Pawn) const
 {
 	if (!Pawn) { return INDEX_NONE; }

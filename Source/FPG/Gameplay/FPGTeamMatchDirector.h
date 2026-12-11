@@ -94,7 +94,7 @@ public:
 	/** 관전 중인 기체 — 내가 격추됐을 때는 아군, 관전자면 두 팀 누구나. */
 	AFPGAircraftPawn* GetSpectateTarget() const { return SpectateTarget.Get(); }
 	/** 관전 대상의 참가자 번호 (없으면 −1). */
-	int32 GetSpectateIndex() const { return IndexOf(SpectateTarget.Get()); }
+	int32 GetSpectateIndex() const;
 	/** 이 PC 가 관전자인가 (D-62) — 참가자가 아니고 두 팀을 모두 봅니다. */
 	bool IsSpectator() const { return bSpectator; }
 	/** 관전 대상 바꾸기 (D-62) — Step ±1 = 살아 있는 다음/이전 기체, bSwitchTeam = 상대 팀 첫 기체. 관전자만. */
