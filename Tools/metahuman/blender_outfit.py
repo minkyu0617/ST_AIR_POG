@@ -2436,7 +2436,7 @@ def _folds_v3(o, arms, belt_z):
     me.update()
 
 
-def _clear_skin(o, zlo, zhi, gap):
+def _clear_skin(o, zlo, zhi, gap, nk=None):
     """3차 r8: 어깨 위에서 피부(몸+얼굴 메시 목 자락)가 비행복을 뚫고 나오던 것 — zlo~zhi 높이의 정점을
     가까운 피부에서 바깥 방향으로 최소 gap 만큼 떨어지게 밀고, 이웃 평균으로 매끈하게."""
     me = o.data
@@ -2447,12 +2447,19 @@ def _clear_skin(o, zlo, zhi, gap):
         p = v.co
         if not (zlo < p.z < zhi):
             continue
-        loc, nrm, _, dist = BODY_BVH.find_nearest(p)   # r8: 얼굴 메시 목 자락은 블렌더에선 머리 따라 굳어 있어(UE 에선 몸 따라 감) 기준으로 못 씀
-        if loc is None:
+        if nk is not None and math.hypot(p.x - nk.x, p.y - nk.y) < 0.11:   # r11: 목둘레는 건드리지 않음(목깃 가장자리가 바깥으로 뒤집혀 조각처럼 보였음)
             continue
-        d = (p - loc).dot(nrm)
-        if d < gap:
-            off[i] = nrm * (gap - d)
+        # r12: 몸 + (목에서 11 cm 넘게 떨어진) 얼굴 메시 어깨 자락 둘 다 봄 — 왼어깨(손 허리) 쪽 구멍이 얼굴 자락이었음
+        best = None
+        for bvh in (BODY_BVH, FACE_BVH):
+            loc, nrm, _, dist = bvh.find_nearest(p)
+            if loc is None or dist > 0.06:
+                continue
+            d = (p - loc).dot(nrm)
+            if d < gap and (best is None or gap - d > best[0]):
+                best = (gap - d, nrm)
+        if best is not None:
+            off[i] = best[1] * min(best[0], 0.03)
             hit_n += 1
     nb = [[] for _ in range(n)]
     for e in me.edges:
@@ -2516,7 +2523,7 @@ def build_navy():
         finish(suit, 0.0, 1)
         _fold_disp(suit.data, arms, belt_z, loose_leg=0.0, loose_arm=0.0, amp=0.0012)
         _folds_v3(suit, arms, belt_z)
-        _clear_skin(suit, nk.z - 0.21, nk.z + 0.04, 0.028)   # r10: 오른어깨에 남은 구멍
+        _clear_skin(suit, nk.z - 0.19, nk.z + 0.03, 0.022, nk)   # r11: 2.8 cm 는 어깨가 패드처럼 부풀고 앞 하네스가 묻혔음
     else:
         suit = shell("suit", keep, 0.016, "nvsuit", smooth=12, clear=0.011, neck=0.022)
         finish(suit, 0.0, 1)
@@ -2574,7 +2581,7 @@ def build_navy():
             rows[1].append(bm.verts.new(top))
             rows[2].append(bm.verts.new(top + out * 0.010 + Vector((0, 0, 0.004))))
             rows[3].append(bm.verts.new(top + out * (0.012 + 0.006 * fr) - Vector((0, 0, flen)) + Vector((0, -0.008 * fr, 0))))
-        for r in range(3):
+        for r in range(2):   # r12: 접힌 깃(2·3줄)은 UE 에서 목 뒤로 솟은 조각처럼 보였음 → 매끈한 스탠드 깃만
             for k in range(nr - 1):
                 bm.faces.new((rows[r][k], rows[r][k + 1], rows[r + 1][k + 1], rows[r + 1][k]))
         st = new_obj("collar_stand", bm, ["nvsuit"])

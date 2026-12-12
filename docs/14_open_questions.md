@@ -782,6 +782,7 @@ UBT가 생성한 `.vsconfig`의 요구 컴포넌트(`Component.Unreal.Ide`, `Com
 | **근거** | 사용자 시안. 얼굴은 실존 배우를 닮게 하지 않음(D-45 원칙). 구매·다운로드 에셋 없이 엔진 기본(메타휴먼 프리셋·엔진 콘텐츠)과 절차 생성만 |
 | **한계** | 비행복은 자세를 굳힌 **스태틱 메시**(움직이는 컷신에는 스켈레탈로 바꿔야 함), 패치는 형상+단색, 사타구니 주름 구겨짐 등 — 작업 기록 §v2 |
 | **3차 (2026-12-11 저녁)** | 사용자 "너무 이상하게 생겼어.... 전투기처럼 이미지 기준대로 하나씩 만들어봐." → 시안을 부위별 기준표(`SourceArt/Pilots/Scenario3D/v3/REF_jack.md`)로 나누고 **잭만** [시안\|렌더] 비교를 6회 반복(`v3/compare/`). 비행복을 몸 부풀리기 대신 **몸 단면 볼록 껍질 + 여유로 만든 헐렁한 커버올**로 새로 만듦(`FPG_OUTFIT_V3`), 자세(다리 어깨너비·왼손 허리띠), 얼굴 갸름하게(Victor 섞기), 등 하네스 시안 배치, 옷 색·스튜디오 밝기를 시안에서 재어 맞춤. 제인은 잭 확인 뒤 |
+| **3차 r7~r12 (2026-12-12)** | 시안 사진과 직교 정면 렌더를 **눈 사이 거리 기준으로 재서**(렌더 얼굴 폭 2.31 vs 시안 1.85 ED) 얼굴 기준점 이동표 5회차(`Tools/metahuman/data/LANCER_face_v3.json`) — 볼·턱 좁게, 아래턱 짧게, 광대 아래 홀쭉, 눈썹·이마 낮게. 피부 살짝 그을림, 머리 `Hair_S_Messy` 흑갈색(멜라닌 0.98), 눈썹 `Eyebrows_M_FlatThick`, 입 다문 미소·웃는 눈. 촬영 자세가 안 걸리던 버그는 `override_animation_data` 로 해결. 옷: 허벅지 여유↓, 포켓·무릎 패드 표면 부착, 부츠 낮게·끈 숨김, 하네스 끈 매끈, 스탠드 깃, 어깨 피부 구멍 정리. 비교 `v3/compare/jack_*_r12.png`, 기록 작업 기록 §3. **대장 확인 대기** |
 | **미결정** | ① 얼굴·머리·옷 디자인 사용자 확인 ② 나머지 인물에 같은 비행복 적용 여부 ③ D-52 위장 비행복과의 관계 ④ 컷신용 스켈레탈 의상화 시점 |
 | **영향 문서** | [21](21_character_design.md) (HALO·LANCER 외형 — 확인 뒤 갱신) · 코드 `Tools/metahuman/blender_outfit.py`(navy)·`blender_pose.py`·`blender_hair_halo.py`·`capture_pilots_mh.py`·`import_outfit.py`(M_FPG_Fabric)·`make_scenario_v66.ps1`·`make_v2_sheets.py` · 그림 `SourceArt/Pilots/Scenario3D/v2/` · 작업 기록 [worklog/2026-12-11_scenario_chars_metahuman](worklog/2026-12-11_scenario_chars_metahuman.md) §v2 |
 

@@ -162,7 +162,7 @@
 ## 5. 다음에 할 일 (우선순위 순)
 
 ### 진행 중 (2026-12-11)
-- [ ] **잭 v2 3차 확인 → 제인 같은 방식으로** (D-66 3차) — 비교 `SourceArt/Pilots/Scenario3D/v3/compare/jack_*_r6.png`, 기준표 `v3/REF_jack.md`, 남은 차이는 작업 기록 §v2 3차
+- [ ] **잭 v2 3차 확인 → 제인 같은 방식으로** (D-66 3차, r12 까지 2026-12-12) — 비교 `SourceArt/Pilots/Scenario3D/v3/compare/jack_*_r12.png`, 기준표 `v3/REF_jack.md`, 남은 차이는 작업 기록 §v2 3차
 - [ ] **잭·제인 v2 시나리오 3D 인물 확인** (D-66) — 브랜치 `claude/project-thread-4b05zf` (jrf3fj 위, 워크트리 `D:\FPG_wt_scnchars`), 시트 `SourceArt/Pilots/Scenario3D/v2/`. 확인되면: 비행복을 스켈레탈 의상으로(지금은 자세를 굳힌 스태틱 메시), 나머지 인물에 같은 비행복 적용, docs/21 외형 갱신
 
 ### 진행 중 (2026-12-08)
