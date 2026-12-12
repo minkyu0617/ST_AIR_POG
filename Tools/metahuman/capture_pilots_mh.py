@@ -391,6 +391,10 @@ def apply_pose(actor, name):
             # r8: 윗입술 올림·아랫입술 내림도 빼고(이가 보였음), 입꼬리 옆으로 벌림은 줄임(입이 너무 넓었음) — 입꼬리만 살짝 올림
             curves = {k: (v * 0.4 if "CornerWide" in k else v) for k, v in SMILE_CURVES.items()
                       if not any(t in k for t in ("LipsPart", "jawOpen", "UpperLipRaise", "LowerLipDepress"))}
+            # r10: 시안 눈은 웃어서 가늘고 깊어 보임 — 볼 올림·눈 찡그림 더, 눈썹 살짝 내림
+            curves.update({"CTRL_expressions_eyeCheekRaiseL": 0.8, "CTRL_expressions_eyeCheekRaiseR": 0.8,
+                           "CTRL_expressions_eyeSquintInnerL": 0.45, "CTRL_expressions_eyeSquintInnerR": 0.45,
+                           "CTRL_expressions_browDownL": 0.2, "CTRL_expressions_browDownR": 0.2})
         fseq = build_pose_anim(face, name, {k: v * SMILE for k, v in curves.items()}, "_face")
         log(f"얼굴 미소 {SMILE}")
     POSE_SEQS[name] = (seq, fseq)

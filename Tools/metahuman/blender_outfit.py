@@ -2516,7 +2516,7 @@ def build_navy():
         finish(suit, 0.0, 1)
         _fold_disp(suit.data, arms, belt_z, loose_leg=0.0, loose_arm=0.0, amp=0.0012)
         _folds_v3(suit, arms, belt_z)
-        _clear_skin(suit, nk.z - 0.19, nk.z + 0.03, 0.022)
+        _clear_skin(suit, nk.z - 0.21, nk.z + 0.04, 0.028)   # r10: 오른어깨에 남은 구멍
     else:
         suit = shell("suit", keep, 0.016, "nvsuit", smooth=12, clear=0.011, neck=0.022)
         finish(suit, 0.0, 1)
