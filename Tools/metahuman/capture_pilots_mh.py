@@ -49,7 +49,7 @@ CUSTOM_HAIR_COLOR = {"HALO": (0.78, 0.38)}   # (멜라닌, 붉은기) — make_p
 V2 = os.environ.get("FPG_CAP_V2") == "1"
 if V2:
     CUSTOM_HAIR_COLOR["HALO"] = (0.38, 0.42)   # 0.2 는 백금발로 나옴 → 꿀빛
-HAIR_OVERRIDE = {"LANCER": (0.93, 0.22)} if V2 else {}   # 프리셋 그룸(Hair·Eyebrows) 색만 덮어씀
+HAIR_OVERRIDE = {"LANCER": (0.98, 0.04)} if V2 else {}   # 프리셋 그룸(Hair·Eyebrows) 색만 덮어씀   # 3차 r8: 흑갈색 (make_pilots_mh hair_color 와 맞춤)
 HAIR_MAT = "/MetaHumanCharacter/Materials/MI_Hair"
 # FPG_CAP_GROOM="LANCER=/MetaHumanCharacter/Optional/Grooms/GroomAssets/Hair/Hair_S_PulledBack/Hair_S_PulledBack" — 머리 그룸 바꿔 보기 (D-66)
 for _kv in filter(None, os.environ.get("FPG_CAP_GROOM", "").split(";")):
@@ -236,6 +236,7 @@ def build_pose_anim(body, name, curves=None, tag=""):
         js = json.load(f)
     mesh = body.get_skeletal_mesh_asset()
     skel = mesh.get_editor_property("skeleton")
+    log(f"뼈대 {skel.get_path_name() if skel else None} 메시 {mesh.get_path_name()}")
     pkg = "/Game/FPG/Characters/Scenario/Poses"
     # 실행마다 새 이름 (D-66): 있던 시퀀스를 지우고 같은 이름으로 다시 만들면 미리보기 몸에 자세가 안 걸렸음
     an = f"A_FPG_Pose_{name}{tag}_{int(time.time())}"
@@ -315,13 +316,32 @@ POSE_SEQS = {}
 POSE_ACTORS = []   # (액터, 이름) — 샷마다 자세 다시 걺
 
 
+def _quiet_retarget(comp):
+    """3차 r8: 다시 만든 편집 미리보기 액터에 RetargetComponent 가 붙어 단일 노드 애니메이션을 덮어씀(맨몸이 A 자세로 겹쳐 찍힘)
+    → 그 액터의 리타깃 컴포넌트를 끄고 후처리 애니 블루프린트도 끔."""
+    try:
+        owner = comp.get_owner()
+        for c in owner.get_components_by_class(unreal.ActorComponent):
+            if "Retarget" in c.get_class().get_name():
+                c.set_component_tick_enabled(False)
+                c.deactivate()
+                c.destroy_component(owner)
+                log(f"리타깃 컴포넌트 제거 {c.get_name()}")
+    except Exception as e:
+        log(f"리타깃 끄기 실패 {e}")
+
+
 def _play_still(comp, seq, t=0.0):
+    _quiet_retarget(comp)
     comp.set_update_animation_in_editor(True)
     comp.set_animation_mode(unreal.AnimationMode.ANIMATION_SINGLE_NODE)
     comp.set_animation(seq)
     comp.set_play_rate(0.0)
     comp.play(False)
     comp.set_position(t, False)
+    # 3차 r8: 위 방식만으로는 뼈가 휴식 자세 그대로였음(편집 미리보기·빌드 블루프린트 둘 다) —
+    # probe_pose 시험에서 override_animation_data 만 손이 JSON 자리(-36.4, 15.5, 110.7)로 감
+    comp.override_animation_data(seq, True, True, t, 0.0)
 
 
 def reapply_pose(actor, name):
@@ -391,6 +411,12 @@ def dump_bones(actor, name):
     with open(os.path.join(OUT, f"{name}_pose_bones.txt"), "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
     log("bones " + "; ".join(lines))
+    try:
+        ai = body.get_anim_instance()
+        log(f"애니 모드 {body.get_editor_property('animation_mode')} 인스턴스 {ai.get_class().get_name() if ai else None} "
+            f"뼈대 {body.get_skeletal_mesh_asset().get_editor_property('skeleton').get_path_name()}")
+    except Exception as e:
+        log(f"애니 상태 확인 실패 {e}")
 
 
 def targets():
@@ -777,11 +803,19 @@ class Runner:
             self.ch = unreal.load_asset(path)
             if self.ch is None:
                 raise RuntimeError(f"{name}: 에셋 없음 {path}")
-            if not SUB.is_object_added_for_editing(self.ch) and not SUB.try_add_object_to_edit(self.ch):
-                raise RuntimeError(f"{name}: 편집 열기 실패")
-            self.actor = SUB.spawn_meta_human_actor(self.ch, True)
-            # 머리카락·눈썹·의상은 미리보기 조립을 돌려야 액터에 붙음
-            SUB.assemble_for_preview(character=self.ch)
+            bp_path = f"{path.rsplit('/', 1)[0]}/Built/{name}/MHC_{name}/BP_MHC_{name}"
+            if os.environ.get("FPG_CAP_USE_BP") == "1" and unreal.EditorAssetLibrary.does_asset_exist(bp_path):
+                # 3차 r8: 다시 만든 뒤 편집 미리보기 액터가 단일 노드 자세·표정을 무시함(뼈가 휴식 자세 그대로)
+                # → 빌드된 블루프린트(보통 액터)를 띄워 찍음
+                cls = unreal.EditorAssetLibrary.load_blueprint_class(bp_path)
+                self.actor = EAS.spawn_actor_from_class(cls, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0))
+                log(f"빌드 블루프린트로 촬영 {bp_path}")
+            else:
+                if not SUB.is_object_added_for_editing(self.ch) and not SUB.try_add_object_to_edit(self.ch):
+                    raise RuntimeError(f"{name}: 편집 열기 실패")
+                self.actor = SUB.spawn_meta_human_actor(self.ch, True)
+                # 머리카락·눈썹·의상은 미리보기 조립을 돌려야 액터에 붙음
+                SUB.assemble_for_preview(character=self.ch)
             self.actor.set_actor_location(unreal.Vector(0, 0, 0), False, False)
             if PAIR and self.i < len(PAIR_POS):
                 px, py, pyaw = PAIR_POS[self.i]
