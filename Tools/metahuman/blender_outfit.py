@@ -523,7 +523,13 @@ def patch_conform(name, bvh, m, sx, sy, lift, thick, key, n=10):
     for j in range(n):
         for i in range(n):
             bm.faces.new((grid[j][i], grid[j][i + 1], grid[j + 1][i + 1], grid[j + 1][i]))
+    # r13: 주름진 비행복 면에 그대로 붙이면 격자마다 꺾여 UE 에서 모자이크처럼 보였음 → 안쪽 점을 고르게
+    for _ in range(6):
+        bmesh.ops.smooth_vert(bm, verts=[v for v in bm.verts if not v.is_boundary], factor=0.6,
+                              use_axis_x=True, use_axis_y=True, use_axis_z=True)
     o = new_obj(name, bm, [key])
+    for f in o.data.polygons:
+        f.use_smooth = True
     so = o.modifiers.new("so", "SOLIDIFY")
     so.thickness = thick
     so.offset = 1.0
@@ -1918,7 +1924,7 @@ def combat_boots(top=0.2, key="nvboot", sole_key="nvsole", lace_key="nvrubber"):
         pts = [p for i, p in enumerate(POS) if p.z < top + 0.03 and p.x * side > 0.02 and CAT[i] != "hand"]
         footp = [p for p in pts if p.z < 0.12]
         U = [(p - F).dot(d) for p in footp]
-        u0, u1 = min(U) - 0.012, max(U) + 0.006   # 3차: 앞코 짧게 (시안 전투화)
+        u0, u1 = min(U) - 0.012, max(U) + 0.012   # 3차: 앞코 짧게 (시안 전투화) / r13: 발가락 끝이 앞코를 뚫어 0.006→0.012
         SOLE_TOP = 0.024
         NS = 28
         st = []
@@ -1947,8 +1953,9 @@ def combat_boots(top=0.2, key="nvboot", sole_key="nvsole", lace_key="nvrubber"):
             toe = sstep(u1 - (0.05 if V3 else 0.065), u1, u)   # 둥근 앞코: 폭·높이를 원 모양으로 줄임 (3차: 뭉툭·높게)
             heel = sstep(u0 + 0.04, u0, u)
             r = math.sqrt(max(0.0, 1 - toe * toe)) * math.sqrt(max(0.0, 1 - heel * heel))
-            hw *= max(0.4 if V3 else 0.25, r) if toe > 0 else max(0.55, r)
-            ztop = SOLE_TOP + (ztop - SOLE_TOP) * (max(0.4 if V3 else 0.3, r) if toe > 0 else 1.0)
+            # r13: 앞코가 오리발처럼 납작(높이 40%) → 둥글고 높은 토박스 (시안 전투화)
+            hw *= max(0.6 if V3 else 0.25, r) if toe > 0 else max(0.55, r)
+            ztop = SOLE_TOP + (ztop - SOLE_TOP) * (max(0.72 if V3 else 0.3, r) if toe > 0 else 1.0)
             ztop = max(ztop, SOLE_TOP + 0.03 * (1 - toe) + 0.012)
             zc, hz = (SOLE_TOP - 0.004 + ztop) / 2, (ztop - SOLE_TOP + 0.004) / 2
             ring = []
@@ -1976,8 +1983,8 @@ def combat_boots(top=0.2, key="nvboot", sole_key="nvsole", lace_key="nvrubber"):
                 continue
             cx = sum(p.x for p in sl) / len(sl)
             cy = sum(p.y for p in sl) / len(sl)
-            rx = max(abs(p.x - cx) for p in sl) + (0.007 if V3 else 0.013)   # r8: 목이 넓어 장화 같았음
-            ry = max(abs(p.y - cy) for p in sl) + (0.008 if V3 else 0.013)
+            rx = max(abs(p.x - cx) for p in sl) + (0.005 if V3 else 0.013)   # r8·r13: 목이 넓어 장화 같았음
+            ry = max(abs(p.y - cy) for p in sl) + (0.006 if V3 else 0.013)
             srings.append([bm.verts.new(Vector((cx + rx * math.cos(2 * math.pi * a / NR), cy + ry * math.sin(2 * math.pi * a / NR), z)))
                            for a in range(NR)])
         for k in range(len(srings) - 1):
@@ -2007,7 +2014,7 @@ def combat_boots(top=0.2, key="nvboot", sole_key="nvsole", lace_key="nvrubber"):
             toe = sstep(u1 - 0.065, u1 + 0.004, u)
             heel = sstep(u0 + 0.04, u0 - 0.004, u)
             r = math.sqrt(max(0.0, 1 - toe * toe)) * math.sqrt(max(0.0, 1 - heel * heel))
-            hw = ((lmax - lmin) / 2 + 0.016) * max(0.2, r)
+            hw = ((lmax - lmin) / 2 + (0.010 if V3 else 0.016)) * max(0.2, r)   # r13: 밑창이 넓게 튀어나와 장화 같았음
             lc = (lmin + lmax) / 2
             outline_l.append(F + d * u + lat * (lc - hw))
             outline_r.append(F + d * u + lat * (lc + hw))
@@ -2280,7 +2287,7 @@ def coverall_v3(arms, belt_z, chest_z, roll_end):
         rings.append(ring)
     _loft(bm, rings)
     # 다리: 엉덩이 ~ 발목, 무릎 아래 일자
-    leg_end = 0.165
+    leg_end = 0.12   # r13: 바짓단이 부츠 목(13.5 cm) 위를 덮게 (0.165 는 부츠 위에서 끝나 장화처럼 보였음)
     for s in ("l", "r"):
         th, cf = arms[s][3], arms[s][4]
         side = 1 if th.x > 0 else -1
@@ -2417,9 +2424,12 @@ def _folds_v3(o, arms, belt_z):
             kz = cf.z
             jk = math.exp(-((p.z - kz) / 0.07) ** 2)          # 무릎
             ja = sstep(0.32, 0.2, p.z)                         # 발목 위 쌓임
-            d = (0.0028 * jk + 0.0032 * ja) * math.sin(2 * math.pi * p.z / 0.035 + 4.5 * nz2) * max(0.0, 0.35 + nz)   # r8: 아코디언처럼 고르던 띠 → 잡음으로 끊음
+            # r13: 사인 띠(가로 줄무늬처럼 반복) → 능선 잡음. 시안처럼 무릎 뒤·앞과 발목 위에 큰 주름이 쌓이고, 방향은 대체로 가로지만 비뚤게
+            q = Vector((p.x * 7.0, p.y * 7.0, p.z * 16.0)) + Vector((3.3, 1.1, 0.0)) * (1 if p.x > 0 else -1)
+            ridge = (1.0 - abs(_noise.noise(q + Vector((0, 0, 1.7 * nz2))))) ** 3
+            d = (0.006 * jk + 0.0075 * ja + 0.0015) * max(ridge - 0.25, -0.06)   # 안쪽으로 파고들면 다리 피부가 점점이 비침
             jt = sstep(th.z - 0.02, th.z - 0.12, p.z) * sstep(kz + 0.05, kz + 0.15, p.z)   # 허벅지 사선
-            d += 0.0025 * jt * math.sin(2 * math.pi * (p.z + 0.6 * abs(p.x - th.x)) / 0.07 + 2.0 * nz2)
+            d += 0.0022 * jt * ((1.0 - abs(_noise.noise(Vector((p.x * 5, p.y * 5, (p.z + 0.6 * abs(p.x - th.x)) * 11))))) ** 3 - 0.25)
         elif c == "torso" and belt_z - 0.14 < p.z < belt_z - 0.04:   # 허리 밴드 아래 세로 잔주름
             a = math.atan2(p.x, p.y)
             d = 0.0025 * math.sin(a * 22 + 2.0 * nz2) * sstep(belt_z - 0.14, belt_z - 0.07, p.z)
@@ -2736,7 +2746,7 @@ def build_navy():
             tube("gs_hose", [p, p + Vector((-0.035 * LEFT, -0.02, -0.06)), p + Vector((-0.05 * LEFT, -0.01, -0.16))], 0.012, "nvrubber")
 
     # 전투화
-    combat_boots(top=0.17 if V3 else 0.2, key="nvboot", sole_key="nvsole", lace_key="nvrubber")   # D-66 2차: 오리발 부츠 → 발목 덮는 전투화
+    combat_boots(top=0.135 if V3 else 0.2, key="nvboot", sole_key="nvsole", lace_key="nvrubber")   # D-66 2차: 오리발 부츠 → 발목 덮는 전투화
 
     # 하네스 — 앞: 어깨 넘어 내려와 가슴 금속 버클 → 허리, 등: 두 어깨 끈이 날개뼈 사이 버클로 모여 한 줄로 허리까지
     sh_top = J(f"clavicle_{sL}").z + 0.05
@@ -2755,7 +2765,14 @@ def build_navy():
         nrms += n2
         if V3:
             pts, nrms = smooth_strap(sb, pts, nrms)
-        ribbon(f"harness_front_{side}", pts, nrms, 0.044, 0.006, "nvharness")
+        ribbon(f"harness_front_{side}", pts, nrms, 0.05 if V3 else 0.044, 0.009 if V3 else 0.006, "nvharness")   # r13: 시안 웨빙은 두꺼움
+        if V3 and len(pts) > 6:
+            # r13: 어깨 위 패드 — 끈 위 어깨 꼭대기~앞 쇄골 구간에 두툼한 덧댐 (시안 정면 어깨 끈의 넓은 패드)
+            k0 = min(range(len(pts)), key=lambda k: -pts[k].z)
+            seg_p = pts[max(0, k0 - 2):k0 + 6]
+            seg_n = nrms[max(0, k0 - 2):k0 + 6]
+            if len(seg_p) >= 3:
+                ribbon(f"harness_pad_{side}", [q + n * 0.009 for q, n in zip(seg_p, seg_n)], seg_n, 0.062, 0.012, "nvharness")
         # 가슴 금속 버클 (코크 고리풍) + 어깨 조절 고리
         bp, bn = front_pt(sb, side * strap_x, chest_z - 0.035, 0.014)
         if bp:
@@ -2770,7 +2787,7 @@ def build_navy():
                                        for k in range(14)], 0.007, back=True)
         if V3:
             bpts, bnrms = smooth_strap(sb, bpts, bnrms)
-        ribbon(f"harness_back_{side}", bpts, bnrms, 0.044, 0.006, "nvharness")
+        ribbon(f"harness_back_{side}", bpts, bnrms, 0.05 if V3 else 0.044, 0.009 if V3 else 0.006, "nvharness")
         # 허벅지 고리 (G-슈트 위)
         sk = "l" if (arms["l"][3].x > 0) == (side > 0) else "r"
         th, cf = arms[sk][3], arms[sk][4]

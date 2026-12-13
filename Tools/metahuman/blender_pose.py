@@ -200,6 +200,16 @@ rot_axis(f"hand_{HS}", Vector((0, 0, 1)), -SGN[HS] * 38)
 log(f"helmet center {tuple(round(c, 3) for c in C)} waist_w {waist_w:.3f} elbow {tuple(round(c, 3) for c in E)} "
     f"wrist {tuple(round(c, 3) for c in head('hand_' + HS))}")
 
+HIPS = os.environ.get("FPG_POSE_HIPS") == "1"   # D-66 3차 r13: 시안 후면 — 양손 허리, 헬멧 없음
+if HIPS:
+    zh = head("pelvis").z + 0.10 * K
+    hw = half_width(zh, groups=("pelvis", "spine"))
+    for s in ("l", "r"):
+        wrist = Vector((SGN[s] * (hw + 0.025), head("pelvis").y + 0.015 * K, zh))
+        two_bone(f"upperarm_{s}", f"lowerarm_{s}", f"hand_{s}", wrist, Vector((SGN[s] * 1.0, 0.45, 0.05)))
+        rot_axis(f"hand_{s}", Vector((0, 0, 1)), -SGN[s] * 20)   # 손바닥이 허리 옆을 짚게
+    C = Vector((0.0, 0.0, -5.0))   # 헬멧을 바닥 아래로 (후면 시안엔 헬멧 없음)
+    log(f"hips pose: wrists at z {zh:.3f} hw {hw:.3f}")
 
 # ---------------------------------------------------------------- 손가락
 def curl(s, amounts, thumb):
@@ -226,7 +236,7 @@ def curl(s, amounts, thumb):
 
 
 curl(FS, (22, 30, 18) if V3 else (14, 22, 14), (6, 8, 8))
-curl(HS, (38, 48, 30), (14, 16, 14))
+curl(HS, (24, 30, 18) if HIPS else (38, 48, 30), (14, 16, 14))
 
 # ---------------------------------------------------------------- 헬멧 변환 (머리 둘레 기준 헬멧 → C)
 # tactical_helmet 은 머리 중심 hc=(0, 0.012, HEAD_TOP-0.135) 둘레로 만듦. 세운 채로 바이저가 앞·약간 바깥을 보게

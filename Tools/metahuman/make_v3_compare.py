@@ -23,7 +23,11 @@ def autocrop(im, pad=0.04):
 
 def pair(box, shot, name, crop=None):
     a = fit(ref.crop(box), H)
-    r = Image.open(S + shot + ".png").convert("RGB")
+    import os
+    src = S + shot + ".png"
+    if shot == "back" and os.path.exists(S + "back_hips.png"):   # r13: 양손 허리 자세로 따로 찍은 후면
+        src = S + "back_hips.png"
+    r = Image.open(src).convert("RGB")
     r = r.crop(crop) if crop else autocrop(r)
     b = fit(r, H)
     o = Image.new("RGB", (a.width + b.width + 12, H + 40), "white")
@@ -36,7 +40,10 @@ def pair(box, shot, name, crop=None):
     print("saved", f"{OUT}{name}_{tag}.png")
 
 
-pair((60, 40, 420, 735), "front", "jack_front")
-pair((830, 40, 1045, 385), "side_r", "jack_side", crop=(250, 0, 950, 1130))
+ONLY = sys.argv[3] if len(sys.argv) > 3 else ""   # "back": 후면만 (양손 허리 자세 촬영 뒤)
+if ONLY != "back":
+    pair((60, 40, 420, 735), "front", "jack_front")
+    pair((830, 40, 1045, 385), "side_r", "jack_side", crop=(250, 0, 950, 1130))
 pair((800, 400, 1070, 735), "back", "jack_back", crop=(230, 200, 970, 1400))
-pair((185, 40, 300, 155), "face", "jack_face", crop=(200, 0, 1400, 1200))
+if ONLY != "back":
+    pair((185, 40, 300, 155), "face", "jack_face", crop=(200, 0, 1400, 1200))

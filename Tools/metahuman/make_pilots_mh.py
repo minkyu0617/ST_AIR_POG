@@ -48,7 +48,7 @@ PILOTS = [
     dict(cs="KESTREL", hair_color=(1.0, 0.1), base="Zuri", mix=("Ada", 0.25), eyes_from="Asha", height=170, feminine=True,
          grooms=dict(Hair="Hair_M_TwistedBraids", Beard=None, Mustache=None), suit=(0.03, 0.03, 0.035)),
     dict(cs="MISTRAL", hair_color=(0.45, 0.25), base="Orlando", mix=("Lorenzo", 0.25), height=180,
-         grooms=dict(Hair="Hair_S_SideSweptFringe", Beard=None, Mustache="Mustache_S_PencilThin"), suit=(0.60, 0.62, 0.65)),
+         grooms=dict(Hair="Hair_S_SlickBack", Beard=None, Mustache="Mustache_S_PencilThin"), suit=(0.60, 0.62, 0.65)),
     dict(cs="CIRCUIT", hair_color=(1.0, 0.05), base="Etta", mix=("Aera", 0.25), height=163, feminine=True,
          grooms=dict(Hair="Hair_S_UpdoBuns", Beard=None, Mustache=None), suit=(0.01, 0.04, 0.035)),
     dict(cs="BLAZE", hair_color=(0.9, 0.2), base="Trey", mix=("Mateo", 0.3), height=176,
@@ -81,7 +81,7 @@ SCENARIO = [
          face=dict(jaw_width=0.25, chin_width=0.15, chin_length=0.45, chin_fwd=0.15, jaw_angle=0.4, cheek_full=-0.7, cheekbone=0.35),
          landmark_moves="data/LANCER_face_v3.json",   # D-66 3차: 시안 비율 측정 → face_moves_v3.py
          skin=(0.42, 0.5), eyes_from="Walter",   # 3차: 시안처럼 살짝 그을린 톤 (0.33 은 분홍·밝음)   # 청회색 눈 (프리셋 홍채 값 비교: Walter·Orlando 가 푸른 쪽)
-         grooms=dict(Hair="Hair_S_Messy", Eyebrows="Eyebrows_M_FlatThick", Beard="Beard_S_Stubble", Mustache="Mustache_S_Stubble"),   # 3차 r7: 내장 헤어 11종 썸네일 비교(compare/02_hair_presets.png) — 옆가르마·앞으로 쓸린 윗머리·짧은 옆머리
+         grooms=dict(Hair="Hair_S_SlickBack", Eyebrows="Eyebrows_M_FlatThick", Beard="Beard_S_Stubble", Mustache="Mustache_S_Stubble"),   # 3차 r7: 내장 헤어 11종 썸네일 비교(compare/02_hair_presets.png) — 옆가르마·앞으로 쓸린 윗머리·짧은 옆머리
          suit=(0.02, 0.025, 0.03)),
     # 제인 (HALO) — 27세 교관 센티널. 날씬한 글래머 체형 (가슴·엉덩이 볼륨, 가는 허리), 단정하고 지적인 인상
     #   5차 (2026-12-08 사용자 참고 사진 — 머리·옷·분위기만 참고, 사진 속 사람을 닮게 하지 않음): 옆으로 넘긴 짧은 흑발 픽시컷,
