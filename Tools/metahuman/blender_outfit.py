@@ -2583,7 +2583,7 @@ def build_navy():
         for k, q in enumerate(ring):
             out = Vector((q.x - nk.x, q.y - nk.y, 0)).normalized()
             fr = sstep(nk.y - 0.01, nk.y - 0.05, q.y)   # 앞쪽 끝은 낮게 (깃끝이 앞으로 눕는 곳)
-            h = 0.034 * (1 - 0.55 * fr)
+            h = 0.018 * (1 - 0.55 * fr)   # v4 r18: 3.4 cm 는 측면에서 턱까지 덮어 목이 안 보였음(시안은 목이 드러남)
             top = q + out * (0.010 + 0.006 * fr) + Vector((0, 0, h))
             # 접힌 깃: 스탠드 위에서 바깥·아래로 접혀 내려옴 (앞 끝은 길고 뾰족하게 — 셔츠 깃끝)
             flen = 0.028 + 0.022 * fr   # r8: 4~7 cm 는 UE 에서 들뜬 판처럼 보였음

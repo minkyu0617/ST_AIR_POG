@@ -198,6 +198,21 @@ def main():
     Q = Q + disp
     print(f"rbf controls {len(C)} sigma {SIG} max disp {np.abs(disp).max():.2f} cm")
 
+    # ---- 귀 붙이기 (r16: 귀가 머리 옆면보다 2.5 cm 튀어나와 얼굴 위쪽이 넓어 보였음)
+    # 시안 정면 귀 바깥 반폭 33.5 px(행 97~110) → 약 8.2 cm. 머리 옆면(7.7 cm)에서 튀어나온 만큼을 줄이고 살짝 뒤로 — 귀를 머리 쪽으로 눕히는 효과
+    EAR_HALF = 33.5 * sF
+    H = Q[:nH]
+    dzq = zE - H[:, 2]
+    ax = np.abs(H[:, 0])
+    XR = 7.7
+    out_now = float(ax[(dzq > 0) & (dzq < 4)].max())
+    k = float(np.clip((EAR_HALF - XR) / max(out_now - XR, 1e-3), 0.15, 1.0))
+    w = sstep(XR, XR + 0.6, ax) * sstep(-3.5, -2.0, dzq) * (1 - sstep(6.5, 8.0, dzq)) * sstep(-6.0, -4.5, H[:, 1]) * (1 - sstep(1.0, 2.5, H[:, 1]))
+    excess = np.maximum(ax - XR, 0.0)
+    H[:, 0] -= np.sign(H[:, 0]) * excess * (1 - k) * w
+    H[:, 1] -= excess * 0.35 * w
+    print(f"ears: rim {out_now:.2f} -> target {EAR_HALF:.2f} cm (k {k:.2f})")
+
     # ---- 오차 표
     def errors(Qx):
         prof, sil = measure(Qx)

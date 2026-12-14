@@ -127,9 +127,12 @@ def hairline(az):
 
 
 def hairline_jack(az):
-    """D-66 v4 잭: 머리선 높이(머리 중심=눈 높이 기준, m). 시안 정면: 눈 중심에서 7.3 cm 위(가운데), 관자놀이 6.1 cm."""
+    """D-66 v4 잭: 머리선 높이(머리 중심=눈 높이 기준, m).
+    r17: 시안 정면 픽셀 — 머리선 가운데는 눈에서 26 px 위(이마 높이/눈~턱 = 0.55, r16 렌더는 0.7 이라 이마가 높았음) → 6.2 cm,
+    관자놀이 모서리(가운데서 5.8 cm 옆)는 눈 위 5.6 cm, 귀 앞 구레나룻은 눈 높이까지.
+    블렌더 미리보기에서 보이는 머리선이 뿌리보다 1.5 cm 가량 높아 보여(앞 가닥이 성기고 뒤로 서서) 가운데 4.5 cm 로 내림."""
     a = abs(az)
-    pts = [(0, 0.073), (25, 0.068), (40, 0.057), (55, 0.036), (70, 0.012), (85, -0.012), (100, 0.0), (120, -0.03), (150, -0.07), (180, -0.088)]
+    pts = [(0, 0.046), (12, 0.047), (24, 0.051), (36, 0.050), (50, 0.034), (62, 0.014), (75, 0.002), (88, -0.012), (100, 0.0), (120, -0.03), (150, -0.07), (180, -0.088)]
     for (a0, e0), (a1, e1) in zip(pts, pts[1:]):
         if a <= a1:
             return lerp(e0, e1, (a - a0) / (a1 - a0))
@@ -149,7 +152,9 @@ for f in bm.faces:
     l = local(c)
     az, el = angles(l)
     if STYLE == "jack":
-        if l.z < hairline_jack(az):
+        # r18: 머리선이 자로 그은 듯 곧게 잘려 보였음 → 면마다 ±4 mm 흔들기 + 아래 6 mm 는 듬성듬성(점점 옅어지게)
+        hl = hairline_jack(az) + 0.004 * math.sin(az * 0.31 + l.x * 400.0) * math.cos(az * 0.17)
+        if l.z < hl - 0.006 or (l.z < hl and rng.random() > (l.z - hl + 0.006) / 0.006):
             continue
     elif el < hairline(az) - 2:
         continue
@@ -158,9 +163,11 @@ for f in bm.faces:
     if 70 < abs(az) < 125 and el < 25 and math.hypot(l.x, l.y) > RAD_X * 1.12:
         continue
     vs = [v.co for v in f.verts]
+    # 잭: 머리선 바로 위 1.5 cm 는 3배 촘촘히 — 미리보기에서 앞 가닥이 성겨 머리선이 실제 뿌리보다 1.5 cm 높아 보였음
+    dense = 2.0 if (STYLE == "jack" and l.z - hairline_jack(az) < 0.015 and abs(az) < 75) else 1.0   # r18: 3배는 띠처럼 진했음
     for i in range(1, len(vs) - 1):
         a, b, cc = vs[0], vs[i], vs[i + 1]
-        area = (b - a).cross(cc - a).length / 2
+        area = (b - a).cross(cc - a).length / 2 * dense
         if area > 0:
             tris.append((a, b, cc, area, f.normal.copy()))
 total = sum(t[3] for t in tris)
@@ -255,29 +262,31 @@ def design_bob(root_l, az, el):
 
 
 def design_jack(root_l, az, el):
-    """D-66 v4 잭 (시안 jack_jane_v2_turnaround): 캐릭터 오른쪽 옆가르마, 앞머리는 위·뒤로 세워 볼륨(살짝 왼쪽으로),
-    윗머리는 뒤·왼쪽으로 넘김, 옆·뒤는 짧게 친 머리(테이퍼)."""
+    """D-66 v4 잭 (시안 jack_jane_v2_turnaround) — r17: 짧고 위로 선 결.
+    캐릭터 오른쪽 옆가르마, 앞머리는 이마 위에서 위·왼쪽으로 솟는 볼륨(약 2.5 cm), 윗머리 짧게(3~4 cm) 뒤·왼쪽,
+    옆·뒤는 아주 짧게(0.6~0.9 cm, 두피가 살짝 비치게). r16: 6~7 cm 를 뒤로 눕혀 붙인 덩어리였음."""
     PART = 0.032                                     # 가르마: 캐릭터 오른쪽 3.2 cm
-    front = smooth(-0.01, 0.07, root_l.y)
-    back = smooth(0.0, -0.08, root_l.y)
-    topness = smooth(15, 55, el)
-    side = smooth(45, 90, abs(az)) * (1 - smooth(130, 165, abs(az)))
-    nape = smooth(115, 160, abs(az)) * (1 - topness)
+    front = smooth(0.0, 0.075, root_l.y)
+    topness = smooth(20, 55, el)
+    # 짧게 친 곳: 옆은 관자놀이 능선(고도 35~55°) 아래, 뒤통수는 고도 30~55° 아래 (미리보기: 옆·뒤가 4 cm 로 길게 흘렀음)
+    side = smooth(55, 90, abs(az)) * (1 - smooth(18, 38, el))   # 미리보기 2: 35~55° 는 윗머리가 좁아 닭벼슬처럼 보였음
+    nape = smooth(100, 150, abs(az)) * (1 - smooth(20, 45, el))
     part_w = smooth(-0.05, 0.0, root_l.y)
-    rp = lerp(0.0, smooth(PART - 0.005, PART + 0.005, root_l.x), part_w)   # 1 = 가르마 오른쪽(작은 쪽)
-    sgn = max(-1.0, min(1.0, root_l.x / (RAD_X * 0.6)))
-    # 큰 쪽(가르마 왼쪽): 앞은 위·뒤·왼쪽으로 세움, 정수리는 뒤·왼쪽
-    d_main = Vector((-0.30, -0.80, 0.10)).lerp(Vector((-0.35, -0.55, 0.75)), front)
-    # 작은 쪽: 옆·뒤로 눕힘
-    d_small = Vector((0.65, -0.55, -0.35))
+    rp = lerp(0.0, smooth(PART - 0.004, PART + 0.004, root_l.x), part_w)   # 1 = 가르마 오른쪽(작은 쪽)
+    sgn = 1.0 if root_l.x >= 0 else -1.0
+    short = max(side, nape)
+    d_main = Vector((-0.25, -0.75, 0.35)).lerp(Vector((-0.35, -0.25, 0.90)), front)   # 앞은 위로, 정수리는 뒤로
+    d_small = Vector((0.75, -0.35, -0.30))           # 가르마 오른쪽: 옆으로 눕힘
     d = d_main.lerp(d_small, rp)
-    d = d.lerp(Vector((0.15 * sgn, -0.55, -0.80)), side * (1 - topness * 0.6))
-    d = d.lerp(Vector((0.1 * sgn, -0.3, -1.0)), max(nape, back * (1 - topness) * 0.8))
-    length = lerp(0.055, 0.068, front) * (1 - 0.35 * rp)
-    length = lerp(length, 0.016, side * (1 - topness))
-    length = lerp(length, 0.012, nape)
-    lift = 0.004 + 0.014 * topness * (1 - rp) + 0.016 * front * (1 - rp)
-    lift = lerp(lift, 0.0015, max(side * (1 - topness), nape))
+    d = d.lerp(Vector((0.2 * sgn, -0.45, -0.85)), short)
+    length = lerp(0.034, 0.046, front) * (1 - 0.25 * rp)   # r19: r18 처럼 줄이면 앞머리가 이마로 처져 앞머리(뱅)처럼 덮였음 → r17 값
+    length = lerp(length, 0.008, short)
+    lift = 0.005 + 0.007 * topness * (1 - rp) + 0.016 * front * (1 - rp)
+    lift = lerp(lift, 0.0008, short)
+    # 결: 윗머리는 다발마다 방향·높이를 흔들어 매끈한 껍데기(미리보기 1차)가 아니라 삐죽한 다발로
+    mess = (1 - short) * (0.5 + 0.5 * front)
+    d = d + Vector((rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-0.3, 1))) * 0.2 * mess
+    lift *= 1 + mess * rng.uniform(-0.3, 0.3)
     return d.normalized(), length * (0.85 + 0.3 * rng.random()), lift
 
 

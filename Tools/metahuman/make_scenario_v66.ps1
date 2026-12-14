@@ -75,7 +75,7 @@ if ($Name -eq 'LANCER' -and $Step -contains 'Hair') {
     # D-66 v4: 잭 머리카락 직접 심기 (시안: 낮은 머리선·캐릭터 오른쪽 옆가르마·앞 볼륨·짧은 옆머리)
     $env:FPG_HAIR_STYLE = 'jack'; $env:FPG_HAIR_NAME = 'LANCER'; $env:FPG_HAIR_NORENDER = '1'
     Remove-Item Env:FPG_HAIR_BODY -ErrorAction SilentlyContinue
-    & $Blender -b -P (Join-Path $Here 'blender_hair_halo.py') -- (Join-Path $Work 'LANCER_face.fbx') $HairWork 45000 |
+    & $Blender -b -P (Join-Path $Here 'blender_hair_halo.py') -- (Join-Path $Work 'LANCER_face.fbx') $HairWork 60000 |
         Select-String 'FPG HAIR|Error|Traceback|line \d+'
     $env:FPG_GROOM_ABC = (Join-Path $HairWork 'LANCER_hair.abc'); $env:FPG_MH_QUIT = '1'
     Invoke-Editor (Join-Path $Here 'import_groom.py') 'FPGGroom.log' 'FPG GROOM|LogPython: Error'

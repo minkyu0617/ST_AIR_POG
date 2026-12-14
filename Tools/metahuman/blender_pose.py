@@ -146,7 +146,7 @@ log(f"pelvis shift {tuple(round(c, 3) for c in shift)} dz {dz:.3f} side {WS}")
 rot_axis("spine_02", (0, 1, 0), sw * 1.6)
 rot_axis("spine_04", (0, 1, 0), sw * 1.8)
 rot_axis("neck_01", (0, 1, 0), sw * 0.6)
-rot_axis("head", (1, 0, 0), -1.5)   # 턱을 살짝 듦
+rot_axis("head", (1, 0, 0), -4.0)   # 턱을 살짝 듦 (v4 r17: 측면에서 고개가 숙어 보여 -1.5 → -4)
 
 # ---------------------------------------------------------------- 다리: 발은 바닥에 그대로, 쉬는 다리는 살짝 앞·바깥
 back = Vector((0, 1, 0))

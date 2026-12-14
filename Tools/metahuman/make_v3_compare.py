@@ -1,4 +1,4 @@
-"""D-66 3차: [시안 | 렌더] 나란히 비교 이미지 (잭). 시안 크롭 좌표는 jack_jane_v2_turnaround (1408x768) 기준.
+﻿"""D-66 3차: [시안 | 렌더] 나란히 비교 이미지 (잭). 시안 크롭 좌표는 jack_jane_v2_turnaround (1408x768) 기준.
 py -3 Tools/metahuman/make_v3_compare.py <ref.png> <tag>"""
 import sys
 from PIL import Image, ImageDraw
@@ -47,3 +47,5 @@ if ONLY != "back":
 pair((800, 400, 1070, 735), "back", "jack_back", crop=(230, 200, 970, 1400))
 if ONLY != "back":
     pair((185, 40, 300, 155), "face", "jack_face", crop=(200, 0, 1400, 1200))
+    # v4 (2026-12-14): 측면 얼굴 확대 — 머리 위치는 r16 측면 촬영 기준 (카메라·자세가 바뀌면 다시 잴 것)
+    pair((860, 35, 990, 165), "side_l", "jack_sideface", crop=(440, 150, 760, 470))
