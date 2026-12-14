@@ -540,8 +540,7 @@ void AFPGTeamMatchDirector::HandleDeath(int32 VictimIndex, AActor* Killer)
 	}
 	if (VP)
 	{
-		AFPGFx::Flash(GetWorld(), VP->GetActorLocation(), 4000.f, FPGItemVisuals::Hex(TEXT("FFB35C")) * 12.f, 0.8f);
-		AFPGFx::Burst(GetWorld(), VP->GetActorLocation(), 9000.f, FLinearColor(0.3f, 0.3f, 0.32f, 0.6f), 2.5f);
+		AFPGFx::BlastAircraft(VP);   // 격추 폭발 (D-67) — 불덩이·검은 연기·불타는 파편
 		VP->SetActorHiddenInGame(true);
 		VP->SetActorEnableCollision(false);
 	}

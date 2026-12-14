@@ -633,10 +633,104 @@ return lerp(B, c, step(0.5, On));
 ONLY = [s.strip().lower() for s in os.environ.get("FPG_MAT_ONLY", "").split(",") if s.strip()]
 
 
+
+# ── 폭발·연기 (2026-12-14, D-67) ───────────────────────────────────────────────
+# 구 메시 한 개로 "덩어리진 불덩이 · 뭉게 연기" 를 흉내 냅니다 (텍스처·나이아가라 없이).
+# 가장자리는 잡음으로 뜯어 공 윤곽이 안 보이게, 잡음은 물체 기준이라 커져도 무늬가 같이 커집니다.
+BLOB = """
+float3 d = (WP - APos) / max(R, 1.0);
+float3 Nn = normalize(N);
+// 길게 늘인 연기(Axis ≠ 0)는 길이 방향을 빼고 단면만 봄 — 양끝이 흐려져 점선처럼 끊기던 것 방지
+float3 Np = dot(AX.xyz, AX.xyz) > 0.01 ? normalize(Nn - AX.xyz * dot(Nn, AX.xyz) + 1e-4) : Nn;
+float f = saturate(dot(Np, normalize(V)));
+float n1 = fpg_vn(d.xy * 2.3 + float2(S, T * 0.35));
+float n2 = fpg_vn(d.yz * 4.7 + float2(T * 0.6, S * 1.3));
+float n3 = fpg_vn(d.zx * 9.1 + float2(S * 2.1, -T * 0.9));
+float n = smoothstep(0.12, 0.88, n1 * 0.55 + n2 * 0.3 + n3 * 0.15);
+float r = sqrt(saturate(1.0 - f * f));   // 화면에서 본 중심(0) ~ 윤곽(1) — 윤곽을 잡음으로 흐려 공 모양을 숨김
+"""
+
+
+def _blob_inputs(m, x=-900):
+    wp = node(m, unreal.MaterialExpressionWorldPosition, x, 400)
+    op = node(m, unreal.MaterialExpressionActorPositionWS, x, 480)   # 물체 위치 (FX 메시는 액터 원점에 붙음)
+    r = node(m, unreal.MaterialExpressionObjectRadius, x, 560)
+    nrm = node(m, unreal.MaterialExpressionVertexNormalWS, x, 640)
+    cam = node(m, unreal.MaterialExpressionCameraVectorWS, x, 720)
+    t = node(m, unreal.MaterialExpressionTime, x, 800)
+    ax = vec(m, "Axis", (0, 0, 0, 0), x, 880)   # 길게 늘인 연기의 길이 방향 (월드, 0 = 보통 뭉치)
+    return [("AX", ax, ""), ("WP", wp, ""), ("APos", op, ""), ("R", r, ""), ("N", nrm, ""), ("V", cam, ""), ("T", t, "")]
+
+
+# M_FPG_Fireball — 불덩이: 가운데 흰노랑 → 주황 → 검붉음 → 그을음. Age(0~1) 가 오를수록 식어 검은 연기가 됨.
+# 파라미터: Age · Heat(밝기, HDR) · Opacity · Seed
+def build_fireball():
+    n = "M_FPG_Fireball"
+    m = new_material(n)
+    m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    age = scal(m, "Age", 0.0, -900, 0)
+    heat = scal(m, "Heat", 8.0, -900, 80)
+    opa = scal(m, "Opacity", 1.0, -900, 160)
+    seed = scal(m, "Seed", 0.0, -900, 240)
+    ins = _blob_inputs(m)
+    common = [("A", age, ""), ("H", heat, ""), ("Opac", opa, ""), ("S", seed, "")] + ins
+    em = custom(m, HASH + VNOISE + BLOB + """
+float temp = saturate((1.0 - r * 1.05) * (1.25 - A * 1.45) + (n - 0.5) * 1.0);
+float3 fire = lerp(float3(0.85, 0.10, 0.02), float3(1.0, 0.42, 0.07), smoothstep(0.12, 0.45, temp));
+fire = lerp(fire, float3(1.0, 0.80, 0.45), smoothstep(0.5, 0.8, temp));
+fire = lerp(fire, float3(1.0, 0.97, 0.88), smoothstep(0.82, 1.0, temp));
+float glow = smoothstep(0.06, 0.32, temp);
+float3 soot = float3(0.055, 0.05, 0.045) * (0.55 + 0.9 * n) * (0.8 + 0.4 * saturate(d.z * 0.5 + 0.5));
+return lerp(soot, fire * H * (0.35 + 1.8 * temp * temp), glow);
+""" + UNVNOISE + UNHASH, common, F3, -400, 0)
+    op = custom(m, HASH + VNOISE + BLOB + """
+float dens = (1.0 - smoothstep(0.3, 1.0, r + (n - 0.5) * 0.6 + A * 0.12)) * (1.0 - smoothstep(0.78, 1.0, r));
+return saturate(dens * Opac);
+""" + UNVNOISE + UNHASH, common, F1, -400, 250)
+    MEL.connect_material_property(em, "", MP.MP_EMISSIVE_COLOR)
+    MEL.connect_material_property(op, "", MP.MP_OPACITY)
+    finish(m, n)
+
+
+# M_FPG_Smoke — 뭉게 연기 (조명 받는 반투명): 위가 밝고 아래가 어둡게, 가장자리 잡음.
+# 파라미터: Color(rgb 색, A 불투명도) · Glow(아래쪽 불빛 HDR, 불타는 파편 연기용) · Seed
+def build_smoke():
+    n = "M_FPG_Smoke"
+    m = new_material(n)
+    m.set_editor_property("blend_mode", unreal.BlendMode.BLEND_TRANSLUCENT)
+    m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
+    color = vec(m, "Color", (0.6, 0.6, 0.62, 0.6), -900, 0)
+    glow = vec(m, "Glow", (0, 0, 0, 1), -900, 120)
+    seed = scal(m, "Seed", 0.0, -900, 240)
+    ins = _blob_inputs(m)
+    common = [("C", color, ""), ("CA", color, "A"), ("G", glow, ""), ("S", seed, "")] + ins
+    base = custom(m, HASH + VNOISE + BLOB + """
+return C.rgb * (0.5 + 0.5 * saturate(d.z * 0.6 + 0.5)) * (0.75 + 0.5 * n);
+""" + UNVNOISE + UNHASH, common, F3, -400, 0)
+    em = custom(m, HASH + VNOISE + BLOB + """
+return G.rgb * (0.6 + 0.6 * saturate(0.6 - d.z * 0.6)) * (0.6 + 0.6 * n);
+""" + UNVNOISE + UNHASH, common, F3, -400, 150)
+    op = custom(m, HASH + VNOISE + BLOB + """
+float dens = (1.0 - smoothstep(0.05, 1.0, r + (n - 0.5) * 1.05)) * (1.0 - smoothstep(0.75, 1.0, r)) * (0.65 + 0.5 * n);
+return saturate(dens * CA);
+""" + UNVNOISE + UNHASH, common, F1, -400, 300)
+    rough = node(m, unreal.MaterialExpressionConstant, -400, 420)
+    rough.set_editor_property("r", 1.0)
+    spec = node(m, unreal.MaterialExpressionConstant, -400, 480)
+    spec.set_editor_property("r", 0.0)
+    MEL.connect_material_property(base, "", MP.MP_BASE_COLOR)
+    MEL.connect_material_property(em, "", MP.MP_EMISSIVE_COLOR)
+    MEL.connect_material_property(op, "", MP.MP_OPACITY)
+    MEL.connect_material_property(rough, "", MP.MP_ROUGHNESS)
+    MEL.connect_material_property(spec, "", MP.MP_SPECULAR)
+    finish(m, n)
+
+
 def main():
     if not EAL.does_directory_exist(PATH):
         EAL.make_directory(PATH)
-    for build in (build_surface, build_aircraft, build_aircraft_tex, build_glow, build_glass, build_flame, build_water, build_terrain, build_ground, build_building,
+    for build in (build_surface, build_aircraft, build_aircraft_tex, build_glow, build_glass, build_flame, build_fireball, build_smoke, build_water, build_terrain, build_ground, build_building,
                   build_facade, build_window, build_foliage):
         # FPG_MAT_ONLY=flame,glow — 일부만 다시 만들기 (나머지 .uasset 을 건드리지 않음)
         if ONLY and build.__name__[len("build_"):] not in ONLY:

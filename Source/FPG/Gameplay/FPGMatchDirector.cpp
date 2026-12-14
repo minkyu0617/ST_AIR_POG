@@ -211,8 +211,7 @@ void AFPGMatchDirector::HandleDeath(AFPGAircraftPawn* Victim, AActor* Killer)
 	}
 
 	// 격추 연출(블록아웃) — 섬광 후 기체를 숨깁니다. docs/06 §6.5 의 스핀·이젝션은 M2.
-	AFPGFx::Flash(GetWorld(), Victim->GetActorLocation(), 4000.f, FPGItemVisuals::Hex(TEXT("FFB35C")) * 12.f, 0.8f);
-	AFPGFx::Burst(GetWorld(), Victim->GetActorLocation(), 9000.f, FLinearColor(0.3f, 0.3f, 0.32f, 0.6f), 2.5f);
+	AFPGFx::BlastAircraft(Victim);   // 격추 폭발 (D-67) — 불덩이·검은 연기·불타는 파편
 	Victim->SetActorHiddenInGame(true);
 	Victim->SetActorEnableCollision(false);
 
@@ -827,16 +826,13 @@ void AFPGMatchDirector::BeginFxShot()
 
 	// 1~2. 유도 미사일 발사 — 옆 뒤에서 (발사 연기 · 분사 · 연기 꼬리)
 	Step(0.5f, [this]() { LabGive(Player.Get(), TEXT("ITEM_GUIDED_MISSILE")); });
-	Step(1.0f, [this]() { ViewFrom(LabOrigin + FVector(-30.f * M, 45.f * M, 8.f * M), LabOrigin + FVector(40.f * M, 0, 0)); });
+	Step(1.0f, [this]() { ViewFrom(LabOrigin + FVector(-55.f * M, 50.f * M, 18.f * M), LabOrigin + FVector(130.f * M, 0, 0)); });
 	Step(0.1f, [this, Fire]() { Fire(Player.Get()); });
-	Step(0.12f, [this]() { Shot(TEXT("FX_01_LAUNCH"), false); });
-	Step(0.05f, [this]()
-	{
-		FVector At = LabOrigin + FVector(200.f * M, 0, 0);
-		for (TFPGActorIterator<AFPGProjectile> It(GetWorld()); It; ++It) { At = It->GetActorLocation(); break; }
-		ViewFrom(At + FVector(-90.f * M, 70.f * M, 16.f * M), At + FVector(-60.f * M, 0, 0));
-	});
-	Step(0.1f, [this]() { Shot(TEXT("FX_02_TRAIL"), false); });
+	Step(0.15f, [this]() { Shot(TEXT("FX_01_LAUNCH"), false); });
+	Step(0.25f, [this]() { Shot(TEXT("FX_01B_LAUNCH_0.4s"), false); });
+	// 비행 경로 옆에서 — 지나온 연기 꼬리 전체
+	Step(0.02f, [this]() { ViewFrom(LabOrigin + FVector(-40.f * M, 70.f * M, 30.f * M), LabOrigin + FVector(220.f * M, 0, 5.f * M)); });
+	Step(0.2f, [this]() { Shot(TEXT("FX_02_TRAIL"), false); });
 
 	// 3~5. 탄두 폭발 — 표적 바로 앞에서 쏘아 곧바로 터지게 (피해 1)
 	Step(1.6f, [this, Reset]()
@@ -892,7 +888,8 @@ void AFPGMatchDirector::BeginFxShot()
 		Reset(At, FRotator::ZeroRotator);
 		ViewFrom(At + FVector(-50.f * M, 150.f * M, 25.f * M), At);
 	});
-	Step(0.5f, [this]() { if (Dummy.IsValid()) { UFPGLoadoutComponent::DealDamage(Dummy.Get(), 99999.f, Player.Get(), TEXT("ITEM_GUIDED_MISSILE")); } });
+	// 실험실 중에는 HandleDeath 가 연출을 건너뛰므로 격추 연출을 직접 부릅니다 (게임과 같은 함수)
+	Step(0.5f, [this]() { if (AFPGAircraftPawn* D = Dummy.Get()) { AFPGFx::BlastAircraft(D); D->SetActorHiddenInGame(true); } });
 	Step(0.1f, [this]() { Shot(TEXT("FX_09_KILL_0.1s"), false); });
 	Step(0.4f, [this]() { Shot(TEXT("FX_10_KILL_0.5s"), false); });
 	Step(1.0f, [this]() { Shot(TEXT("FX_11_KILL_1.5s"), false); });

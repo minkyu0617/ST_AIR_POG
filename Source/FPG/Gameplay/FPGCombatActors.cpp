@@ -8,7 +8,9 @@
 #include "Combat/FPGHealthComponent.h"
 #include "Items/FPGItemVisuals.h"
 
+#include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/Visual/FPGMaterials.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -157,6 +159,8 @@ void AFPGFx::Tick(float DeltaSeconds)
 		SetActorLocation(GetActorLocation() + Drift * DeltaSeconds);
 	}
 
+	if (TickRealistic(DeltaSeconds, T)) { return; }
+
 	if (bHold)
 	{
 		// 크기 그대로 — 끝 0.3 초(또는 수명의 30%)에만 옅어짐
@@ -195,6 +199,277 @@ void AFPGFx::Tick(float DeltaSeconds)
 }
 
 // ─────────────────────────────────────────────────────────────
+// 사실적 폭발·연기 (D-67) — 불덩이 · 뭉게 연기 · 불티 · 파편 · 빛
+// ─────────────────────────────────────────────────────────────
+
+namespace
+{
+	/** 구 메시 + 라이브러리 재질 (없으면 MakePart 의 엔진 재질 그대로). */
+	void UseLibraryMaterial(AFPGFx* Fx, UStaticMeshComponent* Mesh, TObjectPtr<UMaterialInstanceDynamic>& Mid, FPGMaterials::EKind Kind)
+	{
+		if (!Mesh || !FPGMaterials::HasLibrary()) { return; }
+		if (UMaterialInterface* M = FPGMaterials::Get(Kind))
+		{
+			Mid = UMaterialInstanceDynamic::Create(M, Fx);
+			Mesh->SetMaterial(0, Mid);
+		}
+	}
+
+	FRotator RandomRot() { return FRotator(FMath::FRandRange(-90.f, 90.f), FMath::FRandRange(0.f, 360.f), FMath::FRandRange(0.f, 360.f)); }
+	float EaseOut(float T, float Pow) { return 1.f - FMath::Pow(1.f - FMath::Clamp(T, 0.f, 1.f), Pow); }
+}
+
+AFPGFx* AFPGFx::Fireball(UWorld* World, const FVector& C, float Diameter, float Life, float InHeat)
+{
+	if (!World) { return nullptr; }
+	AFPGFx* Fx = World->SpawnActor<AFPGFx>(C, RandomRot());
+	if (!Fx) { return nullptr; }
+	Fx->Init(1, FLinearColor(1.f, 0.5f, 0.15f, 0.8f), true, Life, false);
+	Fx->Mode = EMode::Fireball;
+	Fx->Heat = InHeat;
+	Fx->StartScale = 0.3f;
+	Fx->BaseScale = FVector(Diameter / 100.0);
+	UseLibraryMaterial(Fx, Fx->Mesh, Fx->Mid, FPGMaterials::EKind::Fireball);
+	if (Fx->Mid)
+	{
+		Fx->Mid->SetScalarParameterValue(TEXT("Seed"), FMath::FRandRange(0.f, 100.f));
+		Fx->Mid->SetScalarParameterValue(TEXT("Heat"), InHeat);
+		Fx->Mid->SetScalarParameterValue(TEXT("Age"), 0.f);
+	}
+	if (Fx->Mesh) { Fx->Mesh->SetRelativeScale3D(Fx->BaseScale * Fx->StartScale); }
+	return Fx;
+}
+
+AFPGFx* AFPGFx::Smoke(UWorld* World, const FVector& C, float Diameter, const FLinearColor& Color, float Life, float InStartScale)
+{
+	if (!World) { return nullptr; }
+	AFPGFx* Fx = World->SpawnActor<AFPGFx>(C, RandomRot());
+	if (!Fx) { return nullptr; }
+	Fx->Init(1, Color, true, Life, false);
+	Fx->Mode = EMode::Smoke;
+	Fx->StartScale = InStartScale;
+	Fx->BaseScale = FVector(Diameter / 100.0);
+	UseLibraryMaterial(Fx, Fx->Mesh, Fx->Mid, FPGMaterials::EKind::Smoke);
+	if (Fx->Mid)
+	{
+		Fx->Mid->SetScalarParameterValue(TEXT("Seed"), FMath::FRandRange(0.f, 100.f));
+		FLinearColor C0 = Color; C0.A = 0.f;
+		Fx->Mid->SetVectorParameterValue(TEXT("Color"), C0);
+		// 흰 연기는 빛을 많이 흩뜨려 그늘에서도 하얗게 보임 — 반투명 조명이 어두운 만큼 스스로 조금 밝힘
+		const float Lum = Color.GetLuminance();
+		Fx->Mid->SetVectorParameterValue(TEXT("Glow"), Lum > 0.5f ? FLinearColor(Color.R, Color.G, Color.B) * 0.3f * Lum : FLinearColor::Black);
+	}
+	if (Fx->Mesh) { Fx->Mesh->SetRelativeScale3D(Fx->BaseScale * InStartScale); }
+	return Fx;
+}
+
+AFPGFx* AFPGFx::SmokeStreak(UWorld* World, const FVector& A, const FVector& B, float Diameter, const FLinearColor& Color, float Life, float InStartScale)
+{
+	const FVector D = B - A;
+	AFPGFx* Fx = Smoke(World, (A + B) * 0.5, Diameter, Color, Life, InStartScale);
+	if (!Fx) { return nullptr; }
+	Fx->SetActorRotation(D.IsNearlyZero() ? RandomRot() : FRotator(D.Rotation().Pitch, D.Rotation().Yaw, FMath::FRandRange(0.f, 360.f)));
+	Fx->bStreak = true;
+	if (Fx->Mid && !D.IsNearlyZero()) { Fx->Mid->SetVectorParameterValue(TEXT("Axis"), FLinearColor(D.GetSafeNormal())); }
+	Fx->BaseScale = FVector((D.Size() * 2.2f + Diameter) / 100.0, Diameter / 100.0, Diameter / 100.0);   // 앞뒤로 겹쳐 끊김 없게
+	if (Fx->Mesh) { Fx->Mesh->SetRelativeScale3D(FVector(Fx->BaseScale.X, Fx->BaseScale.Y * InStartScale, Fx->BaseScale.Z * InStartScale)); }
+	return Fx;
+}
+
+AFPGFx* AFPGFx::Spark(UWorld* World, const FVector& C, const FVector& Velocity, float Length, const FLinearColor& Glow, float Life)
+{
+	if (!World) { return nullptr; }
+	AFPGFx* Fx = World->SpawnActor<AFPGFx>(C, Velocity.Rotation());
+	if (!Fx) { return nullptr; }
+	Fx->Init(0, Glow, false, Life, false);
+	Fx->Mode = EMode::Spark;
+	Fx->BaseScale = FVector(Length, Length * 0.06f, Length * 0.06f) / 100.0;
+	Fx->Drift = Velocity;
+	Fx->Gravity = 980.f;
+	if (Fx->Mesh) { Fx->Mesh->SetRelativeScale3D(Fx->BaseScale); }
+	return Fx;
+}
+
+AFPGFx* AFPGFx::Debris(UWorld* World, const FVector& C, const FVector& Velocity, float Size, bool bBurning, float Life)
+{
+	if (!World) { return nullptr; }
+	AFPGFx* Fx = World->SpawnActor<AFPGFx>(C, RandomRot());
+	if (!Fx) { return nullptr; }
+	Fx->Mode = EMode::Debris;
+	Fx->Mesh = MakePart(Fx, Fx->GetRootComponent(), 0, 0, FLinearColor(0.05f, 0.05f, 0.055f),
+		FVector(Size, Size * FMath::FRandRange(0.3f, 0.8f), Size * FMath::FRandRange(0.08f, 0.25f)));
+	Fx->Lifetime = FMath::Max(Life, 0.05f);
+	Fx->SetLifeSpan(Fx->Lifetime + 0.05f);
+	Fx->Drift = Velocity;
+	Fx->Gravity = 980.f;
+	Fx->Spin = FRotator(FMath::FRandRange(-400.f, 400.f), FMath::FRandRange(-400.f, 400.f), FMath::FRandRange(-400.f, 400.f));
+	if (bBurning)
+	{
+		Fx->SetTrail(0.06f, FLinearColor(0.08f, 0.075f, 0.07f, 0.5f), Size * 6.f, 2.4f, Size * 2.5f);
+	}
+	return Fx;
+}
+
+void AFPGFx::AddLight(const FLinearColor& Color, float Intensity, float Radius)
+{
+	UPointLightComponent* L = NewObject<UPointLightComponent>(this);
+	L->SetupAttachment(GetRootComponent());
+	L->SetIntensityUnits(ELightUnits::Candelas);
+	L->SetIntensity(Intensity);
+	L->SetLightColor(Color);
+	L->SetAttenuationRadius(Radius);
+	L->SetCastShadows(false);
+	L->RegisterComponent();
+	AddInstanceComponent(L);
+	Light = L;
+	LightBase = Intensity;
+}
+
+void AFPGFx::SetTrail(float Interval, const FLinearColor& SmokeColor, float SmokeDiameter, float SmokeLife, float FireDiameter)
+{
+	TrailEvery = FMath::Max(Interval, 0.02f);
+	TrailColor = SmokeColor;
+	TrailDia = SmokeDiameter;
+	TrailLife = SmokeLife;
+	TrailFire = FireDiameter;
+	TrailLast = GetActorLocation();
+}
+
+AFPGFx* AFPGFx::Flare(UWorld* World, const FVector& C, const FVector& Velocity, float Life)
+{
+	// 마그네슘 플레어 — 눈부신 흰노랑 점 + 굵은 흰 연기 꼬리, 아래로 휘며 떨어짐
+	AFPGFx* F = Flash(World, C, 200.f, FLinearColor(1.f, 0.86f, 0.62f) * 80.f, Life);
+	if (!F) { return nullptr; }
+	F->SetDrift(Velocity, 1200.f);
+	F->SetHold();
+	F->SetTrail(0.05f, FLinearColor(0.9f, 0.9f, 0.92f, 0.42f), 340.f, 2.2f, 0.f);
+	F->AddLight(FLinearColor(1.f, 0.8f, 0.55f), 2.5e4f, 6000.f);
+	return F;
+}
+
+void AFPGFx::Blast(UWorld* World, const FVector& C, EFPGBlast Kind, const FVector& Inherit, float Scale)
+{
+	if (!World) { return; }
+	struct FP { float Fire; int32 Balls; float FireLife; int32 Smokes; float SmokeLife; FLinearColor SmokeC; int32 Sparks; int32 Debris; int32 Burning; float Light; };
+	FP P;
+	switch (Kind)
+	{
+	case EFPGBlast::Dud:      P = { 1400.f, 2, 0.7f, 2, 3.5f, FLinearColor(0.22f, 0.21f, 0.2f, 0.75f), 8, 0, 0, 3.0e5f }; break;
+	case EFPGBlast::Flak:     P = { 900.f, 1, 0.35f, 2, 3.5f, FLinearColor(0.07f, 0.07f, 0.07f, 0.9f), 10, 0, 0, 2.0e5f }; break;
+	case EFPGBlast::Aircraft: P = { 4200.f, 7, 1.5f, 10, 7.0f, FLinearColor(0.09f, 0.085f, 0.08f, 0.9f), 26, 10, 6, 3.0e6f }; break;
+	case EFPGBlast::Big:      P = { 9000.f, 8, 1.8f, 6, 6.0f, FLinearColor(0.2f, 0.19f, 0.18f, 0.8f), 30, 0, 0, 6.0e6f }; break;
+	case EFPGBlast::Warhead:
+	default:                  P = { 2600.f, 4, 1.0f, 5, 4.5f, FLinearColor(0.16f, 0.15f, 0.14f, 0.85f), 16, 5, 0, 1.0e6f }; break;
+	}
+	const float F = P.Fire * Scale;
+	const FVector Up = FVector::UpVector;
+
+	// 1. 순간 섬광 — 아주 짧은 흰 빛
+	Flash(World, C, F * 0.75f, FLinearColor(1.f, 0.9f, 0.72f) * 40.f, 0.09f);
+
+	// 2. 불덩이 무리 — 가운데 큰 것 + 둘레 작은 것들이 조금씩 밀려나며 식음. 첫 불덩이에 빛.
+	for (int32 i = 0; i < P.Balls; ++i)
+	{
+		const FVector Dir = FMath::VRand();
+		const FVector Off = i == 0 ? FVector::ZeroVector : Dir * F * FMath::FRandRange(0.15f, 0.4f);
+		const float Dia = F * (i == 0 ? 0.85f : FMath::FRandRange(0.45f, 0.7f));
+		if (AFPGFx* B = Fireball(World, C + Off, Dia, P.FireLife * FMath::FRandRange(0.8f, 1.2f), 5.f))
+		{
+			B->SetDrift(Inherit * 0.15f + Dir * F * (i == 0 ? 0.05f : 0.3f) + Up * 300.f, 0.f);
+			if (i == 0) { B->AddLight(FLinearColor(1.f, 0.6f, 0.3f), P.Light * Scale * Scale, F * 12.f); }
+		}
+	}
+
+	// 3. 연기 — 불이 식은 자리에 남는 검은 뭉게 연기, 천천히 퍼지며 떠오름
+	for (int32 i = 0; i < P.Smokes; ++i)
+	{
+		const FVector Dir = FMath::VRand();
+		const FVector Off = Dir * F * FMath::FRandRange(0.1f, 0.5f);
+		if (AFPGFx* S = Smoke(World, C + Off, F * FMath::FRandRange(0.8f, 1.3f), P.SmokeC, P.SmokeLife * FMath::FRandRange(0.8f, 1.2f), 0.3f))
+		{
+			S->SetDrift(Inherit * 0.08f + Dir * F * 0.12f + Up * 250.f, 0.f);
+		}
+	}
+
+	// 4. 불티 — 사방으로 튀어 떨어짐
+	for (int32 i = 0; i < P.Sparks; ++i)
+	{
+		const FVector Dir = FMath::VRand();
+		const FVector V = Inherit * 0.3f + Dir * FMath::FRandRange(6000.f, 16000.f) * FMath::Sqrt(Scale);
+		Spark(World, C + Dir * F * 0.15f, V, FMath::FRandRange(300.f, 800.f) * Scale, FLinearColor(1.f, 0.6f, 0.25f) * 25.f, FMath::FRandRange(0.4f, 0.9f));
+	}
+
+	// 5. 파편 — 일부는 불·연기 꼬리를 끌며 떨어짐
+	for (int32 i = 0; i < P.Debris; ++i)
+	{
+		const FVector Dir = FMath::VRand();
+		const FVector V = Inherit * 0.5f + Dir * FMath::FRandRange(3000.f, 9000.f) + Up * 1500.f;
+		Debris(World, C + Dir * F * 0.1f, V, FMath::FRandRange(60.f, 180.f) * Scale, i < P.Burning, FMath::FRandRange(2.f, 3.5f));
+	}
+}
+
+void AFPGFx::BlastAircraft(AActor* Victim)
+{
+	if (!Victim) { return; }
+	Blast(Victim->GetWorld(), Victim->GetActorLocation(), EFPGBlast::Aircraft, VelocityOf(Victim));
+}
+
+bool AFPGFx::TickRealistic(float DeltaSeconds, float T)
+{
+	if (Light)
+	{
+		const float K = 1.f - T;
+		Light->SetIntensity(LightBase * (Mode == EMode::Basic ? (0.75f + 0.25f * FMath::FRand()) : K * K));
+	}
+	if (TrailEvery > 0.f)
+	{
+		TrailClock += DeltaSeconds;
+		if (TrailClock >= TrailEvery)
+		{
+			TrailClock = 0.f;
+			const FVector Now = GetActorLocation();
+			SmokeStreak(GetWorld(), TrailLast, Now, TrailDia, TrailColor, TrailLife, 0.45f);
+			if (TrailFire > 0.f) { Fireball(GetWorld(), Now, TrailFire, 0.35f, 7.f); }
+			TrailLast = Now;
+		}
+	}
+	if (!Spin.IsZero()) { AddActorLocalRotation(Spin * DeltaSeconds); }
+
+	switch (Mode)
+	{
+	case EMode::Fireball:
+		if (Mesh) { Mesh->SetRelativeScale3D(BaseScale * FMath::Lerp(StartScale, 1.f, EaseOut(T, 3.f))); }
+		if (Mid)
+		{
+			Mid->SetScalarParameterValue(TEXT("Age"), T);
+			Mid->SetScalarParameterValue(TEXT("Opacity"), 1.f - FMath::SmoothStep(0.55f, 1.f, T));
+		}
+		return true;
+	case EMode::Smoke:
+	{
+		const float G = FMath::Lerp(StartScale, 1.f, EaseOut(T, 2.f));
+		if (Mesh) { Mesh->SetRelativeScale3D(bStreak ? FVector(BaseScale.X, BaseScale.Y * G, BaseScale.Z * G) : BaseScale * G); }
+		if (Mid)
+		{
+			FLinearColor C = BaseColor;
+			C.A = BaseColor.A * FMath::Min(1.f, T / 0.06f) * FMath::Pow(1.f - T, 1.4f);
+			Mid->SetVectorParameterValue(TEXT("Color"), C);
+		}
+		return true;
+	}
+	case EMode::Spark:
+		if (!Drift.IsNearlyZero()) { SetActorRotation(Drift.Rotation()); }
+		if (Mesh) { Mesh->SetRelativeScale3D(FVector(BaseScale.X * (1.f - 0.5f * T), BaseScale.Y * (1.f - T), BaseScale.Z * (1.f - T))); }
+		if (Mid) { Mid->SetVectorParameterValue(TEXT("Color"), BaseColor * FMath::Square(1.f - T)); }
+		return true;
+	case EMode::Debris:
+		return true;
+	default:
+		return false;
+	}
+}
+
+// ─────────────────────────────────────────────────────────────
 // AFPGProjectile
 // ─────────────────────────────────────────────────────────────
 
@@ -220,7 +495,15 @@ void AFPGProjectile::Launch(AActor* InShooter, AActor* InTarget, FName InItemId,
 	bWasGuided = InTarget != nullptr;
 	bMissileTrail = bMissileLook;
 	// 발사 순간 하얀 연기 뭉치 (D-54)
-	if (bMissileLook) { AFPGFx::Burst(GetWorld(), GetActorLocation() - Velocity.GetSafeNormal() * 300.f, 520.f, FLinearColor(0.92f, 0.94f, 0.96f, 0.45f), 0.7f); }
+	// → D-67: 사출 연기 두 뭉치 + 모터 점화 불꽃
+	if (bMissileLook)
+	{
+		const FVector Back = GetActorLocation() - Velocity.GetSafeNormal() * 350.f;
+		AFPGFx::Smoke(GetWorld(), Back, 1100.f, FLinearColor(0.95f, 0.95f, 0.96f, 0.85f), 2.6f, 0.35f);
+		AFPGFx::Smoke(GetWorld(), Back - Velocity.GetSafeNormal() * 500.f + FVector(0, 0, -150.f), 900.f, FLinearColor(0.92f, 0.92f, 0.93f, 0.7f), 2.2f, 0.35f);
+		AFPGFx::Fireball(GetWorld(), Back, 420.f, 0.18f, 14.f);
+	}
+	TrailLast = GetActorLocation();
 
 	// 블록아웃 모양 — 흰 동체 + 주황 분사. 실제 크기보다 키워 멀리서도 보이게 합니다.
 	const double Len = bMissileLook ? 520.0 : 300.0;
@@ -236,12 +519,15 @@ void AFPGProjectile::Tick(float DeltaSeconds)
 
 	// 연기 꼬리 (D-54) — 미사일은 흰 연기가 길게, 로켓은 주황 짧게. 화면 효과만.
 	const float NowT = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+	// → D-67: 지나온 길을 끊김 없이 잇는 뭉게 연기 (미사일 흰 연기 길게, 로켓 회색 짧게)
 	if (NowT >= NextTrail)
 	{
 		const FVector Tail = GetActorLocation() - Velocity.GetSafeNormal() * (bMissileTrail ? 320.f : 180.f);
-		if (bMissileTrail) { AFPGFx::Burst(GetWorld(), Tail, 700.f, FLinearColor(0.9f, 0.92f, 0.95f, 0.38f), 1.1f); }
-		else { AFPGFx::Burst(GetWorld(), Tail, 380.f, FLinearColor(1.f, 0.62f, 0.3f, 0.45f), 0.35f); }
-		NextTrail = NowT + (bMissileTrail ? 0.035f : 0.05f);
+		if (TrailLast.IsZero()) { TrailLast = Tail; }
+		if (bMissileTrail) { AFPGFx::SmokeStreak(GetWorld(), TrailLast, Tail, 900.f, FLinearColor(0.97f, 0.97f, 0.98f, 0.85f), 3.0f, 0.3f); }
+		else { AFPGFx::SmokeStreak(GetWorld(), TrailLast, Tail, 380.f, FLinearColor(0.55f, 0.53f, 0.5f, 0.5f), 1.1f, 0.4f); }
+		TrailLast = Tail;
+		NextTrail = NowT + 0.035f;
 	}
 
 	if (!HasAuthority()) { return; }
@@ -315,18 +601,18 @@ void AFPGProjectile::Explode(AActor* Victim)
 		for (AFPGAircraftPawn* P : Hit) { UFPGLoadoutComponent::DealDamage(P, Damage, Shooter.Get(), ItemId, bFriendlyFire); }
 		const bool bBig = BurstRadius > 50000.f;
 		FPGSounds::PlayNearFar(this, EFPGSfx::Explosion_Air_Near, EFPGSfx::Explosion_Air_Far, C, bBig ? 1.f : 0.8f);
-		AFPGFx::Flash(GetWorld(), C, BurstRadius * 0.5f, FPGItemVisuals::Hex(bBig ? TEXT("FFF1C9") : TEXT("9FE3FF")) * (bBig ? 30.f : 14.f), bBig ? 0.6f : 0.35f);
-		AFPGFx::Burst(GetWorld(), C, BurstRadius * 2.f, FPGItemVisuals::Hex(bBig ? TEXT("FF8A1F") : TEXT("5CC8FF")) * FLinearColor(1, 1, 1, 0.45f), bBig ? 1.6f : 0.6f);
+		// D-67: 사실적 폭발 — 헤일스톰은 큰 불덩이, 이지스 근접탄은 검은 대공포 연기
+		if (bBig) { AFPGFx::Blast(GetWorld(), C, EFPGBlast::Big, FVector::ZeroVector, FMath::Clamp(BurstRadius / 50000.f, 1.f, 3.f)); }
+		else { AFPGFx::Blast(GetWorld(), C, EFPGBlast::Flak, Velocity * 0.05f, FMath::Clamp(BurstRadius / 3000.f, 0.8f, 3.f)); }
 		Destroy();
 		return;
 	}
 	if (Victim) { UFPGLoadoutComponent::DealDamage(Victim, Damage, Shooter.Get(), ItemId); }
 	// 탄두 폭발 — 격추 폭발(기체 효과음)보다 작게. 빗나가 수명이 다한 탄은 더 작게.
 	FPGSounds::PlayNearFar(this, EFPGSfx::Explosion_Air_Near, EFPGSfx::Explosion_Air_Far, GetActorLocation(), Victim ? 0.55f : 0.3f);
-	AFPGFx::Flash(GetWorld(), GetActorLocation(), Victim ? 1600.f : 900.f, FPGItemVisuals::Hex(TEXT("FFB35C")) * 10.f, 0.35f);
-	// 폭발 구 + 연기 (D-54)
-	AFPGFx::Burst(GetWorld(), GetActorLocation(), Victim ? 3200.f : 1800.f, FLinearColor(1.f, 0.55f, 0.18f, 0.55f), 0.5f);
-	AFPGFx::Burst(GetWorld(), GetActorLocation(), Victim ? 4200.f : 2400.f, FLinearColor(0.32f, 0.32f, 0.34f, 0.45f), 1.6f);
+	// 사실적 폭발 (D-67) — 불덩이·검은 연기·불티·파편. 맞은 기체 속도를 이어받아 함께 흘러감.
+	AFPGFx::Blast(GetWorld(), GetActorLocation(), Victim ? EFPGBlast::Warhead : EFPGBlast::Dud,
+		(Victim ? VelocityOf(Victim) * 0.7f : FVector::ZeroVector) + Velocity * 0.05f);
 	Destroy();
 }
 
@@ -373,7 +659,7 @@ void AFPGMine::Tick(float DeltaSeconds)
 			UFPGLoadoutComponent::DealDamage(*It, Damage, Dropper.Get(), ItemId);
 			It->ApplySpin(35.f);
 			FPGSounds::PlayNearFar(this, EFPGSfx::Explosion_Air_Near, EFPGSfx::Explosion_Air_Far, GetActorLocation(), 0.7f);
-			AFPGFx::Flash(GetWorld(), GetActorLocation(), 2400.f, FPGItemVisuals::Hex(TEXT("FF4D5E")) * 10.f, 0.4f);
+			AFPGFx::Blast(GetWorld(), GetActorLocation(), EFPGBlast::Warhead, VelocityOf(*It) * 0.5f);   // D-67
 			Destroy();
 			return;
 		}
@@ -414,7 +700,7 @@ void AFPGDroneSwarm::Launch(AActor* InOwner, AActor* InTarget, FName InItemId, f
 
 void AFPGDroneSwarm::Disperse()
 {
-	AFPGFx::Burst(GetWorld(), GetActorLocation(), 6000.f, FLinearColor(1.f, 0.7f, 0.3f, 0.4f), 0.6f);
+	AFPGFx::Blast(GetWorld(), GetActorLocation(), EFPGBlast::Dud, FVector::ZeroVector, 1.2f);   // D-67
 	Destroy();
 }
 
