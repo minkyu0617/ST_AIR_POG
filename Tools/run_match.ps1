@@ -15,6 +15,7 @@
   .\Tools\run_match.ps1
   .\Tools\run_match.ps1 -Map MAP_KENYA -Bots 4 -MatchTime 240 -NoLab
   .\Tools\run_match.ps1 -Team -Map MAP_SEOUL -RoundTime 40 -RoundsToWin 2
+  .\Tools\run_match.ps1 -Team -TeamSize 3 -TeamRole ROLE_VANGUARD -Map MAP_SEOUL   # home-screen bot team (D-68)
   .\Tools\run_match.ps1 -Team -Spectate -Map MAP_SEOUL     # spectator view (D-62): no own aircraft, cycles both teams
 #>
 [CmdletBinding()]
@@ -31,6 +32,8 @@ param(
     [ValidateSet('', 'Cockpit', 'Chase')][string]$View = '',   # D-57: start view (-FPGView), empty = profile setting
     [int]$RoundTime = 40,
     [int]$RoundsToWin = 2,
+    [int]$TeamSize = 0,          # D-68: home-screen team battle size (0 = DT_Mode TeamSize)
+    [string]$TeamRole = '',        # D-68: player role, e.g. ROLE_VANGUARD (empty = auto)
     [string]$EngineDir = 'D:\UE_5.8',
     [string]$Level = '/Engine/Maps/Templates/Template_Default',
     [int]$TimeoutSec = 600
@@ -52,6 +55,8 @@ if ($Team) {
                '-windowed', '-ResX=1600', '-ResY=900', "-FPGMap=$Map", '-FPGTeamTest', "-FPGRoundTime=$RoundTime",
                "-FPGRoundsToWin=$RoundsToWin", '-nosplash', '-log=FPGTeamTest.log')
     if ($Spectate) { $TArgs += '-FPGSpectate' }
+    if ($TeamSize -gt 0) { $TArgs += "-FPGTeamSize=$TeamSize" }
+    if ($TeamRole) { $TArgs += "-FPGTeamRole=$TeamRole" }
     if ($MapShot) { $TArgs += '-FPGMapShot' }
     $Proc = Start-Process -FilePath $Exe -ArgumentList $TArgs -PassThru
     if (-not $Proc.WaitForExit($TimeoutSec * 1000)) { $Proc.Kill(); Write-Host 'TIMEOUT' -ForegroundColor Red; exit 1 }

@@ -658,8 +658,8 @@ UWidget* UFPGTeamResultsWidget::BuildSummary(AFPGTeamMatchDirector* D)
 		const UFPGMatchFlowSubsystem* Flow = UFPGMatchFlowSubsystem::Get(this);
 		const FFPGMatchResult Empty;
 		const FFPGMatchResult& R = Flow ? Flow->GetResult() : Empty;
-		Side->AddChildToVerticalBox(MakeText(T, FText::Format(LOCTEXT("Sub", "5:5 팀전 · {0} · 치른 판 {1} (무승부 재대결 {2}) · {3}"),
-			MapName(R.MapId), FText::AsNumber(S.RoundsPlayed), FText::AsNumber(S.Draws), Clock(R.DurationSec)), Font(20.f, "Medium"), InkSub()));
+		Side->AddChildToVerticalBox(MakeText(T, FText::Format(LOCTEXT("Sub", "{4}:{4} 팀전 · {0} · 치른 판 {1} (무승부 재대결 {2}) · {3}"),
+			MapName(R.MapId), FText::AsNumber(S.RoundsPlayed), FText::AsNumber(S.Draws), Clock(R.DurationSec), FText::AsNumber(D->GetTeamSize())), Font(20.f, "Medium"), InkSub()));
 		H->AddChildToHorizontalBox(Side)->SetPadding(FMargin(28.f, 0.f, 0.f, 8.f));
 		V->AddChildToVerticalBox(H)->SetPadding(FMargin(0.f, 0.f, 0.f, 14.f));
 	}

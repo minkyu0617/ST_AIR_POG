@@ -74,6 +74,7 @@ namespace
 		// FPG.md §2 "모드 3종"
 		if (Id == TEXT("SingleEndurance")) { return LOCTEXT("ModeDesc_Endurance", "가장 멀리. 끝없이 어려워지는 하늘에서 기록에 도전합니다."); }
 		if (Id.ToString().StartsWith(TEXT("Speed"))) { return LOCTEXT("ModeDesc_Speed", "가장 먼저 도착. 상점 POI 에 들를지가 승부를 가릅니다."); }
+		if (Id == TEXT("BattleTeam")) { return LOCTEXT("ModeDesc_Team", "팀 대 팀. 아군 봇과 편대를 짜서 적 팀을 전멸시키거나 상대 거점에 골인하십시오."); }
 		if (Id.ToString().StartsWith(TEXT("Battle"))) { return LOCTEXT("ModeDesc_Battle", "최후 생존. 코인으로 무기를 사고 상대를 떨어뜨리십시오."); }
 		return FText::GetEmpty();
 	}
@@ -101,7 +102,10 @@ namespace
 		else { Parts.Add(LOCTEXT("RuleNoTime", "시간 제한 없음")); }
 		if (Row->TeamCountMax > 0)
 		{
-			Parts.Add(FText::Format(LOCTEXT("RuleTeams", "팀 {0}~{1}"), FText::AsNumber(Row->TeamCountMin), FText::AsNumber(Row->TeamCountMax)));
+			Parts.Add(Row->TeamCountMin == Row->TeamCountMax
+				? FText::Format(LOCTEXT("RuleTeamsN", "팀 {0}"), FText::AsNumber(Row->TeamCountMax))
+				: FText::Format(LOCTEXT("RuleTeams", "팀 {0}~{1}"), FText::AsNumber(Row->TeamCountMin), FText::AsNumber(Row->TeamCountMax)));
+			if (Row->TeamSize > 0) { Parts.Add(FText::Format(LOCTEXT("RuleTeamSize", "최대 {0}:{0}"), FText::AsNumber(Row->TeamSize))); }
 		}
 		return FText::Join(LOCTEXT("RuleSep", " · "), Parts);
 	}
@@ -363,7 +367,8 @@ const UFPGDataRegistry* UFPGMenuWidget::Registry() const
 bool UFPGMenuWidget::IsModePlayable(FName ModeId)
 {
 	// 레이스 규칙(체크포인트·결승선)과 멀티(M3)는 아직 없습니다. 거리 도전은 자유 비행으로 시작합니다.
-	return ModeId == TEXT("SingleEndurance") || ModeId == TEXT("BattleFFA");
+	// 팀전(D-68)은 방 없이도 봇과 팀을 짜서 출격합니다 — 사람과 함께하는 팀전은 멀티 방에서.
+	return ModeId == TEXT("SingleEndurance") || ModeId == TEXT("BattleFFA") || ModeId == TEXT("BattleTeam");
 }
 
 bool UFPGMenuWidget::IsBattleMode(FName ModeId)
@@ -832,7 +837,70 @@ UWidget* UFPGMenuWidget::BuildPlayPage()
 					? LOCTEXT("BotsNote", "전투 모드에서 함께 날 상대 수")
 					: LOCTEXT("BotsNoteNA", "전투 모드에서만 정합니다");
 			});
-		Bottom->AddChildToHorizontalBox(Sized(T, Bots, 640.f, 0.f))->SetVerticalAlignment(VAlign_Bottom);
+		auto IsTeam = [this]() { const UFPGProfileSubsystem* P = Profiles(); return P && P->GetProfile()->LastModeId == TEXT("BattleTeam"); };
+		UVerticalBox* BotCol = T->ConstructWidget<UVerticalBox>();
+		BotCol->AddChildToVerticalBox(ShowIf(Bots, [IsTeam]() { return !IsTeam(); }));
+
+		// 팀전 (D-68) — 방 없이 봇과 팀 구성: 팀 인원(나 포함) · 내 역할. 아군 봇 N−1 · 적 봇 N.
+		//   인원 상한은 DT_Mode(BattleTeam).TeamSize (P5), 2 미만은 아군이 없어 팀전이 아니므로 2 부터.
+		auto MaxTeam = [this]()
+		{
+			const UFPGDataRegistry* R = Registry();
+			const FFPGModeRow* M = R ? R->FindMode(TEXT("BattleTeam")) : nullptr;
+			return (M && M->TeamSize > 0) ? M->TeamSize : 5;
+		};
+		UWidget* TeamRow = MakeStepperRow(LOCTEXT("TeamSize", "팀 구성"),
+			[this, MaxTeam]()
+			{
+				const UFPGProfileSubsystem* P = Profiles();
+				const int32 N = P ? FMath::Clamp(P->GetProfile()->TeamBattleSize, 2, MaxTeam()) : 5;
+				return FText::Format(LOCTEXT("TeamSizeFmt", "{0} : {0}"), FText::AsNumber(N));
+			},
+			[this, MaxTeam](int32 Dir)
+			{
+				if (UFPGProfileSubsystem* P = Profiles())
+				{
+					P->GetProfile()->TeamBattleSize = FMath::Clamp(FMath::Clamp(P->GetProfile()->TeamBattleSize, 2, MaxTeam()) + Dir, 2, MaxTeam());
+				}
+			}, nullptr,
+			[this, MaxTeam]()
+			{
+				const UFPGProfileSubsystem* P = Profiles();
+				const int32 N = P ? FMath::Clamp(P->GetProfile()->TeamBattleSize, 2, MaxTeam()) : 5;
+				return FText::Format(LOCTEXT("TeamSizeNote", "아군 봇 {0} · 적 봇 {1}"), FText::AsNumber(N - 1), FText::AsNumber(N));
+			});
+		BotCol->AddChildToVerticalBox(ShowIf(TeamRow, IsTeam));
+
+		UWidget* RoleRow = MakeStepperRow(LOCTEXT("TeamRole", "내 역할"),
+			[this]()
+			{
+				const UFPGProfileSubsystem* P = Profiles();
+				const UFPGDataRegistry* R = Registry();
+				const FFPGTeamRoleRow* Row = (P && R && !P->GetProfile()->TeamBattleRole.IsNone()) ? R->FindTeamRole(P->GetProfile()->TeamBattleRole) : nullptr;
+				return Row ? FText::FromString(Row->DisplayName) : LOCTEXT("RoleAuto", "자동");
+			},
+			[this](int32 Dir)
+			{
+				UFPGProfileSubsystem* P = Profiles();
+				const UFPGDataRegistry* R = Registry();
+				if (!P || !R) { return; }
+				// 자동 → 역할들(DT_TeamRole.Order 순) → 자동 … 으로 돕니다.
+				TArray<FName> Choices = R->GetTeamRoleIds();
+				Choices.Insert(NAME_None, 0);
+				const int32 Cur = FMath::Max(0, Choices.IndexOfByKey(P->GetProfile()->TeamBattleRole));
+				P->GetProfile()->TeamBattleRole = Choices[(Cur + Dir + Choices.Num()) % Choices.Num()];
+			}, nullptr,
+			[this]()
+			{
+				const UFPGProfileSubsystem* P = Profiles();
+				const UFPGDataRegistry* R = Registry();
+				const FFPGTeamRoleRow* Row = (P && R && !P->GetProfile()->TeamBattleRole.IsNone()) ? R->FindTeamRole(P->GetProfile()->TeamBattleRole) : nullptr;
+				if (!Row) { return LOCTEXT("RoleAutoNote", "남은 역할을 받음"); }
+				return Row->CanCapture ? LOCTEXT("RoleCapNote", "골인 가능 역할") : FText::FromString(Row->Callsign);
+			});
+		BotCol->AddChildToVerticalBox(ShowIf(RoleRow, IsTeam));
+
+		Bottom->AddChildToHorizontalBox(Sized(T, BotCol, 640.f, 0.f))->SetVerticalAlignment(VAlign_Bottom);
 		Bottom->AddChildToHorizontalBox(T->ConstructWidget<USpacer>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 
 		UVerticalBox* LaunchCol = T->ConstructWidget<UVerticalBox>();
@@ -847,6 +915,12 @@ UWidget* UFPGMenuWidget::BuildPlayPage()
 			if (S->LastModeId == TEXT("SingleEndurance"))
 			{
 				return FText::Format(LOCTEXT("LaunchFree", "{0} · {1} — 자유 비행 (기록 규칙은 개발 중)"), Map, AircraftName(S->AircraftId));
+			}
+			if (S->LastModeId == TEXT("BattleTeam"))
+			{
+				const FFPGModeRow* M = Registry() ? Registry()->FindMode(TEXT("BattleTeam")) : nullptr;
+				const int32 N = FMath::Clamp(S->TeamBattleSize, 2, (M && M->TeamSize > 0) ? M->TeamSize : 5);
+				return FText::Format(LOCTEXT("LaunchTeam", "{0} {1}:{1} · {2} · {3} — 봇과 팀 구성"), ModeName(S->LastModeId), FText::AsNumber(N), Map, AircraftName(S->AircraftId));
 			}
 			return FText::Format(LOCTEXT("LaunchInfo", "{0} · {1} · {2}"), ModeName(S->LastModeId), Map, AircraftName(S->AircraftId));
 		}, Font(20.f), InkSub());
@@ -1954,6 +2028,18 @@ void UFPGMenuWidget::ShowPageForCapture(int32 Index)
 		Page = EPage::Scenario;
 		if (UFPGProfileSubsystem* P = UFPGProfileSubsystem::Get(this)) { P->GetProfile()->ScenarioFaction = TEXT("EAGLES"); }
 		if (ScenarioPage) { ScenarioPage->SetFactionPickerForCapture(false); ScenarioPage->SelectMission(TEXT("SC_A1_M1")); }
+	}
+	else if (Index == 17)
+	{
+		// 출격 화면 팀전 (D-68) — 봇과 3:3, 내 역할 뱅가드 (촬영은 세이브를 건드리지 않게 메모리에서만)
+		if (UFPGRoomSubsystem* R = UFPGRoomSubsystem::Get(this)) { R->LeaveRoom(); }
+		Page = EPage::Play;
+		if (UFPGProfileSubsystem* P = UFPGProfileSubsystem::Get(this))
+		{
+			P->GetProfile()->LastModeId = TEXT("BattleTeam");
+			P->GetProfile()->TeamBattleSize = 3;
+			P->GetProfile()->TeamBattleRole = TEXT("ROLE_VANGUARD");
+		}
 	}
 	else if (Index == 12)
 	{

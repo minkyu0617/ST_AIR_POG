@@ -119,6 +119,8 @@ public:
 	/** 전체 스탯 항목별 1위 참가자. */
 	int32 GetStatLeader(FPGTeamBattle::EStat Stat) const;
 	int32 GetStartItemCount() const { return StartItemCount; }
+	/** 팀당 인원 (방이면 DT_Mode, 홈 화면 출격이면 고른 값 — D-68). */
+	int32 GetTeamSize() const { return TeamSize; }
 
 	/**
 	 * 팀전 탐지 (D-40) — 이 팀의 레이더(살아 있는 팀원들의 탐지 반경 합)에 Target 이 잡혀 있는가.
@@ -210,6 +212,8 @@ private:
 	FString MapId;
 	int32 SeenEvents = 0;
 	bool bRoles = false;
+	/** 홈 화면 팀전 출격에서 고른 내 역할 (D-68, 없으면 자동). */
+	FName PlayerRoleRequest;
 	/** Visible[팀] 의 i 번째 = 참가자 i 가 그 팀 레이더에 잡힘 */
 	TArray<bool> Visible[FPGTeamBattle::NumTeams];
 

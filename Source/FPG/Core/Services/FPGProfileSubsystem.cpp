@@ -59,6 +59,8 @@ void UFPGProfileSubsystem::Migrate(UFPGProfileSave& InOut) const
 	// v5 → v6: 시나리오 소속 부대 (D-44). None = 시나리오에 처음 들어갈 때 고르게 함.
 	// v6 → v7: 시점 모드 (D-57). 기본값 false(추적 시점)가 곧 이전 모습입니다.
 	//   GitHub main 에서는 같은 필드를 v5 로 저장했습니다 — 그 세이브도 필드 이름으로 읽히므로 값이 그대로 남습니다.
+	// v7 → v8: 홈 화면 팀전 구성 (D-68). 기본 5:5 · 역할 자동.
+	if (InOut.TeamBattleSize <= 0) { InOut.TeamBattleSize = 5; }
 }
 
 bool UFPGProfileSubsystem::Save()
@@ -135,9 +137,16 @@ FString UFPGProfileSubsystem::BuildPlayUrlOptions() const
 	if (!Profile) { return FString(); }
 	// 잠긴 기체(옛 세이브·레벨 곡선 변경)는 기본 기체로 출격합니다 (docs/07 §7.2).
 	const FName Aircraft = IsAircraftUnlocked(Profile->AircraftId) ? Profile->AircraftId : FName(TEXT("AIRCRAFT_FALCON"));
-	return FString::Printf(TEXT("?FPGPlayMode=%s?FPGPlayMap=%s?FPGPlayAircraft=%s?FPGPlayBots=%d?FPGPlayPaint=%s"),
+	FString Out = FString::Printf(TEXT("?FPGPlayMode=%s?FPGPlayMap=%s?FPGPlayAircraft=%s?FPGPlayBots=%d?FPGPlayPaint=%s"),
 		*Profile->LastModeId.ToString(), *Profile->LastMapId.ToString(),
 		*Aircraft.ToString(), FMath::Max(1, Profile->BotCount), *GetPaint().ToString());
+	// 팀전 (D-68) — 방 없이 출격하면 진행자가 이 구성으로 아군·적 봇을 채웁니다 (AFPGTeamMatchDirector::BuildMembers).
+	if (Profile->LastModeId == TEXT("BattleTeam"))
+	{
+		Out += FString::Printf(TEXT("?FPGTeamSize=%d"), FMath::Max(1, Profile->TeamBattleSize));
+		if (!Profile->TeamBattleRole.IsNone()) { Out += FString::Printf(TEXT("?FPGTeamRole=%s"), *Profile->TeamBattleRole.ToString()); }
+	}
+	return Out;
 }
 
 namespace

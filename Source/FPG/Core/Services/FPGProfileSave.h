@@ -129,4 +129,10 @@ public:
 
 	// ── v6: 시나리오 소속 부대 (D-44) — DT_ScenarioFaction 행 ID(HAWKS·EAGLES). None = 아직 안 고름 → 시나리오 첫 화면에서 고르게 함 ──
 	UPROPERTY() FName ScenarioFaction;
+
+	// ── v8: 홈 화면 팀전 출격 (D-68) — 방 없이 봇과 팀을 짜서 나갈 때의 구성 ──
+	/** 팀당 인원 (나 포함). 아군 봇 = 이 값 − 1, 적 봇 = 이 값. 위로는 DT_Mode(BattleTeam).TeamSize 로 자릅니다. */
+	UPROPERTY() int32 TeamBattleSize = 5;
+	/** 내 역할 (DT_TeamRole 행 ID). None = 자동 (남은 역할을 받음). */
+	UPROPERTY() FName TeamBattleRole;
 };
