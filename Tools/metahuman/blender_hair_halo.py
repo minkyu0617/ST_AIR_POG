@@ -29,6 +29,7 @@ SEG = 18
 RADIUS = float(os.environ.get("FPG_HAIR_RADIUS", "0.00011"))   # m — 언리얼에서 0.00007 은 숱이 적어 보였음 (b5)
 STYLE = os.environ.get("FPG_HAIR_STYLE", "ponytail")
 V2HAIR = os.environ.get("FPG_HAIR_V2") == "1"   # D-66 v2 시안 (굵고 느슨한 포니테일·윗머리 볼륨·잔머리)
+HNAME = os.environ.get("FPG_HAIR_NAME", "HALO")   # 출력 파일 이름 앞부분 (D-66 v4: 잭 = LANCER)
 os.makedirs(OUT, exist_ok=True)
 rng = random.Random(7)
 
@@ -125,6 +126,16 @@ def hairline(az):
     return pts[-1][1]
 
 
+def hairline_jack(az):
+    """D-66 v4 잭: 머리선 높이(머리 중심=눈 높이 기준, m). 시안 정면: 눈 중심에서 7.3 cm 위(가운데), 관자놀이 6.1 cm."""
+    a = abs(az)
+    pts = [(0, 0.073), (25, 0.068), (40, 0.057), (55, 0.036), (70, 0.012), (85, -0.012), (100, 0.0), (120, -0.03), (150, -0.07), (180, -0.088)]
+    for (a0, e0), (a1, e1) in zip(pts, pts[1:]):
+        if a <= a1:
+            return lerp(e0, e1, (a - a0) / (a1 - a0))
+    return pts[-1][1]
+
+
 def angles(l):
     az = math.degrees(math.atan2(l.x, l.y))
     el = math.degrees(math.asin(max(-1, min(1, l.z / max(l.length, 1e-6)))))
@@ -137,7 +148,10 @@ for f in bm.faces:
     c = f.calc_center_median()
     l = local(c)
     az, el = angles(l)
-    if el < hairline(az) - 2:
+    if STYLE == "jack":
+        if l.z < hairline_jack(az):
+            continue
+    elif el < hairline(az) - 2:
         continue
     # 단발: 이마·관자놀이 머리선 바로 위 뿌리는 뺌 — 볼 옆으로 가는 가닥이 비쳐 보였음 (b4)
     # 귀 제외 — 옆쪽에서 머리 반지름보다 많이 튀어나온 곳
@@ -240,9 +254,38 @@ def design_bob(root_l, az, el):
     return d.normalized(), length * (0.95 + 0.1 * rng.random()), lift
 
 
-STYLE = os.environ.get("FPG_HAIR_STYLE", "ponytail")   # ponytail(D-65) / bob(턱선 단발, 6차) / pixie(짧은 커트, 5차)
+def design_jack(root_l, az, el):
+    """D-66 v4 잭 (시안 jack_jane_v2_turnaround): 캐릭터 오른쪽 옆가르마, 앞머리는 위·뒤로 세워 볼륨(살짝 왼쪽으로),
+    윗머리는 뒤·왼쪽으로 넘김, 옆·뒤는 짧게 친 머리(테이퍼)."""
+    PART = 0.032                                     # 가르마: 캐릭터 오른쪽 3.2 cm
+    front = smooth(-0.01, 0.07, root_l.y)
+    back = smooth(0.0, -0.08, root_l.y)
+    topness = smooth(15, 55, el)
+    side = smooth(45, 90, abs(az)) * (1 - smooth(130, 165, abs(az)))
+    nape = smooth(115, 160, abs(az)) * (1 - topness)
+    part_w = smooth(-0.05, 0.0, root_l.y)
+    rp = lerp(0.0, smooth(PART - 0.005, PART + 0.005, root_l.x), part_w)   # 1 = 가르마 오른쪽(작은 쪽)
+    sgn = max(-1.0, min(1.0, root_l.x / (RAD_X * 0.6)))
+    # 큰 쪽(가르마 왼쪽): 앞은 위·뒤·왼쪽으로 세움, 정수리는 뒤·왼쪽
+    d_main = Vector((-0.30, -0.80, 0.10)).lerp(Vector((-0.35, -0.55, 0.75)), front)
+    # 작은 쪽: 옆·뒤로 눕힘
+    d_small = Vector((0.65, -0.55, -0.35))
+    d = d_main.lerp(d_small, rp)
+    d = d.lerp(Vector((0.15 * sgn, -0.55, -0.80)), side * (1 - topness * 0.6))
+    d = d.lerp(Vector((0.1 * sgn, -0.3, -1.0)), max(nape, back * (1 - topness) * 0.8))
+    length = lerp(0.055, 0.068, front) * (1 - 0.35 * rp)
+    length = lerp(length, 0.016, side * (1 - topness))
+    length = lerp(length, 0.012, nape)
+    lift = 0.004 + 0.014 * topness * (1 - rp) + 0.016 * front * (1 - rp)
+    lift = lerp(lift, 0.0015, max(side * (1 - topness), nape))
+    return d.normalized(), length * (0.85 + 0.3 * rng.random()), lift
+
+
+STYLE = os.environ.get("FPG_HAIR_STYLE", "ponytail")   # ponytail(D-65) / bob(턱선 단발, 6차) / pixie(짧은 커트, 5차) / jack(D-66 v4)
 if STYLE == "bob":
     design = design_bob   # noqa: F811
+elif STYLE == "jack":
+    design = design_jack   # noqa: F811
 log(f"style {STYLE}")
 
 
@@ -679,12 +722,12 @@ for poly in head.data.polygons:
     poly.use_smooth = True
 
 # ---------------------------------------------------------------- 저장·내보내기
-bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, "HALO_hair.blend"))
+bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, f"{HNAME}_hair.blend"))
 for o in bpy.context.scene.objects:
     o.select_set(o is hair)
 bpy.context.view_layer.objects.active = hair
 try:
-    bpy.ops.wm.alembic_export(filepath=os.path.join(OUT, "HALO_hair.abc"), selected=True,
+    bpy.ops.wm.alembic_export(filepath=os.path.join(OUT, f"{HNAME}_hair.abc"), selected=True,
                               start=1, end=1, export_hair=True, export_particles=False)
     log("abc ok")
 except Exception as e:
@@ -754,7 +797,7 @@ for name, (az, el) in views.items():
     l = Vector((math.sin(a) * math.cos(e), math.cos(a) * math.cos(e), math.sin(e))) * dist
     cam.location = aim + R * l.x + F * l.y + U * l.z
     cam.rotation_euler = (aim - cam.location).to_track_quat("-Z", "Y").to_euler()
-    sc.render.filepath = os.path.join(OUT, f"HALO_hair_{name}.png")
+    sc.render.filepath = os.path.join(OUT, f"{HNAME}_hair_{name}.png")
     bpy.ops.render.render(write_still=True)
     log(f"render {name}")
 log("done")

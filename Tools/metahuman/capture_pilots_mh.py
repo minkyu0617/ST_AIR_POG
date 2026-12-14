@@ -42,7 +42,8 @@ def log(m):
 
 # 블렌더로 직접 기른 머리카락 그룸 (2026-12-08 D-45 5차, 사용자 "이미지를 기준으로 직접 그려봐")
 # 프리셋 머리를 뺀(Hair=None) 인물의 빈 Hair 그룸 컴포넌트에 넣음. 바인딩 없이 얼굴 메시 기준 정지 촬영용.
-CUSTOM_GROOMS = {"HALO": "/Game/FPG/Characters/Scenario/Hair/HALO_hair"}
+CUSTOM_GROOMS = {"HALO": "/Game/FPG/Characters/Scenario/Hair/HALO_hair",
+                 "LANCER": "/Game/FPG/Characters/Scenario/Hair/LANCER_hair"}   # D-66 v4: 잭 머리 직접 심음 (에셋이 있을 때만)
 CUSTOM_HAIR_COLOR = {"HALO": (0.78, 0.38)}   # (멜라닌, 붉은기) — make_pilots_mh.py 의 hair_color 와 같은 값
 # D-66 v2 시안 (2026-12-11): 제인 금발(꿀빛, 뿌리 조금 짙게는 못 함), 잭 짙은 갈색. FPG_CAP_V2=1 일 때 촬영에서만 덮어씀
 #   (캐릭터 에셋의 머리색은 그대로 — 확정되면 make_pilots_mh.py SCENARIO 값으로 옮김)

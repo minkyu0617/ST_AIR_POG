@@ -79,7 +79,7 @@ SCENARIO = [
          #   굵은 눈썹, 청회색 눈, 약간 그을린 피부, 진지한 표정
          body=dict(across_shoulder=50, chest=114, waist=82, hip=95, bicep=38, neck=37, muscularity=1.0, fat=-1.2),
          face=dict(jaw_width=0.25, chin_width=0.15, chin_length=0.45, chin_fwd=0.15, jaw_angle=0.4, cheek_full=-0.7, cheekbone=0.35),
-         landmark_moves="data/LANCER_face_v3.json",   # D-66 3차: 시안 비율 측정 → face_moves_v3.py
+         landmark_moves="data/LANCER_face_v3.json", fit_vertices="data/LANCER_face_v4.bin",   # D-66 3차: 시안 비율 측정 → face_moves_v3.py
          skin=(0.42, 0.5), eyes_from="Walter",   # 3차: 시안처럼 살짝 그을린 톤 (0.33 은 분홍·밝음)   # 청회색 눈 (프리셋 홍채 값 비교: Walter·Orlando 가 푸른 쪽)
          grooms=dict(Hair="Hair_S_SlickBack", Eyebrows="Eyebrows_M_FlatThick", Beard="Beard_S_Stubble", Mustache="Mustache_S_Stubble"),   # 3차 r7: 내장 헤어 11종 썸네일 비교(compare/02_hair_presets.png) — 옆가르마·앞으로 쓸린 윗머리·짧은 옆머리
          suit=(0.02, 0.025, 0.03)),
@@ -262,6 +262,33 @@ def landmark_moves(ch, p):
     log(f"  기준점 이동표 {f} ({[len(m) for m in rounds]})")
 
 
+def fit_vertices(ch, p):
+    """D-66 v4 (2026-12-14): 시안 정면·측면 좌표에 맞춰 변형한 얼굴 꼭짓점(face_v4_fit.py)으로 얼굴 상태를 맞춤.
+    파일 = float32 xyz: 머리 24049 + 치아 4246 + 왼눈 770 + 오른눈 770. 앞 단계(프리셋·기준점 이동) 결과를 바탕으로 만든 것이라
+    같은 앞 단계를 거친 뒤에 적용해야 함. 환경 FPG_FIT_NOAPPLY=1 이면 건너뜀(원본 꼭짓점 다시 꺼낼 때)."""
+    f = p.get("fit_vertices")
+    if not f or os.environ.get("FPG_FIT_NOAPPLY") == "1":
+        return
+    import array
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), f)
+    a = array.array("f"); a.frombytes(open(path, "rb").read())
+    pts = [unreal.Vector(a[i], a[i + 1], a[i + 2]) for i in range(0, len(a), 3)]
+    n = [24049, 4246, 770, 770]
+    o = [0, n[0], n[0] + n[1], n[0] + n[1] + n[2]]
+    prm = unreal.MetaHumanCharacterFitToVerticesParams()
+    prm.set_editor_property("head_vertices", pts[o[0]:o[0] + n[0]])
+    prm.set_editor_property("teeth_vertices", pts[o[1]:o[1] + n[1]])
+    prm.set_editor_property("left_eye_vertices", pts[o[2]:o[2] + n[2]])
+    prm.set_editor_property("right_eye_vertices", pts[o[3]:o[3] + n[3]])
+    opt = unreal.FitToTargetOptions()
+    opt.set_editor_property("alignment_options", unreal.MetaHumanAlignmentOptions.NONE)
+    opt.set_editor_property("disable_high_frequency_delta", False)   # 세부 변형까지 그대로
+    prm.set_editor_property("options", opt)
+    ok = SUB.fit_state_to_target_vertices(ch, prm)
+    SUB.commit_face_state(ch)
+    log(f"  꼭짓점 맞추기 {f} ok={ok}")
+
+
 def eyes(ch, p):
     """눈 색은 다른 프리셋에서 통째로 가져옴 (예: 케냐 출신인데 바탕 프리셋 눈이 초록일 때)."""
     if p.get("eyes_from"):
@@ -424,7 +451,7 @@ def main():
                 except Exception as e:
                     unreal.log_error(f"FPG MH: {p['cs']} eyes 실패: {e}")
             if not only_cloud:
-                for step in (mix_face, sculpt_face, landmark_moves, eyes, skin, sculpt_body, wardrobe):
+                for step in (mix_face, sculpt_face, landmark_moves, fit_vertices, eyes, skin, sculpt_body, wardrobe):
                     try:
                         step(ch, p)
                     except Exception as e:
