@@ -105,7 +105,8 @@ void AFPGMatchDirector::StartMatch(AFPGAircraftPawn* InPlayer, int32 BotCount, f
 
 	Register(InPlayer, FPGItemVisuals::Hex(TEXT("5CC8FF")));
 
-	if (bTest && FParse::Param(FCommandLine::Get(), TEXT("FPGHudShot"))) { BeginHudShot(); }
+	if (bTest && FParse::Param(FCommandLine::Get(), TEXT("FPGFxShot"))) { BeginFxShot(); }
+	else if (bTest && FParse::Param(FCommandLine::Get(), TEXT("FPGHudShot"))) { BeginHudShot(); }
 	else if (bTest && bRunLab) { BeginLab(); }
 	else { BeginBattle(); }
 }
@@ -783,6 +784,121 @@ void AFPGMatchDirector::BeginHudShot()
 	Step(0.12f, [this]() { Shot(TEXT("HUD_11_FLARE_SIDE"), false); });
 
 	Step(1.5f, []() { FPlatformMisc::RequestExit(false, TEXT("FPGHudShot")); });
+}
+
+// ─────────────────────────────────────────────────────────────
+// 아이템 사용·폭발 효과 촬영 (-FPGFxShot, D-67) — 효과만 옆에서, HUD 없이
+// ─────────────────────────────────────────────────────────────
+
+void AFPGMatchDirector::BeginFxShot()
+{
+	UWorld* World = GetWorld();
+	AFPGAircraftPawn* P = Player.Get();
+	if (!World || !P) { return; }
+	bLabRunning = true;
+	Banner = TEXT("효과 촬영");
+
+	Dummy = SpawnBot(-1, LabOrigin + FVector(700.f * M, 0, 0), FRotator::ZeroRotator);
+	if (AFPGAircraftPawn* D = Dummy.Get())
+	{
+		D->GetBotPilot()->SetEnabled(false);
+		Register(D, FLinearColor(0.85f, 0.85f, 0.9f));
+	}
+	LabPose(P, LabOrigin, FRotator::ZeroRotator);
+
+	auto Reset = [this](const FVector& DummyAt, const FRotator& DummyRot)
+	{
+		AFPGAircraftPawn* Me = Player.Get();
+		AFPGAircraftPawn* Tgt = Dummy.Get();
+		if (!Me || !Tgt) { return; }
+		GetWorldTimerManager().ClearTimer(GunTimer);
+		for (AFPGAircraftPawn* X : { Me, Tgt })
+		{
+			X->GetLoadout()->ResetForRespawn();
+			X->GetLoadout()->ClearAircraftOffer();
+			X->GetHealth()->Heal(1000.f);
+		}
+		LabPose(Me, LabOrigin, FRotator::ZeroRotator);
+		LabPose(Tgt, DummyAt, DummyRot);
+	};
+	auto Fire = [](AFPGAircraftPawn* X) { if (X) { X->GetLoadout()->UseSlot(X->GetLoadout()->GetSelected()); } };
+	const FVector Ahead = FVector(450.f * M, 30.f * M, 14.f * M);
+	Step(4.0f, [this, Reset, Ahead]() { Reset(LabOrigin + Ahead, FRotator::ZeroRotator); });
+
+	// 1~2. 유도 미사일 발사 — 옆 뒤에서 (발사 연기 · 분사 · 연기 꼬리)
+	Step(0.5f, [this]() { LabGive(Player.Get(), TEXT("ITEM_GUIDED_MISSILE")); });
+	Step(1.0f, [this]() { ViewFrom(LabOrigin + FVector(-30.f * M, 45.f * M, 8.f * M), LabOrigin + FVector(40.f * M, 0, 0)); });
+	Step(0.1f, [this, Fire]() { Fire(Player.Get()); });
+	Step(0.12f, [this]() { Shot(TEXT("FX_01_LAUNCH"), false); });
+	Step(0.05f, [this]()
+	{
+		FVector At = LabOrigin + FVector(200.f * M, 0, 0);
+		for (TFPGActorIterator<AFPGProjectile> It(GetWorld()); It; ++It) { At = It->GetActorLocation(); break; }
+		ViewFrom(At + FVector(-90.f * M, 70.f * M, 16.f * M), At + FVector(-60.f * M, 0, 0));
+	});
+	Step(0.1f, [this]() { Shot(TEXT("FX_02_TRAIL"), false); });
+
+	// 3~5. 탄두 폭발 — 표적 바로 앞에서 쏘아 곧바로 터지게 (피해 1)
+	Step(1.6f, [this, Reset]()
+	{
+		const FVector At = LabOrigin + FVector(600.f * M, 0, 0);
+		Reset(At, FRotator::ZeroRotator);
+		ViewFrom(At + FVector(-40.f * M, 110.f * M, 20.f * M), At);
+	});
+	Step(0.4f, [this]()
+	{
+		AFPGAircraftPawn* Tgt = Dummy.Get();
+		if (!Tgt) { return; }
+		const FVector From = Tgt->GetActorLocation() - FVector(40.f * M, 0, 0);
+		if (AFPGProjectile* Pr = GetWorld()->SpawnActor<AFPGProjectile>(From, FRotator::ZeroRotator))
+		{
+			Pr->Launch(Player.Get(), Tgt, TEXT("ITEM_GUIDED_MISSILE"), 1.f, 630.f * M, 2000.f * M, 0.f, 14.f * M, true);
+		}
+	});
+	Step(0.1f, [this]() { Shot(TEXT("FX_03_HIT_0.1s"), false); });
+	Step(0.3f, [this]() { Shot(TEXT("FX_04_HIT_0.4s"), false); });
+	Step(0.9f, [this]() { Shot(TEXT("FX_05_HIT_1.3s"), false); });
+
+	// 6. 기총 명중 — 표적 옆에서
+	Step(1.0f, [this, Reset]()
+	{
+		const FVector At = LabOrigin + FVector(320.f * M, 2.f * M, 1.f * M);
+		Reset(At, FRotator::ZeroRotator);
+		ViewFrom(At + FVector(-25.f * M, 40.f * M, 8.f * M), At);
+		TWeakObjectPtr<AFPGAircraftPawn> W = Player.Get();
+		GetWorldTimerManager().SetTimer(GunTimer, FTimerDelegate::CreateWeakLambda(this, [W]()
+		{
+			if (W.IsValid()) { W->GetLoadout()->UseSlot(UFPGLoadoutComponent::GunSlot); }
+		}), 0.05f, true);
+	});
+	Step(0.5f, [this]() { Shot(TEXT("FX_06_GUN_HITS"), false); });
+	Step(0.1f, [this]() { GetWorldTimerManager().ClearTimer(GunTimer); });
+
+	// 7~8. 플레어 — 옆에서
+	Step(0.8f, [this, Reset]()
+	{
+		Reset(LabOrigin + FVector(700.f * M, 0, 0), FRotator::ZeroRotator);
+		LabGive(Player.Get(), TEXT("ITEM_FLARE"));
+		ViewFrom(LabOrigin + FVector(-50.f * M, 110.f * M, 20.f * M), LabOrigin + FVector(-30.f * M, 0, -10.f * M));
+	});
+	Step(0.3f, [this, Fire]() { Fire(Player.Get()); });
+	Step(0.3f, [this]() { Shot(TEXT("FX_07_FLARE"), false); });
+	Step(0.8f, [this]() { Shot(TEXT("FX_08_FLARE_1.1s"), false); });
+
+	// 9~12. 기체 격추 폭발 — 옆에서 시간 순서대로
+	Step(1.0f, [this, Reset]()
+	{
+		const FVector At = LabOrigin + FVector(600.f * M, 0, 0);
+		Reset(At, FRotator::ZeroRotator);
+		ViewFrom(At + FVector(-50.f * M, 150.f * M, 25.f * M), At);
+	});
+	Step(0.5f, [this]() { if (Dummy.IsValid()) { UFPGLoadoutComponent::DealDamage(Dummy.Get(), 99999.f, Player.Get(), TEXT("ITEM_GUIDED_MISSILE")); } });
+	Step(0.1f, [this]() { Shot(TEXT("FX_09_KILL_0.1s"), false); });
+	Step(0.4f, [this]() { Shot(TEXT("FX_10_KILL_0.5s"), false); });
+	Step(1.0f, [this]() { Shot(TEXT("FX_11_KILL_1.5s"), false); });
+	Step(1.5f, [this]() { Shot(TEXT("FX_12_KILL_3.0s"), false); });
+
+	Step(1.0f, []() { FPlatformMisc::RequestExit(false, TEXT("FPGFxShot")); });
 }
 
 // ─────────────────────────────────────────────────────────────

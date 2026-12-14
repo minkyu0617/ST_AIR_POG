@@ -74,6 +74,8 @@ private:
 	void BeginLab();
 	/** -FPGHudShot (D-54) — 무기·록온 HUD 를 조종석 시점으로 차례로 촬영하고 종료. */
 	void BeginHudShot();
+	/** -FPGFxShot (D-67) — 아이템 사용·폭발 효과만 가까이서 차례로 촬영하고 종료 (HUD 없음). */
+	void BeginFxShot();
 	void BeginBattle();
 	void Step(float Delay, TFunction<void()> Fn);
 	void RunNextStep();

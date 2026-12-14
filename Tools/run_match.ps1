@@ -24,6 +24,7 @@ param(
     [switch]$NoLab,
     [switch]$Team,
     [switch]$MapShot,   # D-50: send team signals + capture full map (FPG_MAP_*.png)
+    [switch]$FxShot,    # D-67: item-use / explosion effects only, side views, no HUD (FPG_MATCH_*_FX_*.png)
     [switch]$HudShot,   # D-54: weapon/lock-on HUD showcase only (FPG_MATCH_*_HUD_*.png), no lab/battle
     [int]$RoundTime = 40,
     [int]$RoundsToWin = 2,
@@ -69,6 +70,7 @@ $Args = @("`"$UProject`"", $Level, '-game', '-LiveCoding=false', '-windowed', '-
 if ($NoLab) { $Args += '-FPGNoLab' }
 if ($MapShot) { $Args += '-FPGMapShot' }
 if ($HudShot) { $Args += '-FPGHudShot' }
+if ($FxShot) { $Args += '-FPGFxShot' }
 
 $Proc = Start-Process -FilePath $Exe -ArgumentList $Args -PassThru
 if (-not $Proc.WaitForExit($TimeoutSec * 1000)) {
@@ -79,7 +81,7 @@ if (-not $Proc.WaitForExit($TimeoutSec * 1000)) {
 
 $Shots = @(Get-ChildItem $ShotDir -Filter 'FPG_MATCH_*.png' -ErrorAction SilentlyContinue)
 Write-Host "screenshots: $($Shots.Count)"
-if ($HudShot) { $Shots | ForEach-Object { Write-Host "  $($_.Name)" }; exit 0 }
+if ($HudShot -or $FxShot) { $Shots | ForEach-Object { Write-Host "  $($_.Name)" }; exit 0 }
 if (-not (Test-Path $Report)) {
     Write-Host "no report - see Saved/Logs/FPGMatchTest.log" -ForegroundColor Red
     exit 1
