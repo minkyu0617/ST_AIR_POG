@@ -857,6 +857,7 @@ UBT가 생성한 `.vsconfig`의 요구 컴포넌트(`Component.Unreal.Ide`, `Com
 | **한계** | Unreal 임포트 전. BULWARK · NOVA 는 엔진 위치가 여러 줄이라 불꽃 코드(`FModelFit`) 확장 필요 |
 | **미결정** | ① 게임 반영 시점 ② SENTINEL 을 11번째 기체로 넣을지 HAULER 자리에 넣을지(D-33) ③ SENTINEL 능력치 — 제안 22/16/26/14/22 |
 | **외부 확인** | ⚠️ HALCYON 은 F-22, NOVA 는 SR-71 과 닮음 — **출시 전 권리 확인**. 사용자 이미지의 출처 · 사용권도 함께 확인 |
+| **추가 (2026-12-15)** | 닮은 점을 줄이는 안(HALCYON 꼬리 · 흡입구 · 수평꼬리 · 날개, NOVA 엔진 배치 · 꼬리 · 흡입구 · 날개)을 BEFORE & AFTER 로 검토 → 사용자 결정: "우선 지금 모습을 유지할게. 나중에 출시 전에 다시 한번 검토하는 것으로 할게." **지금 형상 유지, 출시 전 재검토.** 안은 생성기 `--alt` 로 보관, 비교 이미지 `SourceArt/Aircraft/Sheets/FPG_BeforeAfter_HALCYON.png` · `_NOVA.png` |
 | **영향 문서** | `Tools/blender/make_aircraft.py` · `make_aircraft_real.py` · `SourceArt/Aircraft/Sheets/` · `SourceArt/Aircraft/Viewer/` · 작업 정리 [worklog/2026-12-10_aircraft_design_v4](worklog/2026-12-10_aircraft_design_v4.md) |
 
 ## 설계 검토 시 확인된 원안의 공백 (요약)

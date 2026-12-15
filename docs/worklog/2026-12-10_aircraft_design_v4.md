@@ -67,6 +67,9 @@
 - **NOVA** — 날개에 엔진을 끼운 배치가 SR-71 을 떠올리게 함
 - 대장이 보낸 이미지 자체의 출처 · 사용권도 함께 확인 필요
 - 안전하지 않다고 나오면 꼬리 · 흡입구 · 엔진 배치를 바꿔 거리를 벌릴 수 있음
+- **2026-12-15 검토 결과**: 바꾸는 안을 BEFORE & AFTER 로 보여 드렸고, 대장이 **지금 모습 유지 · 출시 전 재검토**로 결정.
+  안은 `make_aircraft_real.py` 의 `apply_alt()` (`--alt` 를 줄 때만 씀), 비교 이미지 `SourceArt/Aircraft/Sheets/FPG_BeforeAfter_HALCYON.png` · `FPG_BeforeAfter_NOVA.png`.
+  다시 뽑기: `blender -b --factory-startup -P make_aircraft_real.py -- <출력폴더> AIRCRAFT_FALCON,AIRCRAFT_COMET --alt --sheet`
 
 ## 게임에 넣을 때 할 일
 1. 11종을 다시 구워 `SourceArt/Aircraft` 의 FBX · 텍스처 교체 → `Tools/blender/make_aircraft.ps1` 로 임포트
