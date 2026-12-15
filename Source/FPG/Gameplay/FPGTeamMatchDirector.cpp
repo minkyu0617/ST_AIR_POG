@@ -854,6 +854,26 @@ void AFPGTeamMatchDirector::Tick(float DeltaSeconds)
 	UpdateSpectate();
 	if (bRoles) { UpdateVisibility(); UpdateNameTags(); }
 
+	// 자동 시험 기록 (D-69) — 첫 접촉 시각과 그때까지의 평균 프레임
+	if (bTestMode && !bContactLogged)
+	{
+		++ContactFrames;
+		double Near = TNumericLimits<double>::Max();
+		for (const FMember& A : Members)
+		{
+			for (const FMember& B : Members)
+			{
+				if (A.Team == 0 && B.Team == 1 && A.bAlive && B.bAlive && A.Pawn.IsValid() && B.Pawn.IsValid()) { Near = FMath::Min(Near, FVector::Dist(A.Pawn->GetActorLocation(), B.Pawn->GetActorLocation())); }
+			}
+		}
+		if (Near < 3000.0 * M)
+		{
+			bContactLogged = true;
+			const float T = FMath::Max(0.01f, Now - PhaseStart);
+			UE_LOG(LogFPGTeam, Display, TEXT("CONTACT %s %.1fs after round start, avg %.1f fps, HQ gap %.1f km"), *MapId, T, ContactFrames / T, FVector::Dist2D(Bases[0].Center, Bases[1].Center) / (1000.0 * M));
+		}
+	}
+
 	// 거점 골인 — 살아 있는 기체가 상대 링 안으로
 	for (int32 i = 0; i < Members.Num(); ++i)
 	{

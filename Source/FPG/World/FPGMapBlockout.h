@@ -49,6 +49,8 @@ public:
 	bool Build();
 
 	void SetMapId(FName InMapId) { MapId = InMapId; }
+	/** 스폰할 때 기본 맵을 짓지 않게 — 곧바로 SetMapId + Build 할 때 (로딩 시간 절약, D-69) */
+	bool bDeferBuild = false;
 	FName GetMapId() const { return MapId; }
 
 	/** Start 게이트 — 위치(cm)와 진행 방향. Build() 후에 유효. */
@@ -88,6 +90,8 @@ public:
 		FString Label;
 	};
 	bool GetTeamBases(TArray<FTeamBase>& Out) const;
+	/** 두 본부를 잇는 축에서 먼 블록은 일부만 건물로 채웁니다 (D-69) — 도시 전체 크기에서도 인스턴스 수를 지키려고. */
+	bool SkipFarBlock(const FIntPoint& Blk, const FVector2D& WorldM) const;
 
 	// ── 전체 지도 바탕 (D-69) — FPGMapCartography.cpp ──
 	/** 지명 (DT_MapLayout Kind=Label). Rank 0 = 늘 보임, 클수록 확대해야 보임. */
@@ -313,6 +317,8 @@ private:
 	FRotator StartRotation = FRotator::ZeroRotator;
 	FVector MapCenter = FVector::ZeroVector;
 	FVector2D MapHalfExtent = FVector2D::ZeroVector;
+	/** 두 팀 본부 위치 (월드 m, D-69) — SkipFarBlock */
+	TArray<FVector2D> FarAxis;
 
 	// 산포 회피용 캐시 (px)
 	TArray<TPair<TArray<FVector2D>, double>> RiverLines;   // 중심선, 반폭(px)

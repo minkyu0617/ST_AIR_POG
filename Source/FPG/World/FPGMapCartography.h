@@ -16,6 +16,8 @@
 namespace FPGMapCarto
 {
 	enum class ELand : uint8 { Water, Urban, Natural };
+	/** 지도 색 — 도시(종이색) · 사바나(모래색, 절벽) · 우주(남색, 소행성대) */
+	enum class ETheme : uint8 { City, Savanna, Space };
 	enum class EBlock : uint8 { City, Park, Apartment };
 
 	struct FSurface
@@ -45,6 +47,11 @@ namespace FPGMapCarto
 
 	struct FMapScene
 	{
+		ETheme Theme = ETheme::City;
+		/** 절벽 (사바나 — Wall 행) */
+		TArray<FBridge> Cliffs;
+		/** 소행성대 (우주) — 다각형과 상자 */
+		TArray<TPair<TArray<FVector2D>, FBox2D>> Belts;
 		FBox2D Canvas = FBox2D(ForceInit);
 		ELand Base = ELand::Urban;
 		/** 맵 바깥이 바다인가 */

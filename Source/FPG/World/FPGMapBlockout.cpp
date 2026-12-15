@@ -61,13 +61,13 @@ namespace
 			// 강철 청 + 석양 주황 — 낮게 깔린 해가 빌딩 협곡을 옆에서 비춥니다
 			{ TEXT("MAP_NEW_YORK"), { -9.f, 250.f, FLinearColor(1.f, 0.6f, 0.36f), 7.f, FLinearColor(0.62f, 0.46f, 0.4f), 0.01f, 0.12f, 0.4f, 0.9f, 0.32f, 0.15f, true, FLinearColor(0.03f, 0.08f, 0.14f) } },
 			// 회녹 안개 + 벽돌 적색 — 흐린 하늘, 짙은 안개 (지붕 위 지름길이 흐려 보이게)
-			{ TEXT("MAP_LONDON"),   { -38.f, 140.f, FLinearColor(0.85f, 0.9f, 0.9f), 4.f, FLinearColor(0.5f, 0.56f, 0.53f), 0.03f, 0.14f, 0.6f, 0.4f, 0.3f, 0.05f, true, FLinearColor(0.05f, 0.09f, 0.1f) } },
+			{ TEXT("MAP_LONDON"),   { -38.f, 140.f, FLinearColor(0.85f, 0.9f, 0.9f), 4.f, FLinearColor(0.5f, 0.56f, 0.53f), 0.03f, 0.14f, 0.6f, 0.4f, 0.3f, 0.05f, false, FLinearColor(0.16f, 0.2f, 0.11f) } },
 			// 야경 남보라 + 네온 마젠타 — 달빛 + 창문 불빛 + 발광 랜드마크
 			{ TEXT("MAP_SHANGHAI"), { -32.f, 200.f, FLinearColor(0.45f, 0.52f, 1.f), 0.8f, FLinearColor(0.05f, 0.03f, 0.11f), 0.007f, 0.1f, 1.2f, 3.f, 0.28f, 0.9f, true, FLinearColor(0.01f, 0.02f, 0.05f) } },
 			// 황금 사바나 + 석양 주홍 — 먼지 섞인 따뜻한 안개, 바다 없음
 			{ TEXT("MAP_KENYA"),    { -13.f, 280.f, FLinearColor(1.f, 0.68f, 0.4f), 9.f, FLinearColor(0.78f, 0.56f, 0.34f), 0.016f, 0.1f, 0.2f, 0.1f, 0.1f, 0.05f, false, FLinearColor(0.5f, 0.38f, 0.2f) } },
 			// 한강 청록 + 가을 단풍 — 맑은 가을 낮
-			{ TEXT("MAP_SEOUL"),    { -40.f, 160.f, FLinearColor(1.f, 0.95f, 0.88f), 10.f, FLinearColor(0.6f, 0.72f, 0.8f), 0.01f, 0.12f, 0.f, 0.12f, 0.2f, 0.05f, true, FLinearColor(0.03f, 0.1f, 0.12f) } },
+			{ TEXT("MAP_SEOUL"),    { -40.f, 160.f, FLinearColor(1.f, 0.95f, 0.88f), 10.f, FLinearColor(0.6f, 0.72f, 0.8f), 0.01f, 0.12f, 0.f, 0.12f, 0.2f, 0.05f, false, FLinearColor(0.16f, 0.2f, 0.1f) } },
 			// 우주 (D-36) — 낮게 비껴 드는 하얀 항성광 하나, 안개 없음, 정거장 표시등은 은은하게 발광
 			{ TEXT("MAP_SPACE"),    { -20.f, 160.f, FLinearColor(1.f, 0.94f, 0.84f), 12.f, FLinearColor(0.f, 0.f, 0.f), 0.f, 0.2f, 0.f, 2.f, 0.35f, 0.35f, false, FLinearColor(0.f, 0.f, 0.f) } },
 		};
@@ -188,7 +188,7 @@ AFPGMapBlockout::AFPGMapBlockout()
 void AFPGMapBlockout::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
-	Build();
+	if (!bDeferBuild) { Build(); }
 }
 
 void AFPGMapBlockout::BeginPlay()
@@ -353,6 +353,12 @@ bool AFPGMapBlockout::Build()
 	CollectSurfaces();
 	LoadTreeMeshes();
 	Occupied.Reset();
+	FarAxis.Reset();
+	for (const FFPGMapLayoutRow& Row : Data.Rows)
+	{
+		TArray<FVector2D> P;
+		if (Row.Kind == KindZone && Row.Shape == TEXT("TeamBase") && ParsePoints(Row.Points, P)) { FarAxis.Add(PxToWorld(P[0]) / M); }
+	}
 
 	// 산포 회피 정보를 먼저 모읍니다 (건물이 강·경로·랜드마크 위에 서지 않게).
 	for (const FFPGMapLayoutRow& Row : Data.Rows)
@@ -1316,7 +1322,8 @@ void AFPGMapBlockout::BuildZone(const FFPGMapLayoutRow& Row)
 
 	if (Row.Shape == TEXT("Boundary"))
 	{
-		// 전투 공역 경계 — 400 m 마다 기둥.
+		// 전투 공역 경계 — 400 m 마다 기둥. Height 0 이면 세우지 않습니다 (개인전 범위만 정함, D-69).
+		if (Row.Height <= 0.f) { return; }
 		const int32 Posts = FMath::Clamp(FMath::RoundToInt(2.0 * PI * R / (400.0 * M)), 12, 200);
 		for (int32 i = 0; i < Posts; ++i)
 		{

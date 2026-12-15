@@ -36,7 +36,7 @@ namespace FPGMapLayout
 		FName MapId;
 		FFrame Frame;
 		FLinearColor GroundColor = FLinearColor::Gray;
-		/** 바닥 크기(px) — Meta 행 Count=폭, Height=높이. 기본 1180×1000(시안 크기). */
+		/** 바닥 크기(px) — Meta 행 Points 의 둘째 점 (폭:높이). 없으면 1180×1000(시안 크기). */
 		FVector2D CanvasPx = FVector2D(1180.0, 1000.0);
 		/** 면(Area) 래스터 격자 크기(m). */
 		double TileMeters = 100.0;

@@ -36,8 +36,21 @@ bool FFPGMapLayoutDataTest::RunTest(const FString&)
 
 		// 배율이 터무니없으면 맵이 수 km 가 아니라 수 m / 수천 km 가 됩니다.
 		const double WidthKm = Map->CanvasPx.X * Map->Frame.MetersPerPx / 1000.0;
-		TestTrue(*FString::Printf(TEXT("%s 맵 폭 %.1fkm 가 5~25km 범위"), *Id.ToString(), WidthKm),
-			WidthKm >= 5.0 && WidthKm <= 25.0);
+		TestTrue(*FString::Printf(TEXT("%s 맵 폭 %.1fkm 가 5~45km 범위"), *Id.ToString(), WidthKm),
+			WidthKm >= 5.0 && WidthKm <= 45.0);
+
+		// D-69: 중심 랜드마크(월드 원점)를 사이에 두고 두 본부가 맵 양 끝에 — 시작하자마자 교전하지 않게
+		TArray<FVector2D> Hq;
+		for (const FFPGMapLayoutRow& R : Map->Rows)
+		{
+			TArray<FVector2D> P;
+			if (R.Kind == FPGMapLayout::KindZone && R.Shape == TEXT("TeamBase") && FPGMapLayout::ParsePoints(R.Points, P)) { Hq.Add(Map->Frame.ToWorld(P[0]) / 100000.0); }
+		}
+		if (TestEqual(*FString::Printf(TEXT("%s 본부 2곳"), *Id.ToString()), Hq.Num(), 2))
+		{
+			TestTrue(*FString::Printf(TEXT("%s 본부 간격 30km 이상"), *Id.ToString()), FVector2D::Distance(Hq[0], Hq[1]) >= 30.0);
+			TestTrue(*FString::Printf(TEXT("%s 본부의 가운데가 중심 랜드마크에서 6km 안"), *Id.ToString()), ((Hq[0] + Hq[1]) * 0.5).Size() <= 6.0);
+		}
 	}
 
 	// 우주 맵 (D-36): 팀전 거점 랜드마크(정거장) 2기가 양 끝에, 고도 하한 위에 떠 있어야 합니다.

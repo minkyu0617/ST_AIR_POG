@@ -578,15 +578,15 @@ bool AFPGHUD::TickMapShot()
 	switch (MapShotStep)
 	{
 	case 0: if (bLive && PC->GetPawn()) { Wait(6.0); ++MapShotStep; } break;
-	case 1: QuickSignal(EFPGSignal::Attack); Wait(0.7); ++MapShotStep; break;
-	case 2: QuickSignal(EFPGSignal::Ping); Wait(0.7); ++MapShotStep; break;
-	case 3: QuickSignal(EFPGSignal::Assist); Wait(1.2); ++MapShotStep; break;
+	case 1: if (!FParse::Param(FCommandLine::Get(), TEXT("FPGMapClean"))) { QuickSignal(EFPGSignal::Attack); } Wait(0.7); ++MapShotStep; break;
+	case 2: if (!FParse::Param(FCommandLine::Get(), TEXT("FPGMapClean"))) { QuickSignal(EFPGSignal::Ping); } Wait(0.7); ++MapShotStep; break;
+	case 3: if (!FParse::Param(FCommandLine::Get(), TEXT("FPGMapClean"))) { QuickSignal(EFPGSignal::Assist); } Wait(1.2); ++MapShotStep; break;
 	case 4: Report(TEXT("비행")); Shot(TEXT("1_flight_signals")); Wait(0.8); ++MapShotStep; break;
 	case 5: if (HudWidget) { HudWidget->BeginSignalWheel(); } Wait(0.8); ++MapShotStep; break;
 	case 6: Shot(TEXT("2_flight_wheel")); Wait(0.5); ++MapShotStep; break;
 	case 7: { EFPGSignal K; if (HudWidget) { HudWidget->EndSignalWheel(K); } ToggleFullMap(); Wait(1.2); ++MapShotStep; break; }
-	case 8: if (FullMapWidget) { FullMapWidget->QuickSignal(EFPGSignal::Danger); } Wait(0.7); ++MapShotStep; break;
-	case 9: if (FullMapWidget) { FullMapWidget->QuickSignal(EFPGSignal::OnMyWay); } Wait(1.0); ++MapShotStep; break;
+	case 8: if (FullMapWidget && !FParse::Param(FCommandLine::Get(), TEXT("FPGMapClean"))) { FullMapWidget->QuickSignal(EFPGSignal::Danger); } Wait(0.7); ++MapShotStep; break;
+	case 9: if (FullMapWidget && !FParse::Param(FCommandLine::Get(), TEXT("FPGMapClean"))) { FullMapWidget->QuickSignal(EFPGSignal::OnMyWay); } Wait(1.0); ++MapShotStep; break;
 	case 10: Report(TEXT("지도")); Shot(TEXT("3_fullmap")); Wait(0.8); ++MapShotStep; break;
 	case 11: if (FullMapWidget) { FullMapWidget->BeginKeyWheel(); } Wait(0.6); ++MapShotStep; break;
 	case 12: Shot(TEXT("4_fullmap_wheel")); Wait(0.5); ++MapShotStep; break;

@@ -23,6 +23,9 @@ namespace
 	constexpr FRgb Arterial(0xFFE48C), ArterialEdge(0xD9AE4B), Express(0xFFB85C), ExpressEdge(0xCC7D22);
 	constexpr FRgb House(0xD8D3C8), HouseEdge(0xB3AC9E), Sight(0xE6D2B0), SightEdge(0xB39768);
 	constexpr FRgb HillLow(0xC9E4B8), HillHigh(0x9DC58B);
+	// 사바나 · 우주
+	constexpr FRgb Savanna(0xEFE3C0), Rift(0xE3CD9C), RockLow(0xDCCB98), RockHigh(0xB89B6C), Snow(0xFFFFFF), Cliff(0xC49A63), CliffEdge(0x94693A);
+	constexpr FRgb SpaceBg(0x141938), SpaceHaze(0x2B2560), BeltBg(0x3A3D63), Rock(0xA9A3B8), RockDark(0x6B6780), Star(0xDCE4FF);
 
 	float Smooth(double A, double B, double X)
 	{
@@ -144,10 +147,58 @@ namespace
 		return C;
 	}
 
+	float Hash(int32 X, int32 Y, uint32 Salt)
+	{
+		uint32 H = uint32(X) * 374761393u + uint32(Y) * 668265263u + Salt * 2246822519u;
+		H = (H ^ (H >> 13)) * 1274126177u;
+		return float((H ^ (H >> 16)) & 0xFFFFFFu) / float(0xFFFFFF);
+	}
+
+	/** 칸마다 하나씩 흩어 놓은 원까지의 부호 거리 (이웃 칸 포함) */
+	double Scatter(const FVector2D& P, double Cell, float Chance, double MinR, double MaxR, uint32 Salt)
+	{
+		const int32 Cx = FMath::FloorToInt32(P.X / Cell), Cy = FMath::FloorToInt32(P.Y / Cell);
+		double Best = Cell;
+		for (int32 Dx = -1; Dx <= 1; ++Dx)
+		{
+			for (int32 Dy = -1; Dy <= 1; ++Dy)
+			{
+				const int32 X = Cx + Dx, Y = Cy + Dy;
+				if (Hash(X, Y, Salt) > Chance) { continue; }
+				const FVector2D C((X + Hash(X, Y, Salt + 1)) * Cell, (Y + Hash(X, Y, Salt + 2)) * Cell);
+				Best = FMath::Min(Best, FVector2D::Distance(P, C) - FMath::Lerp(MinR, MaxR, double(FMath::Square(Hash(X, Y, Salt + 3)))));
+			}
+		}
+		return Best;
+	}
+
+	FRgb ShadeSpace(const FPGMapCarto::FMapScene& S, double Mpp, const FVector2D& P)
+	{
+		FRgb C = SpaceBg;
+		C.Mix(SpaceHaze, 0.5f + 0.5f * float(FMath::Sin(P.X / 5200.0 + 1.3 * FMath::Sin(P.Y / 7100.0)) * FMath::Cos(P.Y / 6300.0 + 0.7)));
+		C.Mix(Star, Cover(Scatter(P, 900.0, 0.35f, 0.3 * Mpp, 0.9 * Mpp, 11u), Mpp) * 0.8f);
+		for (const auto& Belt : S.Belts)
+		{
+			if (!Belt.Value.ExpandBy(600.0).IsInside(P)) { continue; }
+			double D = TNumericLimits<double>::Max();
+			for (int32 i = 0; i < Belt.Key.Num(); ++i) { D = FMath::Min(D, SegDist(P, Belt.Key[i], Belt.Key[(i + 1) % Belt.Key.Num()])); }
+			if (FPGMapLayout::PointInPolygon(P, Belt.Key)) { D = -D; }
+			const float In = 1.f - Smooth(-500.0, 350.0, D);
+			if (In <= 0.f) { continue; }
+			C.Mix(BeltBg, In * 0.75f);
+			const double R = Scatter(P, 420.0, 0.35f + 0.4f * In, FMath::Max(35.0, 0.5 * Mpp), FMath::Max(170.0, 1.5 * Mpp), 29u);
+			C.Mix(RockDark, Cover(R, Mpp) * In);
+			C.Mix(Rock, Cover(R + FMath::Max(0.8 * Mpp, 14.0), Mpp) * In);
+		}
+		return C;
+	}
+
 	FRgb Shade(const FPGMapCarto::FMapScene& S, const FPen& Pen, const FVector2D& P)
 	{
 		using namespace FPGMapCarto;
 		const double Mpp = Pen.Mpp;
+		if (S.Theme == ETheme::Space) { return ShadeSpace(S, Mpp, P); }
+		const bool bSavanna = S.Theme == ETheme::Savanna;
 		if (!S.Canvas.ExpandBy(Mpp).IsInside(P)) { return S.bSeaAround ? Water : LandOut; }
 
 		FRgb CityC;
@@ -155,12 +206,12 @@ namespace
 		auto Paint = [&](ELand T) -> FRgb
 		{
 			if (T == ELand::Water) { return Water; }
-			if (T == ELand::Natural) { return Park; }
+			if (T == ELand::Natural) { return bSavanna ? Rift : Park; }
 			if (!bCity) { CityC = ShadeCity(S, Pen, P); bCity = true; }
 			return CityC;
 		};
 
-		FRgb C = Paint(S.Base);
+		FRgb C = bSavanna ? Savanna : Paint(S.Base);
 		for (const FSurface& Sf : S.Surfaces)
 		{
 			if (!Sf.Box.ExpandBy(120.0 + 4.0 * Mpp).IsInside(P)) { continue; }
@@ -178,6 +229,14 @@ namespace
 			FRgb In = Paint(Sf.Type);
 			if (Sf.Type == ELand::Water) { In.Mix(Shore, 0.8f * (1.f - Smooth(0.0, FMath::Max(14.0, 2.2 * Mpp), -D))); }
 			C.Mix(In, A);
+		}
+
+		for (const FBridge& W : S.Cliffs)
+		{
+			const double D = SegDist(P, W.A, W.B), Hc = FMath::Max(W.Half, 1.3 * Mpp);
+			if (D > Hc + 2.0 * Mpp) { continue; }
+			C.Mix(CliffEdge, Cover(D - Hc - 0.6 * Mpp, Mpp));
+			C.Mix(Cliff, Cover(D - Hc + 0.5 * Mpp, Mpp));
 		}
 
 		// 산 — 초록 + 북서쪽에서 비춘 음영 + 100 m 등고선
@@ -200,12 +259,13 @@ namespace
 			const double K = H.H / (2.0 * E * H.R) * 1.7;   // 음영은 실제 경사의 1.7배로 과장
 			const FVector3f Nrm = FVector3f(float(-(At(U.X + E, U.Y) - At(U.X - E, U.Y)) * K), float(-(At(U.X, U.Y + E) - At(U.X, U.Y - E)) * K), 1.f).GetSafeNormal();
 			static const FVector3f Sun = FVector3f(1.f, -1.f, 1.5f).GetSafeNormal();
-			FRgb G = HillLow;
-			G.Mix(HillHigh, FMath::Clamp(Z * 1.3f, 0.f, 1.f));
+			FRgb G = bSavanna ? RockLow : HillLow;
+			G.Mix(bSavanna ? RockHigh : HillHigh, FMath::Clamp(Z * 1.3f, 0.f, 1.f));
+			if (bSavanna) { G.Mix(Snow, Smooth(4000.0, 4500.0, Z * H.H)); }   // 만년설 (SnowLineMeters)
 			G.Mul(FMath::Clamp(1.f + (FVector3f::DotProduct(Nrm, Sun) - Sun.Z) * 0.55f, 0.66f, 1.12f));
 			const double Level = Z * H.H / 100.0, Slope = FMath::Max(1e-6, double(FMath::Sqrt(1.f / FMath::Max(1e-4f, Nrm.Z * Nrm.Z) - 1.f)) / 1.7 / 100.0);
 			const double ToLine = FMath::Abs(Level - FMath::RoundToDouble(Level)) / Slope;   // 등고선까지 m
-			if (Level > 0.5) { G.Mix(FRgb(0x6F9A5E), Cover(ToLine - 0.5 * Mpp, Mpp) * 0.35f); }
+			if (Level > 0.5) { G.Mix(bSavanna ? CliffEdge : FRgb(0x6F9A5E), Cover(ToLine - 0.5 * Mpp, Mpp) * 0.35f); }
 			C.Mix(G, A);
 		}
 
@@ -313,6 +373,7 @@ TSharedPtr<const FPGMapCarto::FMapScene> AFPGMapBlockout::BuildCartoScene() cons
 	S->Base = LandOf(BaseSurface);
 	S->bSeaAround = BaseSurface == ESurface::Water;
 	S->bRoads = bUrbanMap;
+	S->Theme = bSpaceMap ? ETheme::Space : (bUrbanMap ? ETheme::City : ETheme::Savanna);
 	S->Grid = GridConfig();
 
 	for (const FAreaSurface& A : AreaSurfaces)
@@ -340,7 +401,17 @@ TSharedPtr<const FPGMapCarto::FMapScene> AFPGMapBlockout::BuildCartoScene() cons
 	{
 		TArray<FVector2D> Pts;
 		if (!ParsePoints(Row.Points, Pts) || Pts.Num() == 0) { continue; }
-		if (Row.Kind == KindMountain)
+		if (Row.Kind == KindWall)
+		{
+			for (int32 i = 0; i + 1 < Pts.Num(); ++i) { S->Cliffs.Add({ PxToM(Pts[i]), PxToM(Pts[i + 1]), Row.Width * 0.5 }); }
+		}
+		else if (Row.Kind == KindCluster && Row.Shape == TEXT("Asteroid") && Row.Label.Len() > 0)
+		{
+			auto& B = S->Belts.AddDefaulted_GetRef();
+			B.Value = FBox2D(ForceInit);
+			for (const FVector2D& P : Pts) { B.Key.Add(PxToM(P)); B.Value += B.Key.Last(); }
+		}
+		else if (Row.Kind == KindMountain)
 		{
 			FHill& H = S->Hills.AddDefaulted_GetRef();
 			H.C = PxToM(Pts[0]);
@@ -360,7 +431,7 @@ TSharedPtr<const FPGMapCarto::FMapScene> AFPGMapBlockout::BuildCartoScene() cons
 		{
 			S->Bridges.Add({ PxToM(Pts[0]), PxToM(Pts[1]), Row.Width * 0.5 });
 		}
-		else if (Row.Kind == KindLandmark)
+		else if (Row.Kind == KindLandmark && Row.Altitude < 1000.f)   // 산 위 눈 덮개(케냐)는 건물이 아닙니다
 		{
 			const double D = (Row.Shape == TEXT("Box") && Row.Count > 0) ? Row.Count : Row.Width;
 			S->Landmarks.Add({ PxToM(Pts[0]), FVector2D(Row.Width, D) * 0.5, Row.Shape != TEXT("Box") });

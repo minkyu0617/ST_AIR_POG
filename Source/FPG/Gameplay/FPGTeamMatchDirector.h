@@ -196,6 +196,9 @@ private:
 	EPhase Phase = EPhase::None;
 	float PhaseStart = 0.f;
 	float PhaseEnd = 0.f;
+	/** 자동 시험 기록 — 첫 접촉(3 km) 시각 */
+	bool bContactLogged = false;
+	int32 ContactFrames = 0;
 	float RoundTime = 600.f;
 	float IntermissionSec = 15.f;
 	float CountdownSec = 3.f;

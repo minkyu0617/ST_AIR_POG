@@ -112,9 +112,13 @@ namespace FPGMapLayout
 
 			if (Row.Kind == KindMeta)
 			{
-				// Meta: Width = m/px, Points = 원점(px), Color = 바닥색, Height = 격자(m), Count = 시드
+				// Meta: Width = m/px, Points = 원점(px)[;맵 크기(px)], Color = 바닥색, Height = 격자(m), Count = 시드
 				TArray<FVector2D> Pts;
-				if (ParsePoints(Row.Points, Pts)) { Map.Frame.OriginPx = Pts[0]; }
+				if (ParsePoints(Row.Points, Pts))
+				{
+					Map.Frame.OriginPx = Pts[0];
+					if (Pts.Num() >= 2 && Pts[1].X > 0.0 && Pts[1].Y > 0.0) { Map.CanvasPx = Pts[1]; }   // 맵 크기 (D-69)
+				}
 				if (Row.Width > 0.f)  { Map.Frame.MetersPerPx = Row.Width; }
 				if (Row.Height > 0.f) { Map.TileMeters = Row.Height; }
 				Map.Seed = Row.Count;
