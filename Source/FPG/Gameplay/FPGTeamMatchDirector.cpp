@@ -25,6 +25,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "GameFramework/GameModeBase.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "Kismet/GameplayStatics.h"
@@ -105,6 +106,25 @@ void AFPGTeamMatchDirector::StartMatch(AFPGAircraftPawn* InPlayer, bool bTest)
 		IntermissionSec = FMath::Min(IntermissionSec, 5.f);
 	}
 
+	// 홈 화면 팀전 출격 (D-68) — 방이 없으면 출격 화면에서 고른 팀 인원·내 역할로 아군·적 봇을 채웁니다.
+	//   `?FPGTeamSize=3?FPGTeamRole=ROLE_VANGUARD` (자동 테스트는 명령줄 -FPGTeamSize= · -FPGTeamRole=).
+	{
+		const UFPGRoomSubsystem* Room = UFPGRoomSubsystem::Get(this);
+		const bool bRoom = Room && Room->IsInRoom() && Room->GetState().ModeId == FPGTeamBattle::ModeId();
+		if (!bRoom)
+		{
+			const AGameModeBase* GM = World->GetAuthGameMode();
+			const FString Opt = GM ? GM->OptionsString : FString();
+			int32 Size = UGameplayStatics::GetIntOption(Opt, TEXT("FPGTeamSize"), 0);
+			FString RoleOpt = UGameplayStatics::ParseOption(Opt, TEXT("FPGTeamRole"));
+			FParse::Value(FCommandLine::Get(), TEXT("FPGTeamSize="), Size);
+			FParse::Value(FCommandLine::Get(), TEXT("FPGTeamRole="), RoleOpt);
+			if (Size > 0) { TeamSize = FMath::Clamp(Size, 1, TeamSize); }
+			const UFPGDataRegistry* Reg = FPGItems::Registry(this);
+			if (!RoleOpt.IsEmpty() && Reg && Reg->FindTeamRole(FName(*RoleOpt))) { PlayerRoleRequest = FName(*RoleOpt); }
+		}
+	}
+
 	// 관전자 (D-62) — 방 관전석에 앉았거나 자동 테스트 -FPGSpectate
 	if (const UFPGRoomSubsystem* Room = UFPGRoomSubsystem::Get(this); Room && Room->IsInRoom() && Room->GetState().ModeId == FPGTeamBattle::ModeId())
 	{
@@ -182,7 +202,7 @@ void AFPGTeamMatchDirector::BuildMembers(AFPGAircraftPawn* InPlayer)
 	if (!bSpectator && !Seats.ContainsByPredicate([](const FSeat& S) { return S.bPlayer; }))
 	{
 		Seats.Insert({ Prof ? Prof->GetProfile()->PilotName : FString(TEXT("PILOT")), Prof ? Prof->GetProfile()->PilotId : FName(TEXT("PILOT_VEGA")),
-			InPlayer->GetAircraftId(), {}, 0, true, FString(), FString(), NAME_None }, 0);
+			InPlayer->GetAircraftId(), {}, 0, true, FString(), FString(), PlayerRoleRequest }, 0);
 	}
 	// 빈자리 봇 (테스트·방 없이 실행)
 	FRandomStream Rng(4242);
@@ -217,6 +237,18 @@ void AFPGTeamMatchDirector::BuildMembers(AFPGAircraftPawn* InPlayer)
 		{
 			TArray<FName> Free = RoleIds;
 			for (FSeat& S : Seats) { if (S.Team == T && Free.Contains(S.Role)) { Free.Remove(S.Role); } else if (S.Team == T) { S.Role = NAME_None; } }
+			// 인원이 역할 수보다 적은 팀 (홈 화면 2:2·3:3 등, D-68) — 골인할 수 있는 역할(뱅가드)을 봇에게 먼저 줘서
+			// 거점 골인 승리가 사라지지 않게 합니다. 자동 역할인 사람은 남은 역할을 받습니다. 5:5 는 예전 순서 그대로.
+			if (CountTeam(T) < RoleIds.Num())
+			{
+				Free.StableSort([Reg](const FName& A, const FName& B)
+				{
+					const FFPGTeamRoleRow* RA = Reg->FindTeamRole(A);
+					const FFPGTeamRoleRow* RB = Reg->FindTeamRole(B);
+					return (RA && RA->CanCapture) && !(RB && RB->CanCapture);
+				});
+				for (FSeat& S : Seats) { if (S.Team == T && !S.bPlayer && S.Role.IsNone() && Free.Num()) { S.Role = Free[0]; Free.RemoveAt(0); } }
+			}
 			for (FSeat& S : Seats) { if (S.Team == T && S.Role.IsNone() && Free.Num()) { S.Role = Free[0]; Free.RemoveAt(0); } }
 		}
 	}
