@@ -16,6 +16,7 @@ namespace FPGMapLayout
 	const FName KindRoute(TEXT("Route"));
 	const FName KindPoi(TEXT("Poi"));
 	const FName KindZone(TEXT("Zone"));
+	const FName KindLabel(TEXT("Label"));
 
 	FString GetDefaultCsvPath()
 	{
@@ -131,7 +132,8 @@ namespace FPGMapLayout
 		const FString Id = Map.MapId.ToString();
 
 		static const TSet<FName> Kinds = { KindMeta, KindArea, KindLandmark, KindCluster, KindMountain,
-			KindWall, KindGate, KindRoute, KindPoi, KindZone };
+			KindWall, KindGate, KindRoute, KindPoi, KindZone, KindLabel };
+		static const TSet<FName> LabelTypes = { TEXT("District"), TEXT("Town"), TEXT("Water"), TEXT("Peak"), TEXT("Sight"), TEXT("Park"), TEXT("Road"), TEXT("Bridge") };
 		static const TSet<FName> PoiTypes = { TEXT("RepairBay"), TEXT("WeaponShop"), TEXT("AircraftStore") };
 
 		int32 Metas = 0, Starts = 0, Finishes = 0, Boundaries = 0, TeamBases = 0;
@@ -203,6 +205,13 @@ namespace FPGMapLayout
 				{
 					OutErrors.Add(FString::Printf(TEXT("%s: POI '%s' 고도 %.0fm 가 L2(5,000~9,000m) 밖"), *Id, *Row.Label, Row.Altitude));
 				}
+			}
+			else if (Row.Kind == KindLabel)
+			{
+				// 전체 지도 지명 (D-69)
+				Need(Row.Shape == TEXT("Road") ? 2 : 1, TEXT("지명 위치 (길 이름은 방향까지 2점)"));
+				if (!LabelTypes.Contains(Row.Shape)) { OutErrors.Add(FString::Printf(TEXT("%s: Label '%s' 의 Shape '%s' 모름"), *Id, *Row.Label, *Row.Shape.ToString())); }
+				if (Row.Label.IsEmpty() || Row.Count < 0 || Row.Count > 3) { OutErrors.Add(FString::Printf(TEXT("%s: Label '%s' 는 이름과 등급(Count 0~3)이 필요"), *Id, *Row.Label)); }
 			}
 			else if (Row.Kind == KindZone && Row.Shape == TEXT("Boundary"))
 			{

@@ -430,6 +430,7 @@ void AFPGHUD::ToggleFullMap()
 	FullMapWidget->SetVisibility(ESlateVisibility::Visible);
 	// 팀 HUD(5) 위, 일시정지(50)·결과(60) 아래
 	FullMapWidget->AddToViewport(30);
+	if (HudWidget) { HudWidget->SetMapOpen(true); }   // 비행 HUD 와 겹치지 않게 (D-69)
 	if (HudWidget && HudWidget->IsSignalWheelOpen()) { EFPGSignal Dummy; HudWidget->EndSignalWheel(Dummy); }
 
 	// 게임은 계속 (docs/03 C-4) — 키보드 비행 조작은 그대로 받고, 마우스는 지도가 씁니다.
@@ -447,6 +448,7 @@ void AFPGHUD::CloseFullMap()
 	if (!FullMapWidget) { return; }
 	FullMapWidget->RemoveFromParent();
 	FullMapWidget = nullptr;
+	if (HudWidget) { HudWidget->SetMapOpen(false); }
 	if (APlayerController* PC = GetOwningPlayerController())
 	{
 		PC->SetInputMode(FInputModeGameOnly());
@@ -588,8 +590,14 @@ bool AFPGHUD::TickMapShot()
 	case 10: Report(TEXT("지도")); Shot(TEXT("3_fullmap")); Wait(0.8); ++MapShotStep; break;
 	case 11: if (FullMapWidget) { FullMapWidget->BeginKeyWheel(); } Wait(0.6); ++MapShotStep; break;
 	case 12: Shot(TEXT("4_fullmap_wheel")); Wait(0.5); ++MapShotStep; break;
-	case 13: if (FullMapWidget) { FullMapWidget->EndKeyWheel(); } CloseFullMap(); Wait(4.0); ++MapShotStep; break;
-	case 14: Report(TEXT("4초 뒤")); Shot(TEXT("5_after")); Wait(0.5); ++MapShotStep; break;
+	case 13:   // 확대 장면 (D-69) — 시내 ×3, 한강·강남 ×7
+		if (FullMapWidget) { FullMapWidget->EndKeyWheel(); FullMapWidget->DebugSetView(3.0, FVector2D(60000.0, 60000.0)); }
+		Wait(2.0); ++MapShotStep; break;
+	case 14: Shot(TEXT("6_zoom3")); Wait(0.5); ++MapShotStep; break;
+	case 15: if (FullMapWidget) { FullMapWidget->DebugSetView(7.0, FVector2D(-80000.0, 330000.0)); } Wait(2.0); ++MapShotStep; break;
+	case 16: Shot(TEXT("7_zoom7")); Wait(0.5); ++MapShotStep; break;
+	case 17: CloseFullMap(); Wait(4.0); ++MapShotStep; break;
+	case 18: Report(TEXT("4초 뒤")); Shot(TEXT("5_after")); Wait(0.5); ++MapShotStep; break;
 	default:
 		MapShotStep = -1;
 		UE_LOG(LogTemp, Display, TEXT("FPGMapShot: 끝 (지도 열림=%d)"), IsFullMapOpen() ? 1 : 0);

@@ -16,6 +16,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "World/FPGMapCartography.h"
 #include "World/FPGMapLayout.h"
 #include "FPGMapBlockout.generated.h"
 
@@ -88,6 +89,25 @@ public:
 	};
 	bool GetTeamBases(TArray<FTeamBase>& Out) const;
 
+	// ── 전체 지도 바탕 (D-69) — FPGMapCartography.cpp ──
+	/** 지명 (DT_MapLayout Kind=Label). Rank 0 = 늘 보임, 클수록 확대해야 보임. */
+	struct FMapLabel
+	{
+		FName Type;        // District / Town / Water / Peak / Sight / Park / Road / Bridge
+		FString Text;
+		FVector World = FVector::ZeroVector;
+		/** 화면에서 글자 기울기 (도, 시계 방향) — 길·강 이름 */
+		float AngleDeg = 0.f;
+		int32 Rank = 0;
+		bool bRoad = false;
+	};
+	void GetMapLabels(TArray<FMapLabel>& Out) const;
+	/** 지명 데이터가 있는 맵만 지도 바탕을 그립니다. 없으면 nullptr (전체 지도는 예전 어두운 판). Build() 후에 유효. */
+	TSharedPtr<const FPGMapCarto::FMapScene> GetCartoScene() const { return CartoScene; }
+	/** 맵 전체 그림 — 지도를 다시 열 때 바로 보이게 여기 둡니다. 범위는 월드 m. */
+	UPROPERTY(Transient) TObjectPtr<class UTexture2D> CartoOverview;
+	FBox2D CartoOverviewM = FBox2D(ForceInit);
+
 	/** 우주 맵인가 (DT_MapLayout 에 Zone/Space 행이 있음, D-36). Build() 후에 유효. */
 	bool IsSpaceMap() const { return bSpaceMap; }
 	/** 이 맵의 태양(항성) 방향광 회전 — ApplyMood 와 같은 값 */
@@ -126,6 +146,14 @@ protected:
 	TObjectPtr<class UExponentialHeightFogComponent> Fog;
 
 private:
+	TSharedPtr<const FPGMapCarto::FMapScene> CartoScene;
+	TSharedPtr<const FPGMapCarto::FMapScene> BuildCartoScene() const;
+	FPGRoadGrid::FConfig GridConfig() const;
+	/** Road 이름을 가장 가까운 대로 선에 붙입니다 (월드 cm). 길 이름이 아니면 false. */
+	bool SnapRoadLabel(const FFPGMapLayoutRow& Row, FVector2D& InOutA, FVector2D& InOutB, int32& OutAxis, int64& OutLine) const;
+	/** 실제로 공원으로 꾸민 블록 (DressCity) */
+	TSet<FIntPoint> ParkBlocks;
+
 	// 형태별 생성
 	void BuildGround();
 	void BuildArea(const FFPGMapLayoutRow& Row, int32 LayerIndex);

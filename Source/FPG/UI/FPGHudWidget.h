@@ -153,6 +153,12 @@ public:
 	FVector GetMinimapSelf() const { return MinimapSelf; }
 	FLinearColor GetMinimapSelfColor() const { return MinimapSelfColor; }
 	float GetHeadingDeg() const { return CachedYawDeg; }
+	float GetSpeedKmh() const { return CachedSpeedKmh; }
+	float GetAltitudeM() const { return CachedAltitudeM; }
+	/** 전체 지도가 열린 동안 비행 HUD 를 그리지 않습니다 (D-69) — 값 갱신은 계속. 속도·고도·HP·경고는 지도가 대신 보여 줍니다. */
+	void SetMapOpen(bool bOpen);
+	/** 지금 떠 있는 경고 문구 (록온·조준 등). 없으면 빈 글자. */
+	FString GetWarningText(FLinearColor& OutColor) const;
 
 	// ── 팀 신호 (D-50) ──
 	/** 비행 중 신호 휠 (G 홀드). 마우스 움직임으로 방향을 고릅니다 — 비행 조작은 키보드라 마우스가 비어 있습니다. */
@@ -306,6 +312,7 @@ private:
 	/** 이 기체로 출격한 시각 (PaintTime) — 키 안내를 옅게 할 때 씁니다. */
 	float SpawnedAt = 0.f;
 	bool bCachedCritical = false;
+	bool bMapOpen = false;
 	float PaintTime = 0.f;
 
 	// ── 전투 표시 (D-54) — NativeTick 에서 만들고 NativePaint 에서 읽기만 ──

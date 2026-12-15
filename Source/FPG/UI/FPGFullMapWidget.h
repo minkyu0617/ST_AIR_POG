@@ -5,7 +5,10 @@
 //     팀전 = 아군 · 우리 팀 레이더에 잡힌 적 · 거점 / 시나리오 = 아군 · 적 · 거점 · 다음 링.
 //   - 맵 데이터(AFPGMapBlockout)의 공역 경계 · 경로 · POI(고도 포함) · 랜드마크를 깔고,
 //     팀전 역할이 있으면 아군 탐지 반경(팀 레이더 범위)을 원으로 보여 줍니다.
-//   - 지도가 열려도 게임은 계속 진행 — 화면 중앙 30% 는 옅게 두어 전방이 보입니다 (C-4).
+//   - 지명 데이터가 있는 맵은 네이버·구글 지도 같은 바탕(도로·강·녹지·건물·지명)을 깝니다 (D-69, World/FPGMapCartography).
+//     바탕 그림은 작업 스레드에서 그리고, 확대하면 그 범위를 다시 그려 또렷합니다. 글자는 그 위에 벡터로.
+//   - 지도가 열려도 게임은 계속 진행. 지도 바탕이 없는 맵은 화면 중앙 30% 를 옅게 둡니다 (C-4).
+//     열린 동안 비행 HUD 는 숨기고 속도·고도·HP·경고를 지도가 대신 보여 줍니다 (겹침 방지, D-69).
 //     키보드 비행 조작은 그대로 받고, 왼쪽 클릭(사격)만 지도가 가져갑니다.
 //   - 우클릭 = 기본 핑, 우클릭 길게 / G 홀드 = 신호 휠, 휠 = 확대, 왼쪽 드래그 = 이동.
 //
@@ -16,10 +19,12 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "Gameplay/FPGSignals.h"
+#include "Styling/SlateBrush.h"
+#include "World/FPGMapBlockout.h"
 #include "FPGFullMapWidget.generated.h"
 
 class UFPGHudWidget;
-class AFPGMapBlockout;
+class UTexture2D;
 
 UCLASS()
 class FPG_API UFPGFullMapWidget : public UUserWidget
@@ -39,6 +44,8 @@ public:
 	void EndKeyWheel();
 	/** 게임패드 D-패드 — 커서 위치에 바로 신호. */
 	void QuickSignal(EFPGSignal Kind);
+	/** 개발용 촬영 — 배율(맞춤 = 1)과 가운데(월드 cm). */
+	void DebugSetView(double Zoom, const FVector2D& CenterCm);
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
@@ -66,8 +73,9 @@ private:
 	// ── 레이아웃 (위젯 좌표) ──
 	FVector2f Size = FVector2f(1920.f, 1080.f);
 	FVector2f MapPos = FVector2f::ZeroVector;
-	float MapSide = 900.f;
-	FVector2f MapCenterPx() const { return MapPos + FVector2f(MapSide * 0.5f, MapSide * 0.5f); }
+	FVector2f MapSize = FVector2f(1136.f, 900.f);
+	float PixelScale = 1.f;   // 위젯 px → 화면 px
+	FVector2f MapCenterPx() const { return MapPos + MapSize * 0.5f; }
 	bool InMap(const FVector2f& P) const;
 	void Layout(const FVector2f& InSize);
 	void FitView();
@@ -94,6 +102,38 @@ private:
 
 	// ── 피격 시 자동 닫힘 (docs/03 C-4) ──
 	float LastHp = -1.f;
+
+	// ── 지도 바탕 (D-69) ──
+	struct FCartoJob
+	{
+		TSharedPtr<const FPGMapCarto::FMapScene> Scene;
+		FBox2D RectM = FBox2D(ForceInit);
+		int32 W = 0, H = 0;
+		bool bOverview = false;
+		TArray<FColor> Pixels;
+		TAtomic<bool> bDone{ false };
+	};
+	struct FCartoTile { FSlateBrush Brush; FBox2D RectM = FBox2D(ForceInit); double Mpp = 0.0; };
+	TSharedPtr<FCartoJob> CartoJob;
+	/** 확대한 부분 그림 두 장을 번갈아 — 새로 그리는 동안 앞 그림을 계속 보여 줍니다 */
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> DetailTex[2];
+	FCartoTile Detail[2];
+	FCartoTile Overview;
+	int32 DetailFront = -1;
+	TArray<AFPGMapBlockout::FMapLabel> Labels;
+	bool HasCarto() const { return Blockout.IsValid() && Blockout->GetCartoScene().IsValid(); }
+	/** 지금 보이는 범위 (월드 m) */
+	FBox2D ViewRectM() const;
+	void TickCarto();
+	void StartCartoJob(const FBox2D& RectM, double Mpp, bool bOverview);
+	/** 지명 자리 다툼 — 먼저 잡은 쪽이 이깁니다 (표식 → 본부 → 지명 순). 페인트 한 번 동안만. */
+	mutable TArray<FBox2f> Taken;
+	bool Claim(const FVector2f& Center, const FVector2f& Extent, bool bForce = false) const;
+	void PaintCarto(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+	void PaintLabels(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+	void PaintPois(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+	/** 팀 본부 — 팀 색 깃발 핀 + 이름판 */
+	void PaintBase(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer, const FVector2f& C, const struct FFPGMinimapMark& Mk, bool bEdge) const;
 
 	// ── 그리기 ──
 	void PaintBackground(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;

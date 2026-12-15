@@ -69,5 +69,7 @@ namespace FPGMapLayout
 
 	/** 레이아웃에 쓰이는 Kind 이름들. */
 	extern const FName KindMeta, KindArea, KindLandmark, KindCluster, KindMountain, KindWall,
-		KindGate, KindRoute, KindPoi, KindZone;
+		KindGate, KindRoute, KindPoi, KindZone,
+		/** 전체 지도(M)에만 쓰는 지명 (D-69) — 월드에는 아무것도 세우지 않습니다. */
+		KindLabel;
 }

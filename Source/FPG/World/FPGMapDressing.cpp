@@ -219,6 +219,7 @@ void AFPGMapBlockout::DressCity(FRandomStream& Stream)
 				AddShape(CubeMesh, Lawn, ToWorld(In.GetCenter()) * M, OverlayZ - 0.3 * M, FVector(In.GetSize().X * M, In.GetSize().Y * M, 0.3 * M), GridYaw);
 			}
 			++Parks;
+			ParkBlocks.Add(Blk);   // 전체 지도에도 공원으로 (D-69)
 			const int32 N = Stream.RandRange(14, 26);
 			for (int32 i = 0; i < N; ++i)
 			{

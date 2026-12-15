@@ -767,6 +767,7 @@ int32 UFPGHudWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Allott
 	const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements,
 	int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
+	if (bMapOpen) { return LayerId; }   // 전체 지도와 겹치지 않게 (D-69)
 	int32 Layer = Super::NativePaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 
 	if (bCachedCritical) { PaintCriticalFrame(AllottedGeometry, OutDrawElements, ++Layer); }
@@ -788,6 +789,20 @@ int32 UFPGHudWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Allott
 	Layer += 8;
 	PaintSignals(AllottedGeometry, OutDrawElements, Layer);
 	return Layer + 8;
+}
+
+void UFPGHudWidget::SetMapOpen(bool bOpen)
+{
+	bMapOpen = bOpen;
+	// 텍스트·판·슬롯은 UMG 자식이라 따로 숨깁니다. 이 위젯의 틱은 계속 돌아 값(경고·레이더 표식)은 갱신됩니다.
+	if (WidgetTree && WidgetTree->RootWidget) { WidgetTree->RootWidget->SetVisibility(bOpen ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible); }
+}
+
+FString UFPGHudWidget::GetWarningText(FLinearColor& OutColor) const
+{
+	if (!WarnText || !WarnPlate || WarnPlate->GetVisibility() == ESlateVisibility::Collapsed) { return FString(); }
+	OutColor = WarnText->GetColorAndOpacity().GetSpecifiedColor();
+	return WarnText->GetText().ToString();
 }
 
 void UFPGHudWidget::PaintAttitude(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const

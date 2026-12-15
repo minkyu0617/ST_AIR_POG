@@ -13,8 +13,10 @@
 #include "Gameplay/FPGTeamMatchDirector.h"
 #include "World/FPGMapBlockout.h"
 
+#include "Async/Async.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/CanvasPanel.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Input/Reply.h"
@@ -27,9 +29,10 @@ using namespace FPGHudPaint;
 namespace
 {
 	constexpr float Edge = 48.f;
-	constexpr float TopBand = 96.f;     // 제목 줄
-	constexpr float BottomBand = 84.f;  // 도움말 줄
-	constexpr float SideMin = 360.f;    // 좌우 패널 최소 폭
+	constexpr float TopBand = 116.f;    // 팀 점수판(위 가운데) 아래부터
+	constexpr float BottomBand = 72.f;  // 도움말 줄
+	constexpr float SideMin = 392.f;    // 좌우 패널 자리 (48 + 320 + 24)
+	constexpr float PanelTop = 140.f;   // 왼쪽 위 역할 카드 아래
 	constexpr double M = 100.0;         // cm → m
 
 	FString Meters(double Cm)
@@ -40,12 +43,57 @@ namespace
 
 	FString PoiName(const AFPGMapBlockout::FPoiInfo& P)
 	{
-		if (!P.Label.IsEmpty()) { return P.Label; }
 		if (P.Type == TEXT("WeaponShop")) { return TEXT("무기점"); }
 		if (P.Type == TEXT("RepairBay")) { return TEXT("정비소"); }
 		if (P.Type == TEXT("AircraftStore")) { return TEXT("비행기 마켓"); }
-		return P.Type.ToString();
+		return P.Label.IsEmpty() ? P.Type.ToString() : P.Label;
 	}
+
+	// ── 밝은 지도 위 그리기 (D-69) ──
+	FSlateFontInfo Halo(FSlateFontInfo F, float Width = 2.f, const FLinearColor& Col = FLinearColor(1.f, 1.f, 1.f, 0.92f))
+	{
+		F.OutlineSettings = FFontOutlineSettings(FMath::RoundToInt(Width), Col);
+		return F;
+	}
+
+	/** C 를 중심으로 기울여 쓴 글자 (도, 시계 방향) */
+	void TextRotated(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geo, const FString& Str, const FVector2f& C,
+		const FSlateFontInfo& F, const FLinearColor& Col, float Deg)
+	{
+		const FVector2f Sz = MeasureText(Str, F);
+		const FPaintGeometry PG = Geo.ToPaintGeometry(Sz, FSlateLayoutTransform(C - Sz * 0.5f),
+			FSlateRenderTransform(FQuat2D(FMath::DegreesToRadians(Deg))), FVector2f(0.5f, 0.5f));
+		FSlateDrawElement::MakeText(Out, Layer, PG, Str, F, ESlateDrawEffect::None, Col);
+	}
+
+	/** 채운 다각형 — 첫 점에서 부채꼴. 가장자리는 같은 색 선으로 매끈하게. */
+	void Fill(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geo, const TArray<FVector2f>& Pts, const FLinearColor& Col)
+	{
+		if (Pts.Num() < 3 || !FSlateApplication::IsInitialized()) { return; }
+		const FSlateResourceHandle Res = FSlateApplication::Get().GetRenderer()->GetResourceHandle(*WhiteBrush());
+		const FSlateRenderTransform& Xf = Geo.GetAccumulatedRenderTransform();
+		const FColor Vc = Col.ToFColor(true);
+		TArray<FSlateVertex> V;
+		TArray<SlateIndex> I;
+		for (const FVector2f& P : Pts) { V.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Xf, P, FVector2f(0.5f, 0.5f), Vc)); }
+		for (int32 k = 1; k + 1 < Pts.Num(); ++k) { I.Append({ SlateIndex(0), SlateIndex(k), SlateIndex(k + 1) }); }
+		FSlateDrawElement::MakeCustomVerts(Out, Layer, Res, V, I, nullptr, 0, 0);
+	}
+
+	/** 색 판 위 글자 — 왼쪽 위가 아니라 가운데 기준. 판 크기를 돌려줌. */
+	FVector2f Pill(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geo, const FString& Str, const FVector2f& C,
+		const FSlateFontInfo& F, const FLinearColor& Back, const FLinearColor& InkC)
+	{
+		static const FSlateBrush Round = RoundedBrush(FLinearColor::White, 8.f);
+		const FVector2f Sz = MeasureText(Str, F) + FVector2f(18.f, 6.f);
+		FSlateDrawElement::MakeBox(Out, Layer, PaintAt(Geo, C - Sz * 0.5f + FVector2f(0.f, 2.f), Sz), &Round, ESlateDrawEffect::None, FLinearColor(0.f, 0.f, 0.f, 0.25f));
+		FSlateDrawElement::MakeBox(Out, Layer, PaintAt(Geo, C - Sz * 0.5f, Sz), &Round, ESlateDrawEffect::None, Back);
+		Text(Out, Layer + 1, Geo, Str, C, F, InkC, 0.5f, 0.5f);
+		return Sz;
+	}
+
+	/** 밝은 바탕에서 읽히게 어둡게 */
+	FLinearColor Deep(const FLinearColor& C, float K = 0.62f) { return FLinearColor(C.R * K, C.G * K, C.B * K, C.A); }
 }
 
 TSharedRef<SWidget> UFPGFullMapWidget::RebuildWidget()
@@ -64,13 +112,17 @@ TSharedRef<SWidget> UFPGFullMapWidget::RebuildWidget()
 void UFPGFullMapWidget::Layout(const FVector2f& InSize)
 {
 	Size = InSize;
-	MapSide = FMath::Max(320.f, FMath::Min(Size.Y - TopBand - BottomBand, Size.X - 2.f * SideMin));
-	MapPos = FVector2f((Size.X - MapSide) * 0.5f, TopBand + (Size.Y - TopBand - BottomBand - MapSide) * 0.5f);
+	MapSize.Y = FMath::Max(320.f, Size.Y - TopBand - BottomBand);
+	// 지도 바탕이 있으면 맵 모양 그대로 — 가장자리에 빈 여백이 남지 않게
+	float Aspect = 1.45f;
+	if (HasCarto()) { const FVector2D H = Blockout->GetMapHalfExtent(); if (H.X > 0.0) { Aspect = FMath::Clamp(float(H.Y / H.X), 0.9f, 1.45f); } }
+	MapSize.X = FMath::Clamp(Size.X - 2.f * SideMin, 320.f, MapSize.Y * Aspect);
+	MapPos = FVector2f((Size.X - MapSize.X) * 0.5f, TopBand);
 }
 
 bool UFPGFullMapWidget::InMap(const FVector2f& P) const
 {
-	return P.X >= MapPos.X && P.Y >= MapPos.Y && P.X <= MapPos.X + MapSide && P.Y <= MapPos.Y + MapSide;
+	return P.X >= MapPos.X && P.Y >= MapPos.Y && P.X <= MapPos.X + MapSize.X && P.Y <= MapPos.Y + MapSize.Y;
 }
 
 FVector2f UFPGFullMapWidget::ToMap(const FVector& W) const
@@ -96,19 +148,22 @@ void UFPGFullMapWidget::FitView()
 		FVector BC; double BR = 0.0;
 		if (Map->GetBoundary(BC, BR)) { B += FVector2D(BC.X - BR, BC.Y - BR); B += FVector2D(BC.X + BR, BC.Y + BR); }
 	}
-	if (const UFPGHudWidget* H = Hud.Get())
+	const bool bCarto = HasCarto();
+	const UFPGHudWidget* H = Hud.Get();
+	if (H && !bCarto)   // 지도 바탕이 있으면 맵 범위에 고정, 밖의 표식은 가장자리에
 	{
 		const FVector S = H->GetMinimapSelf();
 		B += FVector2D(S.X, S.Y);
 		for (const FFPGMinimapMark& Mk : H->GetMinimapMarks()) { B += FVector2D(Mk.World.X, Mk.World.Y); }
 	}
 	if (!B.bIsValid) { B = FBox2D(FVector2D(-200000.0), FVector2D(200000.0)); }
-	B = B.ExpandBy(FMath::Max(B.GetExtent().GetMax() * 0.04, 40000.0));   // 가장자리 여유 · 최소 4 km 폭
+	if (!bCarto) { B = B.ExpandBy(FMath::Max(B.GetExtent().GetMax() * 0.04, 40000.0)); }   // 가장자리 여유 · 최소 4 km 폭
 	WorldMin = B.Min;
 	WorldMax = B.Max;
 	ViewCenter = B.GetCenter();
 	const FVector2D Ext = B.GetSize();
-	FitPxPerCm = MapSide / FMath::Max(Ext.X, Ext.Y);
+	const double Kx = MapSize.Y / Ext.X, Ky = MapSize.X / Ext.Y;   // X = 북(세로)
+	FitPxPerCm = bCarto ? FMath::Max(Kx, Ky) : FMath::Min(Kx, Ky);
 	PxPerCm = FitPxPerCm;
 	bFitted = true;
 }
@@ -116,8 +171,16 @@ void UFPGFullMapWidget::FitView()
 void UFPGFullMapWidget::ClampView()
 {
 	PxPerCm = FMath::Clamp(PxPerCm, FitPxPerCm * 0.8, FitPxPerCm * 12.0);
-	ViewCenter.X = FMath::Clamp(ViewCenter.X, WorldMin.X, WorldMax.X);
-	ViewCenter.Y = FMath::Clamp(ViewCenter.Y, WorldMin.Y, WorldMax.Y);
+	FVector2D Half = FVector2D::ZeroVector;
+	if (HasCarto())
+	{
+		// 맵 밖의 빈 종이가 보이지 않게
+		PxPerCm = FMath::Max(PxPerCm, FitPxPerCm);
+		Half = FVector2D(MapSize.Y, MapSize.X) * 0.5 / PxPerCm;
+		Half = Half.ComponentMin((WorldMax - WorldMin) * 0.5);
+	}
+	ViewCenter.X = FMath::Clamp(ViewCenter.X, WorldMin.X + Half.X, WorldMax.X - Half.X);
+	ViewCenter.Y = FMath::Clamp(ViewCenter.Y, WorldMin.Y + Half.Y, WorldMax.Y - Half.Y);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -133,7 +196,9 @@ void UFPGFullMapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 		for (TFPGActorIterator<AFPGMapBlockout> It(GetWorld()); It; ++It) { Blockout = *It; break; }
 	}
 	const FVector2f Now = FVector2f(MyGeometry.GetLocalSize());
+	PixelScale = FMath::Max(0.25f, float(MyGeometry.GetAccumulatedLayoutTransform().GetScale()));
 	if (!Now.Equals(Size, 0.5f) || !bFitted) { Layout(Now); FitView(); }
+	TickCarto();
 
 	// RMB 길게 → 휠
 	if (bRmbDown && !bWheelOpen && Time - RmbDownAt > 0.25f) { bWheelOpen = true; bWheelFromKey = false; }
@@ -237,6 +302,13 @@ FReply UFPGFullMapWidget::NativeOnMouseWheel(const FGeometry& InGeometry, const 
 	return FReply::Handled();
 }
 
+void UFPGFullMapWidget::DebugSetView(double Zoom, const FVector2D& CenterCm)
+{
+	PxPerCm = FitPxPerCm * Zoom;
+	ViewCenter = CenterCm;
+	ClampView();
+}
+
 void UFPGFullMapWidget::BeginKeyWheel()
 {
 	if (bWheelOpen) { return; }
@@ -297,6 +369,297 @@ void UFPGFullMapWidget::SendAt(EFPGSignal Kind, const FVector2f& P)
 }
 
 // ─────────────────────────────────────────────────────────────
+// 지도 바탕 그림 (D-69)
+// ─────────────────────────────────────────────────────────────
+
+FBox2D UFPGFullMapWidget::ViewRectM() const
+{
+	const FVector2D C = ViewCenter / M;
+	const FVector2D Half(MapSize.Y * 0.5 / PxPerCm / M, MapSize.X * 0.5 / PxPerCm / M);
+	return FBox2D(C - Half, C + Half);
+}
+
+void UFPGFullMapWidget::StartCartoJob(const FBox2D& RectM, double Mpp, bool bOverview)
+{
+	TSharedPtr<FCartoJob> Job = MakeShared<FCartoJob>();
+	Job->Scene = Blockout->GetCartoScene();
+	Job->W = FMath::Clamp(FMath::CeilToInt32(RectM.GetSize().Y / Mpp), 16, 4096);
+	Job->H = FMath::Clamp(FMath::CeilToInt32(RectM.GetSize().X / Mpp), 16, 4096);
+	Job->RectM = RectM;
+	Job->bOverview = bOverview;
+	CartoJob = Job;
+	Async(EAsyncExecution::ThreadPool, [Job]()
+	{
+		FPGMapCarto::Render(*Job->Scene, Job->RectM, Job->W, Job->H, Job->Pixels);
+		Job->bDone = true;
+	});
+}
+
+void UFPGFullMapWidget::TickCarto()
+{
+	if (!HasCarto()) { return; }
+	AFPGMapBlockout* Map = Blockout.Get();
+	if (Labels.Num() == 0) { Map->GetMapLabels(Labels); }
+
+	auto Bind = [](FCartoTile& T, UTexture2D* Tex, const FBox2D& RectM)
+	{
+		T.Brush = FSlateBrush();
+		T.Brush.DrawAs = ESlateBrushDrawType::Image;
+		T.Brush.SetResourceObject(Tex);
+		T.Brush.ImageSize = FVector2f(float(Tex->GetSizeX()), float(Tex->GetSizeY()));
+		T.RectM = RectM;
+		T.Mpp = RectM.GetSize().Y / FMath::Max(1, Tex->GetSizeX());
+	};
+	auto Upload = [](UTexture2D* Reuse, const FCartoJob& Job) -> UTexture2D*
+	{
+		UTexture2D* Tex = Reuse;
+		if (!Tex || Tex->GetSizeX() != Job.W || Tex->GetSizeY() != Job.H)
+		{
+			Tex = UTexture2D::CreateTransient(Job.W, Job.H, PF_B8G8R8A8);
+			if (!Tex) { return nullptr; }
+			Tex->SRGB = true;
+			Tex->Filter = TF_Bilinear;
+			Tex->AddressX = Tex->AddressY = TA_Clamp;
+			Tex->NeverStream = true;
+		}
+		FTexture2DMipMap& Mip = Tex->GetPlatformData()->Mips[0];
+		const int64 Bytes = int64(Job.W) * Job.H * sizeof(FColor);
+		Mip.BulkData.Lock(LOCK_READ_WRITE);
+		FMemory::Memcpy(Mip.BulkData.Realloc(Bytes), Job.Pixels.GetData(), Bytes);
+		Mip.BulkData.Unlock();
+		Tex->UpdateResource();
+		return Tex;
+	};
+
+	if (!Overview.RectM.bIsValid && Map->CartoOverview) { Bind(Overview, Map->CartoOverview, Map->CartoOverviewM); }
+
+	if (CartoJob && CartoJob->bDone)
+	{
+		if (CartoJob->bOverview)
+		{
+			if (UTexture2D* Tex = Upload(nullptr, *CartoJob)) { Map->CartoOverview = Tex; Map->CartoOverviewM = CartoJob->RectM; Bind(Overview, Tex, CartoJob->RectM); }
+		}
+		else
+		{
+			const int32 Back = DetailFront == 0 ? 1 : 0;
+			if (UTexture2D* Tex = Upload(DetailTex[Back], *CartoJob)) { DetailTex[Back] = Tex; Bind(Detail[Back], Tex, CartoJob->RectM); DetailFront = Back; }
+		}
+		CartoJob.Reset();
+	}
+	if (CartoJob) { return; }
+
+	const FBox2D View = ViewRectM();
+	const double Mpp = 1.0 / (PxPerCm * M * PixelScale);   // 화면 픽셀 하나 = m
+	if (!Overview.RectM.bIsValid)
+	{
+		StartCartoJob(FBox2D(WorldMin / M, WorldMax / M), 1.0 / (FitPxPerCm * M * PixelScale), true);
+		return;
+	}
+	auto Sharp = [&](const FCartoTile& T)
+	{
+		return T.RectM.bIsValid && T.Mpp < Mpp * 1.03 && T.Mpp > Mpp * 0.8
+			&& T.RectM.ExpandBy(Mpp * 2.0).IsInside(View.Min) && T.RectM.ExpandBy(Mpp * 2.0).IsInside(View.Max);
+	};
+	if (Sharp(Overview) || (DetailFront >= 0 && Sharp(Detail[DetailFront]))) { return; }
+	StartCartoJob(View.ExpandBy(View.GetSize() * 0.12), Mpp, false);   // 조금 넓게 — 살짝 끌 때는 다시 그리지 않게
+}
+
+void UFPGFullMapWidget::PaintCarto(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const
+{
+	Box(Out, Layer, Geo, MapPos, MapSize, Hex(TEXT("E3E0D8")));
+	auto Draw = [&](const FCartoTile& T, int32 L)
+	{
+		if (!T.RectM.bIsValid || !T.Brush.GetResourceObject()) { return; }
+		const FVector2f TL = ToMap(FVector(T.RectM.Max.X * M, T.RectM.Min.Y * M, 0.0)), BR = ToMap(FVector(T.RectM.Min.X * M, T.RectM.Max.Y * M, 0.0));
+		FSlateDrawElement::MakeBox(Out, L, PaintAt(Geo, TL, BR - TL), &T.Brush, ESlateDrawEffect::None, FLinearColor::White);
+	};
+	Draw(Overview, Layer + 1);
+	// 전체로 되돌아왔으면 전체 그림이 더 또렷합니다
+	if (DetailFront >= 0 && Detail[DetailFront].Mpp < Overview.Mpp * 0.97) { Draw(Detail[DetailFront], Layer + 2); }
+}
+
+bool UFPGFullMapWidget::Claim(const FVector2f& Center, const FVector2f& Extent, bool bForce) const
+{
+	const FBox2f Bx(Center - Extent, Center + Extent);
+	// 지도 밖으로 잘리는 이름은 쓰지 않습니다
+	if (!bForce && (!InMap(Center - Extent) || !InMap(Center + Extent))) { return false; }
+	if (!bForce) { for (const FBox2f& T : Taken) { if (T.Intersect(Bx)) { return false; } } }
+	Taken.Add(Bx);
+	return true;
+}
+
+void UFPGFullMapWidget::PaintLabels(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const
+{
+	const double Zoom = PxPerCm / FMath::Max(FitPxPerCm, 1e-12);
+	static const double MinZoom[] = { 0.0, 0.0, 1.5, 2.6 };
+	// 중요한 것부터 자리를 잡습니다
+	static const FName Order[] = { TEXT("Sight"), TEXT("Water"), TEXT("Peak"), TEXT("District"), TEXT("Town"), TEXT("Park"), TEXT("Road"), TEXT("Bridge") };
+	for (const FName& Type : Order)
+	{
+		for (int32 Rank = 0; Rank <= 3; ++Rank)
+		{
+			if (Zoom < MinZoom[Rank]) { break; }
+			for (const AFPGMapBlockout::FMapLabel& L : Labels)
+			{
+				if (L.Type != Type || L.Rank != Rank) { continue; }
+				const FVector2f C = ToMap(L.World);
+				if (!InMap(C)) { continue; }
+				FSlateFontInfo F = Halo(Font(20.f));
+				FLinearColor Col = Hex(TEXT("5B6068"));
+				if (Type == TEXT("District"))     { F = Halo(Font(25.f, "Bold"), 2.f); F.LetterSpacing = 120; Col = Hex(TEXT("4A5568")); }
+				else if (Type == TEXT("Town"))    { F = Halo(Font(20.f, Rank <= 1 ? "Bold" : "Regular")); Col = Hex(TEXT("5F6570")); }
+				else if (Type == TEXT("Water"))   { F = Halo(Font(26.f, "Bold"), 1.f, Hex(TEXT("D6ECFB"), 0.9f)); F.LetterSpacing = 300; Col = Hex(TEXT("2F78AE")); }
+				else if (Type == TEXT("Peak"))    { Col = Hex(TEXT("3F6B35")); F = Halo(Font(20.f, "Bold")); }
+				else if (Type == TEXT("Park"))    { Col = Hex(TEXT("3F7F3A")); }
+				else if (Type == TEXT("Sight"))   { Col = Hex(TEXT("7A3E9D")); F = Halo(Font(20.f, "Bold")); }
+				else if (Type == TEXT("Road"))    { Col = Hex(TEXT("7C6420")); }
+				else if (Type == TEXT("Bridge"))  { Col = Hex(TEXT("5E5A50")); }
+
+				const FVector2f Sz = MeasureText(L.Text, F);
+				const float Rad = FMath::DegreesToRadians(L.AngleDeg);
+				const FVector2f Ext(FMath::Abs(FMath::Cos(Rad)) * Sz.X * 0.5f + FMath::Abs(FMath::Sin(Rad)) * Sz.Y * 0.5f + 5.f,
+					FMath::Abs(FMath::Sin(Rad)) * Sz.X * 0.5f + FMath::Abs(FMath::Cos(Rad)) * Sz.Y * 0.5f + 2.f);
+
+				if (Type == TEXT("Sight") || Type == TEXT("Peak"))
+				{
+					// 아이콘 + 이름 (아래 → 위 순으로 빈 쪽)
+					if (!Claim(C, FVector2f(8.f, 8.f))) { continue; }
+					if (Type == TEXT("Peak")) { Fill(Out, Layer, Geo, { C + FVector2f(0, -8), C + FVector2f(8, 6), C + FVector2f(-8, 6) }, Hex(TEXT("4E8140"))); }
+					else
+					{
+						FPGSignalPaint::Disc(Out, Layer, Geo, C, 9.f, FLinearColor::White);
+						FPGSignalPaint::Disc(Out, Layer + 1, Geo, C, 7.f, Col);
+						FPGSignalPaint::Disc(Out, Layer + 2, Geo, C, 3.f, FLinearColor::White);
+					}
+					for (const float Dy : { 26.f, -26.f })
+					{
+						if (Claim(C + FVector2f(0.f, Dy), Ext)) { Text(Out, Layer + 2, Geo, L.Text, C + FVector2f(0.f, Dy), F, Col, 0.5f, 0.5f); break; }
+					}
+					continue;
+				}
+				if (!Claim(C, Ext)) { continue; }
+				if (L.AngleDeg != 0.f) { TextRotated(Out, Layer + 2, Geo, L.Text, C, F, Col, L.AngleDeg); }
+				else { Text(Out, Layer + 2, Geo, L.Text, C, F, Col, 0.5f, 0.5f); }
+			}
+		}
+	}
+}
+
+void UFPGFullMapWidget::PaintPois(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const
+{
+	const APawn* Me = GetOwningPlayerPawn();
+	const double MyZ = Me ? Me->GetActorLocation().Z : 0.0;
+	TArray<AFPGMapBlockout::FPoiInfo> Pois;
+	Blockout->GetPois(Pois);
+	for (const AFPGMapBlockout::FPoiInfo& Pt : Pois)
+	{
+		const FVector2f C = ToMap(Pt.Center);
+		if (!InMap(C)) { continue; }
+		const FLinearColor Col = Pt.Type == TEXT("WeaponShop") ? Hex(TEXT("D9483B")) : (Pt.Type == TEXT("AircraftStore") ? Hex(TEXT("2F6FD6")) : Hex(TEXT("1E9E62")));
+		FPGSignalPaint::Disc(Out, Layer, Geo, C, 15.f, FLinearColor::White);
+		FPGSignalPaint::Disc(Out, Layer + 1, Geo, C, 13.f, Col);
+		auto P = [&](float X, float Y) { return C + FVector2f(X, Y); };
+		if (Pt.Type == TEXT("WeaponShop"))         // 조준점
+		{
+			Circle(Out, Layer + 2, Geo, C, 5.f, FLinearColor::White, 2.f, 16);
+			Line(Out, Layer + 2, Geo, P(-8, 0), P(8, 0), FLinearColor::White, 1.5f);
+			Line(Out, Layer + 2, Geo, P(0, -8), P(0, 8), FLinearColor::White, 1.5f);
+		}
+		else if (Pt.Type == TEXT("AircraftStore")) // 비행기
+		{
+			Fill(Out, Layer + 2, Geo, { P(0, -8), P(2, -1), P(8, 3), P(2, 3), P(2, 6), P(-2, 6), P(-2, 3), P(-8, 3), P(-2, -1) }, FLinearColor::White);
+		}
+		else                                       // 수리 십자
+		{
+			Box(Out, Layer + 2, Geo, P(-2, -7), FVector2f(4, 14), FLinearColor::White);
+			Box(Out, Layer + 2, Geo, P(-7, -2), FVector2f(14, 4), FLinearColor::White);
+		}
+		Claim(C, FVector2f(16.f, 16.f), true);
+		// 이름 + 고도 (내 고도와 차이) — 오른쪽이 좁으면 왼쪽에
+		const double Rel = (Pt.Center.Z - MyZ) / M;
+		const FString Name = PoiName(Pt);
+		const FString Alt = FString::Printf(TEXT("%s m %s%s"), *FString::FormatAsNumber(FMath::RoundToInt(Pt.Center.Z / M)), Rel >= 0.0 ? TEXT("▲") : TEXT("▼"), *FString::FormatAsNumber(FMath::RoundToInt(FMath::Abs(Rel))));
+		const FSlateFontInfo Nf = Halo(Font(20.f, "Bold")), Af = Halo(Numeric(16.f));
+		const float W = FMath::Max(MeasureText(Name, Nf).X, MeasureText(Alt, Af).X);
+		const bool bLeft = C.X + 22.f + W > MapPos.X + MapSize.X - 8.f;
+		const float X = bLeft ? C.X - 20.f : C.X + 20.f;
+		Text(Out, Layer + 2, Geo, Name, FVector2f(X, C.Y + 1.f), Nf, Deep(Col, 0.8f), bLeft ? 1.f : 0.f, 1.f);
+		Text(Out, Layer + 2, Geo, Alt, FVector2f(X, C.Y), Af, Hex(TEXT("4A5568")), bLeft ? 1.f : 0.f, 0.f);
+		Claim(FVector2f(bLeft ? X - W * 0.5f : X + W * 0.5f, C.Y), FVector2f(W * 0.5f + 4.f, 24.f), true);
+	}
+}
+
+void UFPGFullMapWidget::PaintBase(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer, const FVector2f& C, const FFPGMinimapMark& Mk, bool bEdge) const
+{
+	const bool bTarget = Mk.Kind == FFPGMinimapMark::EKind::TargetBase;
+	const AFPGTeamMatchDirector* D = AFPGTeamMatchDirector::Get(GetWorld());
+	FString Name = Mk.Label;
+	if (D && !D->IsSpectator()) { Name = bTarget ? TEXT("적군 본부") : TEXT("아군 본부"); }
+	else if (!D && !bTarget) { Name = TEXT("아군 본부"); }
+	const FLinearColor Col = Deep(Mk.Color, 0.9f);
+
+	const FVector2f To = ToMap(Mk.World);
+	if (bEdge)
+	{
+		// 지도 밖 — 핀 대신 가장자리 칩: 방향 화살표 + 이름 + 거리 (거기 있는 것처럼 보이지 않게)
+		const FVector2f Dir = (To - C).GetSafeNormal();
+		const float Ang = FMath::RadiansToDegrees(FMath::Atan2(Dir.X, -Dir.Y));
+		FPGSignalPaint::Disc(Out, Layer + 2, Geo, C, 20.f, FLinearColor::White);
+		FPGSignalPaint::Disc(Out, Layer + 3, Geo, C, 17.f, Col);
+		auto E = [&](float X, float Y) { return C + Rotate(FVector2f(X, Y), Ang); };
+		Fill(Out, Layer + 4, Geo, { E(0, 4), E(-9, 8), E(0, -12), E(9, 8) }, FLinearColor::White);
+		const double Cm = Hud.IsValid() ? FVector::Dist2D(Hud->GetMinimapSelf(), Mk.World) : 0.0;
+		const FVector2f Sz = Pill(Out, Layer + 3, Geo, FString::Printf(TEXT("%s  %s"), *Name, *Meters(Cm)), C + FVector2f(0.f, 36.f), Font(20.f, "Bold"), Col, FLinearColor::White);
+		Claim(C + FVector2f(0.f, 14.f), FVector2f(Sz.X * 0.5f, 38.f), true);
+		return;
+	}
+
+	// 바닥 파동 — 지도에서 먼저 눈에 띄게
+	const float T = FMath::Frac(Time * 0.5f);
+	FPGSignalPaint::Disc(Out, Layer, Geo, C, 30.f, FLinearColor(Col.R, Col.G, Col.B, 0.16f));
+	Circle(Out, Layer, Geo, C, 16.f + 30.f * T, FLinearColor(Col.R, Col.G, Col.B, 0.8f * (1.f - T)), 2.5f, 40);
+
+	// 핀 — 뾰족한 끝이 본부 위치
+	const FVector2f H = C + FVector2f(0.f, -36.f);
+	auto P = [&](float X, float Y) { return H + FVector2f(X, Y); };
+	Fill(Out, Layer + 1, Geo, { C + FVector2f(0, 3), P(-19, 11), P(19, 11) }, FLinearColor::White);
+	FPGSignalPaint::Disc(Out, Layer + 1, Geo, H, 25.f, FLinearColor::White);
+	Fill(Out, Layer + 2, Geo, { C, P(-15, 12), P(15, 12) }, Col);
+	FPGSignalPaint::Disc(Out, Layer + 2, Geo, H, 22.f, Col);
+	if (bTarget)   // 과녁
+	{
+		Circle(Out, Layer + 3, Geo, H, 12.f, FLinearColor::White, 2.5f, 28);
+		Circle(Out, Layer + 3, Geo, H, 6.f, FLinearColor::White, 2.5f, 20);
+		FPGSignalPaint::Disc(Out, Layer + 3, Geo, H, 2.f, FLinearColor::White);
+	}
+	else           // 깃발
+	{
+		Line(Out, Layer + 3, Geo, P(-7, -13), P(-7, 13), FLinearColor::White, 3.f);
+		Fill(Out, Layer + 3, Geo, { P(-6, -13), P(11, -7), P(-6, 0) }, FLinearColor::White);
+	}
+	Claim(C + FVector2f(0.f, -30.f), FVector2f(28.f, 34.f), true);
+
+	const FVector2f NameC = C + FVector2f(0.f, 22.f);
+	const FVector2f Sz = Pill(Out, Layer + 3, Geo, Name, NameC, Font(22.f, "Bold"), Col, FLinearColor::White);
+	Claim(NameC, Sz * 0.5f + FVector2f(2.f, 2.f), true);
+	// 어느 건물인지 — 1 km 안의 명소 이름
+	const AFPGMapBlockout::FMapLabel* Near = nullptr;
+	double Best = 100000.0;
+	for (const AFPGMapBlockout::FMapLabel& L : Labels)
+	{
+		const double Dd = FVector::Dist2D(L.World, Mk.World);
+		if (L.Type == TEXT("Sight") && Dd < Best) { Best = Dd; Near = &L; }
+	}
+	if (Near)
+	{
+		const FSlateFontInfo F = Halo(Font(20.f, "Bold"));
+		const FVector2f Nc = NameC + FVector2f(0.f, Sz.Y * 0.5f + 14.f);
+		Text(Out, Layer + 3, Geo, Near->Text, Nc, F, Deep(Col, 0.7f), 0.5f, 0.5f);
+		Claim(Nc, MeasureText(Near->Text, F) * 0.5f, true);
+	}
+}
+
+// ─────────────────────────────────────────────────────────────
 // 그리기
 // ─────────────────────────────────────────────────────────────
 
@@ -307,17 +670,31 @@ int32 UFPGFullMapWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Ge
 	int32 Layer = Super::NativePaint(Args, Geo, MyCullingRect, Out, LayerId, InWidgetStyle, bParentEnabled);
 	if (!bFitted) { return Layer; }
 
-	PaintBackground(Geo, Out, ++Layer);
+	const bool bCarto = HasCarto();
+	if (!bCarto) { PaintBackground(Geo, Out, ++Layer); }
 	Layer += 2;
 
 	// 지도 안쪽만 그리도록 자름
 	const FVector2f AbsTL = FVector2f(Geo.LocalToAbsolute(FVector2D(MapPos)));
-	const FVector2f AbsBR = FVector2f(Geo.LocalToAbsolute(FVector2D(MapPos + FVector2f(MapSide, MapSide))));
+	const FVector2f AbsBR = FVector2f(Geo.LocalToAbsolute(FVector2D(MapPos + MapSize)));
 	Out.PushClip(FSlateClippingZone(FSlateRect(AbsTL.X, AbsTL.Y, AbsBR.X, AbsBR.Y)));
+	Taken.Reset();
+	Taken.Add(FBox2f(FVector2f(MapPos.X + MapSize.X - 66.f, MapPos.Y), FVector2f(MapPos.X + MapSize.X, MapPos.Y + 68.f)));   // 나침반
+	Taken.Add(FBox2f(FVector2f(MapPos.X, MapPos.Y + MapSize.Y - 50.f), FVector2f(MapPos.X + 250.f, MapPos.Y + MapSize.Y)));   // 축척
+	if (bCarto) { PaintCarto(Geo, Out, Layer); Layer += 3; }
 	PaintTerrain(Geo, Out, Layer);   Layer += 3;
 	PaintRadar(Geo, Out, Layer);     Layer += 2;
-	PaintMarks(Geo, Out, Layer);     Layer += 6;
+	const int32 LabelLayer = Layer;  // 지명은 표식 아래에 그리지만, 자리는 표식이 먼저 잡습니다
+	Layer += 4;
+	if (bCarto) { PaintPois(Geo, Out, Layer); Layer += 3; }
+	PaintMarks(Geo, Out, Layer);     Layer += 10;
+	if (bCarto) { PaintLabels(Geo, Out, LabelLayer); }
 	Out.PopClip();
+	if (bCarto)
+	{
+		const FVector2f A = MapPos, B = MapPos + MapSize;
+		Poly(Out, Layer, Geo, { A, FVector2f(B.X, A.Y), B, FVector2f(A.X, B.Y), A }, Hex(TEXT("061222"), 0.9f), 4.f);
+	}
 
 	PaintPanels(Geo, Out, Layer);
 	return Layer + 10;
@@ -327,43 +704,46 @@ void UFPGFullMapWidget::PaintBackground(const FGeometry& Geo, FSlateWindowElemen
 {
 	const AFPGMapBlockout* Map = Blockout.Get();
 	const bool bSpace = Map && Map->IsSpaceMap();
-	const FLinearColor Deep = bSpace ? Hex(TEXT("05030F"), 0.82f) : Hex(TEXT("061222"), 0.80f);
+	const FLinearColor DeepC = bSpace ? Hex(TEXT("05030F"), 0.82f) : Hex(TEXT("061222"), 0.80f);
 	const FLinearColor Thin = bSpace ? Hex(TEXT("05030F"), 0.28f) : Hex(TEXT("061222"), 0.26f);
 
 	// docs/03 C-4 — 화면 중앙 30% 는 옅게 (전방 시야 유지). 지도 사각형에서 그 구멍만 빼고 진하게 칠합니다.
 	const FVector2f HoleSize = Size * 0.3f;
 	const FVector2f HoleTL = (Size - HoleSize) * 0.5f;
-	const float L = MapPos.X, T = MapPos.Y, R = MapPos.X + MapSide, B = MapPos.Y + MapSide;
+	const float L = MapPos.X, T = MapPos.Y, R = MapPos.X + MapSize.X, B = MapPos.Y + MapSize.Y;
 	const float HL = FMath::Clamp(HoleTL.X, L, R), HR = FMath::Clamp(HoleTL.X + HoleSize.X, L, R);
 	const float HT = FMath::Clamp(HoleTL.Y, T, B), HB = FMath::Clamp(HoleTL.Y + HoleSize.Y, T, B);
-	Box(Out, Layer, Geo, FVector2f(L, T), FVector2f(MapSide, HT - T), Deep);
-	Box(Out, Layer, Geo, FVector2f(L, HB), FVector2f(MapSide, B - HB), Deep);
-	Box(Out, Layer, Geo, FVector2f(L, HT), FVector2f(HL - L, HB - HT), Deep);
-	Box(Out, Layer, Geo, FVector2f(HR, HT), FVector2f(R - HR, HB - HT), Deep);
+	Box(Out, Layer, Geo, FVector2f(L, T), FVector2f(MapSize.X, HT - T), DeepC);
+	Box(Out, Layer, Geo, FVector2f(L, HB), FVector2f(MapSize.X, B - HB), DeepC);
+	Box(Out, Layer, Geo, FVector2f(L, HT), FVector2f(HL - L, HB - HT), DeepC);
+	Box(Out, Layer, Geo, FVector2f(HR, HT), FVector2f(R - HR, HB - HT), DeepC);
 	Box(Out, Layer, Geo, FVector2f(HL, HT), FVector2f(HR - HL, HB - HT), Thin);
 	Poly(Out, Layer + 1, Geo, { FVector2f(L, T), FVector2f(R, T), FVector2f(R, B), FVector2f(L, B), FVector2f(L, T) }, Hex(TEXT("FFFFFF"), 0.3f), 2.f);
 }
 
 void UFPGFullMapWidget::PaintTerrain(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const
 {
+	const AFPGMapBlockout* Map = Blockout.Get();
+	const bool bCarto = HasCarto();
+	if (!bCarto) {
 	// 격자 — 칸이 70px 이상 되는 가장 작은 단위
 	static const double Steps[] = { 50000.0, 100000.0, 200000.0, 500000.0, 1000000.0, 2000000.0, 5000000.0 };
 	double Step = Steps[UE_ARRAY_COUNT(Steps) - 1];
 	for (const double S : Steps) { if (S * PxPerCm >= 70.0) { Step = S; break; } }
-	const FVector TL = ToWorld(MapPos), BR = ToWorld(MapPos + FVector2f(MapSide, MapSide));
+	const FVector TL = ToWorld(MapPos), BR = ToWorld(MapPos + MapSize);
 	const FLinearColor GridC = Hex(TEXT("FFFFFF"), 0.07f);
 	for (double X = FMath::FloorToDouble(BR.X / Step) * Step; X <= TL.X; X += Step)
 	{
 		const float Y = ToMap(FVector(X, 0, 0)).Y;
-		Line(Out, Layer, Geo, FVector2f(MapPos.X, Y), FVector2f(MapPos.X + MapSide, Y), GridC, 1.f);
+		Line(Out, Layer, Geo, FVector2f(MapPos.X, Y), FVector2f(MapPos.X + MapSize.X, Y), GridC, 1.f);
 	}
 	for (double Yw = FMath::FloorToDouble(TL.Y / Step) * Step; Yw <= BR.Y; Yw += Step)
 	{
 		const float X = ToMap(FVector(0, Yw, 0)).X;
-		Line(Out, Layer, Geo, FVector2f(X, MapPos.Y), FVector2f(X, MapPos.Y + MapSide), GridC, 1.f);
+		Line(Out, Layer, Geo, FVector2f(X, MapPos.Y), FVector2f(X, MapPos.Y + MapSize.Y), GridC, 1.f);
+	}
 	}
 
-	const AFPGMapBlockout* Map = Blockout.Get();
 	if (!Map) { return; }
 
 	// 공역 경계
@@ -373,15 +753,18 @@ void UFPGFullMapWidget::PaintTerrain(const FGeometry& Geo, FSlateWindowElementLi
 		Circle(Out, Layer + 1, Geo, ToMap(BC), float(BRad * PxPerCm), Boost(), 2.5f, 96);
 	}
 
-	// 경로 (레이스 코스·하늘길)
+	// 경로 (레이스 코스·하늘길) — 밝은 지도에서는 전투 중에 필요 없는 선이라 뺍니다
+	UWorld* World = GetWorld();
+	const bool bCombat = World && (AFPGMatchDirector::Get(World) || AFPGTeamMatchDirector::Get(World) || AFPGScenarioDirector::Get(World));
 	TArray<TArray<FVector>> Routes;
-	Map->GetRoutePaths(Routes);
+	if (!bCarto || !bCombat) { Map->GetRoutePaths(Routes); }
 	for (const TArray<FVector>& Path : Routes)
 	{
 		TArray<FVector2f> Pts;
 		for (const FVector& P : Path) { Pts.Add(ToMap(P)); }
-		Poly(Out, Layer + 1, Geo, MoveTemp(Pts), Hex(TEXT("BFD8EE"), 0.35f), 2.f);
+		Poly(Out, Layer + 1, Geo, MoveTemp(Pts), bCarto ? Hex(TEXT("D9483B"), 0.75f) : Hex(TEXT("BFD8EE"), 0.35f), bCarto ? 3.f : 2.f);
 	}
+	if (bCarto) { return; }   // 랜드마크·POI 는 PaintLabels · PaintPois 가
 
 	// 랜드마크 — 작은 마름모
 	for (const TPair<FVector, double>& Lm : Map->GetLandmarkSpots())
@@ -421,8 +804,8 @@ void UFPGFullMapWidget::PaintRadar(const FGeometry& Geo, FSlateWindowElementList
 		if (!P || !Mb.bAlive || Mb.Team != MyTeam || Mb.DetectRangeCm >= 999999.f) { continue; }
 		const FVector2f Ctr = ToMap(P->GetActorLocation());
 		const float R = float(Mb.DetectRangeCm * PxPerCm);
-		FPGSignalPaint::Disc(Out, Layer, Geo, Ctr, R, FLinearColor(C.R, C.G, C.B, 0.06f));
-		Circle(Out, Layer + 1, Geo, Ctr, R, FLinearColor(C.R, C.G, C.B, 0.35f), 1.5f, 72);
+		FPGSignalPaint::Disc(Out, Layer, Geo, Ctr, R, FLinearColor(C.R, C.G, C.B, HasCarto() ? 0.025f : 0.06f));
+		Circle(Out, Layer + 1, Geo, Ctr, R, FLinearColor(C.R, C.G, C.B, HasCarto() ? 0.45f : 0.35f), 1.5f, 72);
 	}
 }
 
@@ -431,14 +814,17 @@ void UFPGFullMapWidget::PaintMarks(const FGeometry& Geo, FSlateWindowElementList
 	const UFPGHudWidget* H = Hud.Get();
 	if (!H) { return; }
 	const FVector2f Ctr = MapCenterPx();
-	const float Half = MapSide * 0.5f - 14.f;
+	const bool bCarto = HasCarto();
+	const FVector2f Half = MapSize * 0.5f - FVector2f(14.f, 14.f);
 	auto ClampEdge = [&](FVector2f P, bool& bEdge)
 	{
 		const FVector2f D = P - Ctr;
-		const float K = FMath::Max(FMath::Abs(D.X), FMath::Abs(D.Y)) / Half;
+		const float K = FMath::Max(FMath::Abs(D.X) / Half.X, FMath::Abs(D.Y) / Half.Y);
 		bEdge = K > 1.f;
 		return bEdge ? Ctr + D / K : P;
 	};
+
+	if (bCarto) { bool bE = false; Claim(ClampEdge(ToMap(H->GetMinimapSelf()), bE) + FVector2f(0.f, 12.f), FVector2f(26.f, 40.f), true); }   // 내 자리 먼저
 
 	for (const FFPGMinimapMark& Mk : H->GetMinimapMarks())
 	{
@@ -449,6 +835,13 @@ void UFPGFullMapWidget::PaintMarks(const FGeometry& Geo, FSlateWindowElementList
 		case FFPGMinimapMark::EKind::Base:
 		case FFPGMinimapMark::EKind::TargetBase:
 		{
+			if (bCarto)
+			{
+				// 핀이 위로 솟고 이름판이 아래로 내려가므로 가장자리에서 조금 더 안쪽에
+				const FVector2f In(FMath::Clamp(C.X, MapPos.X + 110.f, MapPos.X + MapSize.X - 110.f), FMath::Clamp(C.Y, MapPos.Y + 34.f, MapPos.Y + MapSize.Y - 62.f));
+				PaintBase(Geo, Out, Layer, bEdge ? In : C, Mk, bEdge);
+				break;
+			}
 			const bool bTarget = Mk.Kind == FFPGMinimapMark::EKind::TargetBase;
 			const float Pulse = bTarget ? 0.6f + 0.4f * FMath::Abs(FMath::Sin(Time * 3.f)) : 1.f;
 			const FLinearColor Col(Mk.Color.R, Mk.Color.G, Mk.Color.B, Pulse);
@@ -464,6 +857,19 @@ void UFPGFullMapWidget::PaintMarks(const FGeometry& Geo, FSlateWindowElementList
 			if (bEdge && bAlly) { break; }
 			auto B = [&](float X, float Y) { return C + Rotate(FVector2f(X, Y), Mk.YawDeg); };
 			const float S = bAlly ? 1.1f : 1.f;
+			if (bCarto)
+			{
+				// 흰 테두리 + 채운 화살촉 — 밝은 지도 위에서 또렷하게
+				const FLinearColor Col = Deep(Mk.Color, 0.9f);
+				Poly(Out, Layer + 4, Geo, { B(0, -12 * S), B(10 * S, 10 * S), B(0, 5 * S), B(-10 * S, 10 * S), B(0, -12 * S) }, FLinearColor::White, 6.f);
+				Fill(Out, Layer + 5, Geo, { B(0, 5 * S), B(-10 * S, 10 * S), B(0, -12 * S), B(10 * S, 10 * S) }, Col);
+				Claim(C, FVector2f(14.f, 14.f), true);
+				// 이름 — 뭉쳐 날 때 글자가 겹치면 뺍니다 (이름은 왼쪽 아군 목록에도 있음)
+				const FSlateFontInfo F = Halo(Font(20.f, "Bold"));
+				const FVector2f Ext = MeasureText(Mk.Label, F) * 0.5f;
+				if (!Mk.Label.IsEmpty()) { for (const float Dy : { 26.f, -26.f }) { if (Claim(C + FVector2f(0.f, Dy), Ext)) { Text(Out, Layer + 5, Geo, Mk.Label, C + FVector2f(0.f, Dy), F, Deep(Col, 0.75f), 0.5f, 0.5f); break; } } }
+				break;
+			}
 			Poly(Out, Layer + 1, Geo, { B(0, -11 * S), B(9 * S, 9 * S), B(-9 * S, 9 * S), B(0, -11 * S) }, Mk.Color, 3.f);
 			if (!Mk.Label.IsEmpty()) { Text(Out, Layer + 1, Geo, Mk.Label, C + FVector2f(0.f, 16.f), Font(20.f), Mk.Color, 0.5f, 0.f); }
 			break;
@@ -486,7 +892,8 @@ void UFPGFullMapWidget::PaintMarks(const FGeometry& Geo, FSlateWindowElementList
 			const float Fade = FMath::Clamp(S.EndTime - WorldNow, 0.25f, 1.f);
 			if (Age < 1.2f) { Circle(Out, Layer + 2, Geo, C, 16.f + Age * 40.f, FLinearColor(S.Color.R, S.Color.G, S.Color.B, 1.f - Age / 1.2f), 2.5f, 32); }
 			FPGSignalPaint::Marker(Out, Layer + 2, Geo, C, 16.f, S.Kind, S.Color, Fade);
-			Text(Out, Layer + 4, Geo, S.SenderName, C + FVector2f(0.f, -22.f), Font(20.f, "Bold"), FLinearColor(S.Color.R, S.Color.G, S.Color.B, Fade), 0.5f, 1.f);
+			if (bCarto) { Pill(Out, Layer + 4, Geo, S.SenderName, C + FVector2f(0.f, -32.f), Font(20.f, "Bold"), Hex(TEXT("061222"), 0.85f * Fade), FLinearColor(S.Color.R, S.Color.G, S.Color.B, Fade)); Claim(C + FVector2f(0.f, -16.f), FVector2f(34.f, 34.f), true); }
+			else { Text(Out, Layer + 4, Geo, S.SenderName, C + FVector2f(0.f, -22.f), Font(20.f, "Bold"), FLinearColor(S.Color.R, S.Color.G, S.Color.B, Fade), 0.5f, 1.f); }
 		}
 	}
 
@@ -496,6 +903,18 @@ void UFPGFullMapWidget::PaintMarks(const FGeometry& Geo, FSlateWindowElementList
 	const FVector2f C = ClampEdge(ToMap(Self), bEdge);
 	const float Yaw = H->GetHeadingDeg();
 	auto A = [&](float X, float Y) { return C + Rotate(FVector2f(X, Y), Yaw); };
+	if (bCarto)
+	{
+		// 나 — 구글 지도의 파란 점처럼, 흰 원판 + 내 팀 색 화살표
+		const FLinearColor Col = H->GetMinimapSelfColor().A > 0.f ? Deep(H->GetMinimapSelfColor(), 0.9f) : Hex(TEXT("1A73E8"));
+		FPGSignalPaint::Disc(Out, Layer + 6, Geo, C, 34.f, FLinearColor(Col.R, Col.G, Col.B, 0.2f));
+		FPGSignalPaint::Disc(Out, Layer + 6, Geo, C, 22.f, Col);
+		FPGSignalPaint::Disc(Out, Layer + 7, Geo, C, 19.f, FLinearColor::White);
+		Fill(Out, Layer + 8, Geo, { A(0, 6), A(-10, 11), A(0, -14), A(10, 11) }, Col);
+		Pill(Out, Layer + 8, Geo, TEXT("나"), C + FVector2f(0.f, 36.f), Font(20.f, "Bold"), Col, FLinearColor::White);
+		Claim(C + FVector2f(0.f, 10.f), FVector2f(24.f, 38.f), true);
+		return;
+	}
 	const FLinearColor SelfCol = H->GetMinimapSelfColor().A > 0.f ? H->GetMinimapSelfColor() : Ink();
 	FPGSignalPaint::Disc(Out, Layer + 4, Geo, C, 20.f, Hex(TEXT("000814"), 0.45f));
 	Poly(Out, Layer + 5, Geo, { A(0, -18), A(13, 13), A(0, 7), A(-13, 13), A(0, -18) }, SelfCol, 3.5f);
@@ -509,36 +928,53 @@ void UFPGFullMapWidget::PaintPanels(const FGeometry& Geo, FSlateWindowElementLis
 	static const FSlateBrush Plate_ = RoundedBrush(Hex(TEXT("061222"), 0.94f), 14.f, Hex(TEXT("FFFFFF"), 0.16f), 1.f);   // 아래 비행 HUD 가 비치지 않게
 	static const FSlateBrush HelpPlate_ = RoundedBrush(Hex(TEXT("061222"), 0.94f), 10.f);
 
-	// ── 제목 ──
+	const bool bCarto = HasCarto();
 	const FString MapTitle = Map ? FPGUi::MapName(Map->GetMapId()).ToString() : FString(TEXT("—"));
-	Text(Out, Layer, Geo, TEXT("MAP"), FVector2f(MapPos.X, TopBand - 40.f), Numeric(30.f), Select(), 0.f, 0.5f);
-	Text(Out, Layer, Geo, MapTitle, FVector2f(MapPos.X + 92.f, TopBand - 40.f), Font(28.f, "Bold"), Ink(), 0.f, 0.5f);
-	Text(Out, Layer, Geo, FString::Printf(TEXT("×%.1f"), PxPerCm / FMath::Max(FitPxPerCm, 1e-9)),
-		FVector2f(MapPos.X + MapSide, TopBand - 40.f), Numeric(22.f), InkSub(), 1.f, 0.5f);
 
 	// ── 도움말 (아래 부스트 막대와 겹치지 않게 어두운 띠 위에) ──
 	{
-		const FVector2f HelpC(Size.X * 0.5f, MapPos.Y + MapSide + 34.f);
-		RoundBox(Out, Layer, Geo, HelpC - FVector2f(FMath::Min(MapSide, Size.X) * 0.5f, 20.f), FVector2f(FMath::Min(MapSide, Size.X), 40.f), HelpPlate_);
+		const FVector2f HelpC(Size.X * 0.5f, MapPos.Y + MapSize.Y + 34.f);
+		RoundBox(Out, Layer, Geo, HelpC - FVector2f(MapSize.X * 0.5f, 20.f), FVector2f(MapSize.X, 40.f), HelpPlate_);
 	}
 	Text(Out, Layer + 1, Geo, TEXT("우클릭  핑     우클릭 길게 · G 홀드  신호 휠     휠  확대     왼쪽 드래그  이동     M · Esc  닫기"),
-		FVector2f(Size.X * 0.5f, MapPos.Y + MapSide + 34.f), Font(20.f), InkSub(), 0.5f, 0.5f);
+		FVector2f(Size.X * 0.5f, MapPos.Y + MapSize.Y + 34.f), Font(20.f), InkSub(), 0.5f, 0.5f);
 
 	// ── 축척 막대 (지도 좌하단) ──
 	{
 		static const double Bars[] = { 10000.0, 20000.0, 50000.0, 100000.0, 200000.0, 500000.0, 1000000.0, 2000000.0 };
 		double Len = Bars[0];
 		for (const double B : Bars) { if (B * PxPerCm <= 160.0) { Len = B; } }
-		const FVector2f P0 = MapPos + FVector2f(18.f, MapSide - 22.f);
+		const FVector2f P0 = MapPos + FVector2f(bCarto ? 28.f : 18.f, MapSize.Y - 26.f);
 		const float W = float(Len * PxPerCm);
-		Line(Out, Layer, Geo, P0, P0 + FVector2f(W, 0.f), Ink(), 2.f);
-		Line(Out, Layer, Geo, P0 + FVector2f(0.f, -6.f), P0 + FVector2f(0.f, 2.f), Ink(), 2.f);
-		Line(Out, Layer, Geo, P0 + FVector2f(W, -6.f), P0 + FVector2f(W, 2.f), Ink(), 2.f);
-		Text(Out, Layer, Geo, Meters(Len), P0 + FVector2f(W + 8.f, 0.f), Numeric(17.f), Ink(), 0.f, 0.5f);
+		const FLinearColor C = bCarto ? Hex(TEXT("2B3340")) : Ink();
+		static const FSlateBrush Paper_ = RoundedBrush(FLinearColor(1.f, 1.f, 1.f, 0.88f), 8.f);
+		const FString LenText = Meters(Len);
+		if (bCarto) { RoundBox(Out, Layer, Geo, P0 + FVector2f(-12.f, -17.f), FVector2f(W + MeasureText(LenText, Numeric(17.f)).X + 32.f, 32.f), Paper_); }
+		Line(Out, Layer + 1, Geo, P0, P0 + FVector2f(W, 0.f), C, 2.f);
+		Line(Out, Layer + 1, Geo, P0 + FVector2f(0.f, -6.f), P0 + FVector2f(0.f, 2.f), C, 2.f);
+		Line(Out, Layer + 1, Geo, P0 + FVector2f(W, -6.f), P0 + FVector2f(W, 2.f), C, 2.f);
+		Text(Out, Layer + 1, Geo, LenText, P0 + FVector2f(W + 8.f, 0.f), Numeric(17.f), C, 0.f, 0.5f);
 		// 북쪽 표시
-		const FVector2f N = MapPos + FVector2f(MapSide - 26.f, 30.f);
-		Poly(Out, Layer, Geo, { N + FVector2f(0, -14), N + FVector2f(8, 8), N + FVector2f(0, 3), N + FVector2f(-8, 8), N + FVector2f(0, -14) }, Ink(), 2.f);
-		Text(Out, Layer, Geo, TEXT("N"), N + FVector2f(0.f, 14.f), Numeric(18.f), Ink(), 0.5f, 0.f);
+		const FVector2f N = MapPos + FVector2f(MapSize.X - 38.f, 40.f);
+		if (bCarto)
+		{
+			FPGSignalPaint::Disc(Out, Layer, Geo, N, 24.f, FLinearColor(1.f, 1.f, 1.f, 0.92f));
+			Fill(Out, Layer + 1, Geo, { N + FVector2f(0, -18), N + FVector2f(6, -4), N + FVector2f(-6, -4) }, Hex(TEXT("D9483B")));
+			Text(Out, Layer + 1, Geo, TEXT("N"), N + FVector2f(0.f, 7.f), Numeric(18.f), C, 0.5f, 0.5f);
+		}
+		else
+		{
+			Poly(Out, Layer, Geo, { N + FVector2f(0, -14), N + FVector2f(8, 8), N + FVector2f(0, 3), N + FVector2f(-8, 8), N + FVector2f(0, -14) }, Ink(), 2.f);
+			Text(Out, Layer, Geo, TEXT("N"), N + FVector2f(0.f, 14.f), Numeric(18.f), Ink(), 0.5f, 0.f);
+		}
+	}
+
+	// ── 경고 — 비행 HUD 를 숨기는 동안 록온·조준 경고는 지도 위쪽에 그대로 (D-69) ──
+	if (H)
+	{
+		FLinearColor WarnC = Lock();
+		const FString Warn = H->GetWarningText(WarnC);
+		if (!Warn.IsEmpty()) { Pill(Out, Layer + 2, Geo, Warn, FVector2f(Size.X * 0.5f, MapPos.Y + 34.f), Font(26.f, "Bold"), Hex(TEXT("061222"), 0.94f), WarnC); }
 	}
 
 	// ── 커서 지점까지 거리 ──
@@ -546,13 +982,39 @@ void UFPGFullMapWidget::PaintPanels(const FGeometry& Geo, FSlateWindowElementLis
 	{
 		const FVector W = ToWorld(Mouse);
 		const FVector S = H->GetMinimapSelf();
-		Text(Out, Layer, Geo, Meters(FVector::Dist2D(W, S)), Mouse + FVector2f(16.f, 16.f), Numeric(18.f), InkSub(), 0.f, 0.f);
+		const FString Dist = Meters(FVector::Dist2D(W, S));
+		if (bCarto) { Pill(Out, Layer + 1, Geo, Dist, Mouse + FVector2f(52.f, 30.f), Numeric(18.f), Hex(TEXT("061222"), 0.85f), Ink()); }
+		else { Text(Out, Layer, Geo, Dist, Mouse + FVector2f(16.f, 16.f), Numeric(18.f), InkSub(), 0.f, 0.f); }
 	}
 
-	// ── 왼쪽: 아군 목록 (docs/05 §5.4) ──
+	// ── 왼쪽: 맵 이름 · 내 상태 · 아군 목록 (docs/05 §5.4) ──
 	const float PanelW = FMath::Min(320.f, MapPos.X - Edge - 24.f);
 	if (PanelW > 180.f)
 	{
+		const FVector2f T0(MapPos.X - 24.f - PanelW, PanelTop);
+		constexpr float StatusH = 190.f;
+		RoundBox(Out, Layer, Geo, T0, FVector2f(PanelW, StatusH), Plate_);
+		Text(Out, Layer + 1, Geo, MapTitle, T0 + FVector2f(20.f, 34.f), Font(30.f, "Bold"), Ink(), 0.f, 0.5f);
+		Text(Out, Layer + 1, Geo, FString::Printf(TEXT("×%.1f"), PxPerCm / FMath::Max(FitPxPerCm, 1e-12)), T0 + FVector2f(PanelW - 20.f, 34.f), Numeric(22.f), InkSub(), 1.f, 0.5f);
+		if (H)
+		{
+			// 비행 HUD 대신 — 지도를 보면서도 추락하지 않게
+			Text(Out, Layer + 1, Geo, TEXT("속도"), T0 + FVector2f(20.f, 78.f), Font(20.f), InkSub(), 0.f, 0.5f);
+			Text(Out, Layer + 1, Geo, FString::Printf(TEXT("%s km/h"), *FString::FormatAsNumber(FMath::RoundToInt(H->GetSpeedKmh()))), T0 + FVector2f(PanelW - 20.f, 78.f), Numeric(24.f), Ink(), 1.f, 0.5f);
+			Text(Out, Layer + 1, Geo, TEXT("고도"), T0 + FVector2f(20.f, 110.f), Font(20.f), InkSub(), 0.f, 0.5f);
+			const float Alt = H->GetAltitudeM();
+			Text(Out, Layer + 1, Geo, FString::Printf(TEXT("%s m"), *FString::FormatAsNumber(FMath::RoundToInt(Alt))), T0 + FVector2f(PanelW - 20.f, 110.f), Numeric(24.f), Alt < 300.f ? HpCritical() : Ink(), 1.f, 0.5f);
+			const AFPGAircraftPawn* Me = Cast<AFPGAircraftPawn>(GetOwningPlayerPawn());
+			if (const UFPGHealthComponent* Hc = Me ? Me->GetHealth() : nullptr)
+			{
+				const float R = Hc->GetHealthRatio();
+				Text(Out, Layer + 1, Geo, TEXT("HP"), T0 + FVector2f(20.f, 142.f), Font(20.f), InkSub(), 0.f, 0.5f);
+				Text(Out, Layer + 1, Geo, FString::Printf(TEXT("%d"), FMath::CeilToInt(Hc->GetCurrentHP())), T0 + FVector2f(PanelW - 20.f, 142.f), Numeric(24.f), Ink(), 1.f, 0.5f);
+				Box(Out, Layer + 1, Geo, T0 + FVector2f(20.f, 164.f), FVector2f(PanelW - 40.f, 7.f), Hex(TEXT("FFFFFF"), 0.15f));
+				Box(Out, Layer + 2, Geo, T0 + FVector2f(20.f, 164.f), FVector2f((PanelW - 40.f) * R, 7.f), R > 0.6f ? HpHealthy() : (R > 0.3f ? HpDamaged() : HpCritical()));
+			}
+		}
+
 		TArray<TTuple<FString, float, bool, FLinearColor>> Rows;   // 이름 · HP 비율 · 살아 있음 · 색
 		if (const AFPGTeamMatchDirector* D = AFPGTeamMatchDirector::Get(GetWorld()))
 		{
@@ -575,7 +1037,7 @@ void UFPGFullMapWidget::PaintPanels(const FGeometry& Geo, FSlateWindowElementLis
 		}
 		if (Rows.Num() > 0)
 		{
-			const FVector2f P0(MapPos.X - 24.f - PanelW, MapPos.Y);
+			const FVector2f P0(MapPos.X - 24.f - PanelW, PanelTop + StatusH + 14.f);
 			const float RowH = 46.f;
 			RoundBox(Out, Layer, Geo, P0, FVector2f(PanelW, 64.f + RowH * Rows.Num()), Plate_);
 			Text(Out, Layer + 1, Geo, TEXT("아군"), P0 + FVector2f(20.f, 30.f), Font(22.f, "Bold"), InkSub(), 0.f, 0.5f);
@@ -602,11 +1064,11 @@ void UFPGFullMapWidget::PaintPanels(const FGeometry& Geo, FSlateWindowElementLis
 	}
 
 	// ── 오른쪽: 신호 범례 ──
-	const float RightX = MapPos.X + MapSide + 24.f;
+	const float RightX = MapPos.X + MapSize.X + 24.f;
 	const float RightW = FMath::Min(320.f, Size.X - RightX - Edge);
 	if (RightW > 180.f)
 	{
-		const FVector2f P0(RightX, MapPos.Y);
+		const FVector2f P0(RightX, PanelTop);
 		struct FLegend { EFPGSignal Kind; const TCHAR* Dir; };
 		const FLegend Items[] = {
 			{ EFPGSignal::Ping, TEXT("우클릭") }, { EFPGSignal::Attack, TEXT("휠 ↑") }, { EFPGSignal::OnMyWay, TEXT("휠 →") },
@@ -626,6 +1088,28 @@ void UFPGFullMapWidget::PaintPanels(const FGeometry& Geo, FSlateWindowElementLis
 		const bool bTeam = AFPGTeamMatchDirector::Get(GetWorld()) || AFPGScenarioDirector::Get(GetWorld());
 		Text(Out, Layer + 1, Geo, bTeam ? TEXT("아군 전원에게 보입니다") : TEXT("나에게만 보입니다 (개인전)"),
 			P0 + FVector2f(20.f, 74.f + RowH * UE_ARRAY_COUNT(Items) + 6.f), Font(20.f), InkSub(), 0.f, 0.5f);
+	}
+
+	// ── 오른쪽 아래: 지도 기호 (D-69) ──
+	if (bCarto && RightW > 180.f)
+	{
+		struct FKeyRow { const TCHAR* Hex_; const TCHAR* Name; bool bLine; };
+		static const FKeyRow Keys[] = {
+			{ TEXT("FFE48C"), TEXT("큰길 · 다리"), true }, { TEXT("FFB85C"), TEXT("강변도로"), true },
+			{ TEXT("C3E3B0"), TEXT("산 · 공원"), false }, { TEXT("F4ECD8"), TEXT("아파트 단지"), false },
+			{ TEXT("1E9E62"), TEXT("정비소"), false }, { TEXT("D9483B"), TEXT("무기점"), false }, { TEXT("2F6FD6"), TEXT("비행기 마켓"), false } };
+		const float RowH = 36.f;
+		const FVector2f K0(RightX, PanelTop + 64.f + 44.f * 5 + 40.f + 14.f);
+		RoundBox(Out, Layer, Geo, K0, FVector2f(RightW, 64.f + RowH * UE_ARRAY_COUNT(Keys)), Plate_);
+		Text(Out, Layer + 1, Geo, TEXT("지도 기호"), K0 + FVector2f(20.f, 30.f), Font(22.f, "Bold"), InkSub(), 0.f, 0.5f);
+		for (int32 i = 0; i < int32(UE_ARRAY_COUNT(Keys)); ++i)
+		{
+			const FVector2f R0 = K0 + FVector2f(36.f, 70.f + RowH * i);
+			const FLinearColor Kc = Hex(Keys[i].Hex_);
+			if (i >= 4) { FPGSignalPaint::Disc(Out, Layer + 1, Geo, R0, 10.f, Kc); }
+			else { const FVector2f Sz(26.f, Keys[i].bLine ? 8.f : 18.f); Box(Out, Layer + 1, Geo, R0 - Sz * 0.5f, Sz, Kc); }
+			Text(Out, Layer + 1, Geo, Keys[i].Name, R0 + FVector2f(26.f, 0.f), Font(20.f), Ink(), 0.f, 0.5f);
+		}
 	}
 
 	// ── 신호 휠 ──

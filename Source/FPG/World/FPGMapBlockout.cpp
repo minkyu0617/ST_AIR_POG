@@ -130,6 +130,8 @@ namespace
 	}
 }
 
+FPGRoadGrid::FConfig AFPGMapBlockout::GridConfig() const { return GridFor(MapId); }
+
 AFPGMapBlockout::AFPGMapBlockout()
 {
 	PrimaryActorTick.bCanEverTick = false;   // 정적 배치
@@ -312,6 +314,9 @@ bool AFPGMapBlockout::Build()
 {
 	ClearGenerated();
 	LandmarkSpots.Reset();
+	ParkBlocks.Reset();
+	CartoScene.Reset();
+	CartoOverview = nullptr;
 
 	LoadBuildingModels();
 	if (!CubeMesh || !CylinderMesh || !ConeMesh || !SphereMesh || !BaseMaterial)
@@ -409,6 +414,9 @@ bool AFPGMapBlockout::Build()
 	// 도로·공원·가로수 / 초원 나무 (D-25) — 건물·강·산이 다 선 뒤에 빈자리를 채웁니다
 	if (bUrbanMap) { DressCity(Stream); }
 	if (!bSpaceMap) { DressNature(Stream); }   // 우주엔 나무가 없습니다
+
+	// 전체 지도 바탕 (D-69) — 지명이 있는 맵만. 로딩 중에 만들어 두어 지도를 열 때 멈칫하지 않게.
+	if (Data.Rows.ContainsByPredicate([](const FFPGMapLayoutRow& R) { return R.Kind == KindLabel; })) { CartoScene = BuildCartoScene(); }
 
 	UE_LOG(LogFPGMap, Log, TEXT("%s 블록아웃 완료 — 인스턴스 %d개, 배치 %d종"),
 		*MapId.ToString(), GetInstanceCount(), Batches.Num());
