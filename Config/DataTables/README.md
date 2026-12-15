@@ -149,6 +149,7 @@ py Tools/validate_data.py
 | `Zone` | `Boundary`(전투 공역) / `Fog` / `Dust` / `Thermal` 등 | `Width`=지름 |
 | `Zone` | `Space` (맵당 1개면 **우주 맵**, D-36) | 대기·구름·안개 끔, 지면 대신 Z=0 보이지 않는 충돌판. `Width`=별 껍질 거리(m, 최소 50 km), `Count`=별 수(>0), `Height`=항성 원반 지름(m), `Color`=별빛 |
 | `Zone` | `Nebula` / `Planet` / `Wreck` (우주) | Nebula: `Width`=크기, `Altitude`=중심 고도, `Count`=덩어리 수 · Planet: `Width`=지름, `Height`>0이면 고리 바깥 지름, `Altitude`=중심 고도, `Count`=고리 기울기(°) · Wreck: `Width`=지름, `Altitude` (충돌 없음) |
+| `Label` (D-69) | `District` / `Town` / `Water` / `Peak` / `Sight` / `Park` / `Road`(점 2개) / `Bridge` | 전체 지도 지명(한글 가능). `Count`=중요도 0~3. 이 행이 있는 맵만 실제 지도 모양 배경을 씀 |
 
 **맵 성립 규칙** (`FPG.World.MapLayout.Data` 테스트): Meta 1개 · Start 1개 · Finish(레이스) 또는 Boundary(전투) 필수 · POI는 L2.
 
