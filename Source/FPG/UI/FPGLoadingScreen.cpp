@@ -1,6 +1,7 @@
 #include "UI/FPGLoadingScreen.h"
 
 #include "UI/FPGLoadingWidget.h"
+#include "UI/FPGUiKit.h"
 
 #include "Blueprint/UserWidget.h"
 #include "GameFramework/PlayerController.h"
@@ -66,7 +67,7 @@ bool UFPGLoadingScreenSubsystem::Begin(APlayerController* PC, FName MapId, TFunc
 
 	Widget->SetMapId(MapId);
 	Widget->SetScenarioMission(ScenarioMission);   // 시즌 전환 로딩 (D-59)
-	Widget->SetProgress(0.02f, LOCTEXT("StageIntro", "비행 데이터를 불러오는 중…"));
+	Widget->SetProgress(0.02f, FPGUi::Str(TEXT("LOADING_STAGE_INTRO")));
 	// 입력을 받지 않습니다 — 로딩 중 누른 키가 비행 조작으로 쌓이지 않도록 일시정지가 막습니다.
 	Widget->SetVisibility(ESlateVisibility::HitTestInvisible);
 	// HUD(0) 위, 개발용 오버레이보다도 위.
@@ -145,13 +146,13 @@ bool UFPGLoadingScreenSubsystem::Tick(float DeltaTime)
 	case EPhase::Intro:
 	{
 		Widget->SetProgress(FMath::Lerp(0.02f, IntroEnd, static_cast<float>(FMath::Min(InPhase / IntroSeconds, 1.0))),
-			LOCTEXT("StageIntro", "비행 데이터를 불러오는 중…"));
+			FPGUi::Str(TEXT("LOADING_STAGE_INTRO")));
 		if (PhaseFrames >= IntroFrames && InPhase >= IntroSeconds)
 		{
 			if (PendingBuild)
 			{
 				// 다음 프레임에 무거운 생성을 돌립니다. 이 문구가 그려진 채로 멈춰 있게 됩니다.
-				Widget->SetProgress(IntroEnd, LOCTEXT("StageBuild", "지형과 도시를 세우는 중…"));
+				Widget->SetProgress(IntroEnd, FPGUi::Str(TEXT("LOADING_STAGE_BUILD")));
 				Enter(EPhase::Build);
 			}
 			else
@@ -172,7 +173,7 @@ bool UFPGLoadingScreenSubsystem::Tick(float DeltaTime)
 			if (Build) { Build(); }
 			bBuilt = true;
 			UE_LOG(LogFPGLoading, Log, TEXT("맵 생성 %.2f초"), FPlatformTime::Seconds() - T0);
-			Widget->SetProgress(BuildEnd, LOCTEXT("StageWarmup", "그래픽을 준비하는 중…"));
+			Widget->SetProgress(BuildEnd, FPGUi::Str(TEXT("LOADING_STAGE_WARMUP")));
 			Enter(EPhase::Warmup);
 		}
 		break;
@@ -184,11 +185,11 @@ bool UFPGLoadingScreenSubsystem::Tick(float DeltaTime)
 		const float Base = bBuilt ? BuildEnd : IntroEnd;
 		const float Done = PeakShaderJobs > 0 ? 1.f - static_cast<float>(Jobs) / PeakShaderJobs : 1.f;
 
-		FText Stage = LOCTEXT("StageWarmup", "그래픽을 준비하는 중…");
+		FText Stage = FPGUi::Str(TEXT("LOADING_STAGE_WARMUP"));
 #if !UE_BUILD_SHIPPING
 		if (Jobs > 0)
 		{
-			Stage = FText::Format(LOCTEXT("StageWarmupDev", "그래픽을 준비하는 중… (셰이더 {0}개 남음)"), FText::AsNumber(Jobs));
+			Stage = FText::Format(FPGUi::Str(TEXT("LOADING_STAGE_WARMUP_DEV")), FText::AsNumber(Jobs));
 		}
 #endif
 		Widget->SetProgress(FMath::Lerp(Base, WarmupEnd, Done), Stage);
@@ -213,7 +214,7 @@ bool UFPGLoadingScreenSubsystem::Tick(float DeltaTime)
 			{
 				UE_LOG(LogFPGLoading, Warning, TEXT("셰이더 대기 상한(%.0f초) — 남은 %d개는 플레이 중 컴파일됩니다."), MaxWarmupSeconds, Jobs);
 			}
-			Widget->SetProgress(WarmupEnd, LOCTEXT("StageReady", "이륙 준비 완료"));
+			Widget->SetProgress(WarmupEnd, FPGUi::Str(TEXT("LOADING_STAGE_READY")));
 			Enter(EPhase::Hold);
 		}
 		break;
@@ -226,7 +227,7 @@ bool UFPGLoadingScreenSubsystem::Tick(float DeltaTime)
 #endif
 		if (Now - StartTime >= MinTotalSeconds)
 		{
-			Widget->SetProgress(1.f, LOCTEXT("StageReady", "이륙 준비 완료"));
+			Widget->SetProgress(1.f, FPGUi::Str(TEXT("LOADING_STAGE_READY")));
 			// 일시정지를 먼저 풀어, 화면이 걷히는 동안 기체가 이미 날고 있게 합니다.
 			SetPaused(false);
 			Widget->StartFadeOut(FadeSeconds);

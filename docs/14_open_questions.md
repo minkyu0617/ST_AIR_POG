@@ -354,6 +354,7 @@ UBT가 생성한 `.vsconfig`의 요구 컴포넌트(`Component.Unreal.Ide`, `Com
 | **명령줄** | `-FPGNoLoadingScreen` 끄기 · `-FPGLoadingShot` 촬영 후 종료 (`Tools/capture_loading.ps1`) |
 | **P3·P5 와의 관계** | 게임 상태를 바꾸지 않음(일시정지만 걸고 풂). 시간 값은 연출 값이라 코드 상수 |
 | **미결정** | ① **게임 제목 자리** — 제목 미정이라 넣지 않고 맵 이름이 그 자리를 씀. 제목 확정 후 문자열 테이블에서 읽을 것 ② 맵 이름·부제·팁 문구는 `LOCTEXT` — 문자열 테이블(M2)로 옮길 것 ③ 엔진 기동 직후 첫 레벨 로드 구간(검은 창)은 덮지 못함 — MoviePlayer(Slate 전용 위젯) 필요, 레벨 저장(§5) 후 검토 ④ 맵 생성을 여러 프레임으로 나누면 생성 중에도 막대가 움직임 — 지금은 한 프레임 |
+| **추가 (2026-12-10)** | 미결정 ①·③은 D-58(부팅 화면 제목·그림)로 해결. ②는 맵 이름·부제·단계·팁 문구를 `Content/Strings/FPGStrings.csv` `LOADING_*` 로 옮김. 실제 조작과 달랐던 팁 2개 수정(Q 는 사용이 아니라 아이템 변경, 자동 스로틀은 Space 홀드 중에만 — `FPGInputHandler.h`·`FlightMovementComponent.cpp`). "구름 위" 문구 제거(2026-12-04 사용자 결정). ④ 맵 생성 분할은 그대로 미결정 |
 
 ---
 
