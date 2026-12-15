@@ -252,6 +252,8 @@ private:
 	bool IsParkBlock(const FIntPoint& Block) const;
 	/** 블록 안 건물 자리 (겹침 방지, m) */
 	TMap<FIntPoint, TArray<FBox2D>> Occupied;
+	/** Occupied 와 같은 순서의 건물 높이 (m) — 전체 지도를 입체로 그릴 때 (D-70) */
+	TMap<FIntPoint, TArray<float>> OccupiedHeights;
 
 	enum ETree : int32 { TreeBroad, TreeConifer, TreeAcacia, TreeBush, TreeCount };
 	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMesh>> TreeMeshes;

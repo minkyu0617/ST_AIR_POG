@@ -41,9 +41,10 @@ namespace FPGMapCarto
 		TArray<float> Height;
 	};
 
-	struct FBlockInfo { EBlock Kind = EBlock::City; int32 First = 0; int32 Num = 0; };
-	struct FFootprint { FVector2D C = FVector2D::ZeroVector; FVector2D Half = FVector2D::ZeroVector; bool bRound = false; };
-	struct FBridge { FVector2D A = FVector2D::ZeroVector, B = FVector2D::ZeroVector; double Half = 12.0; };
+	struct FBlockInfo { EBlock Kind = EBlock::City; int32 First = 0; int32 Num = 0; /** 멀리서 블록째 그릴 높이 (m) — 이웃 블록과 섞어 매끈하게. 0 = 건물 없는 동네 */ float MeanH = 0.f; };
+	enum class ESolid : uint8 { Box, Cylinder, Cone, Sphere };
+	struct FFootprint { FVector2D C = FVector2D::ZeroVector; FVector2D Half = FVector2D::ZeroVector; bool bRound = false; ESolid Solid = ESolid::Box; double Base = 0.0, Height = 0.0; FColor Color = FColor::White; };
+	struct FBridge { FVector2D A = FVector2D::ZeroVector, B = FVector2D::ZeroVector; double Half = 12.0; double Height = 0.0; };
 
 	struct FMapScene
 	{
@@ -69,8 +70,20 @@ namespace FPGMapCarto
 		FIntPoint BlockMin = FIntPoint::ZeroValue, BlockDim = FIntPoint::ZeroValue;
 		TArray<FBlockInfo> Blocks;
 		TArray<FBox2f> Buildings;
+		/** Buildings 와 같은 순서의 높이 (m) */
+		TArray<float> BuildingH;
+		/** 산 높이 과장 — 낮은 산(서울)은 크게, 높은 산(케냐)은 작게 해서 어느 맵이든 봉우리가 서 보이게 */
+		double HillK = 1.0;
 	};
 
-	/** 월드 범위(m)를 W×H 픽셀로. 위 = 북(+X), 오른쪽 = 동(+Y). 아무 스레드에서나. */
+	/**
+	 * 월드 범위(m)를 W×H 픽셀로. 위 = 북(+X), 오른쪽 = 동(+Y). 아무 스레드에서나.
+	 *
+	 * 3D 지도 (D-70) — 빗각 투영: 땅바닥(높이 0)은 평면 지도와 똑같은 자리에 있고, 높은 것만 화면 위쪽으로 솟습니다.
+	 * 그래서 표식·핑·마우스 좌표(ToMap/ToWorld)는 그대로 맞습니다. 해는 북서쪽, 그림자는 남동쪽.
+	 */
 	FPG_API void Render(const FMapScene& Scene, const FBox2D& WorldM, int32 W, int32 H, TArray<FColor>& Out);
+
+	/** 그 자리 산 높이 때문에 그림이 화면 위(북)로 밀려 올라간 거리 (m). 산 이름·남산타워 표시를 봉우리에 맞출 때. */
+	FPG_API double GroundLiftM(const FMapScene& Scene, const FVector2D& P);
 }

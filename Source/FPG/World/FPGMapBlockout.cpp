@@ -353,6 +353,7 @@ bool AFPGMapBlockout::Build()
 	CollectSurfaces();
 	LoadTreeMeshes();
 	Occupied.Reset();
+	OccupiedHeights.Reset();
 	FarAxis.Reset();
 	for (const FFPGMapLayoutRow& Row : Data.Rows)
 	{
@@ -1217,6 +1218,7 @@ bool AFPGMapBlockout::AddBuildingModel(const FLinearColor& RowColor, const FVect
 		TArray<FBox2D>& Taken = Occupied.FindOrAdd(Blk);
 		for (const FBox2D& T : Taken) { if (T.Intersect(Foot2)) { return true; } }
 		Taken.Add(Foot2);
+		OccupiedHeights.FindOrAdd(Blk).Add(float(Size.Z / M));
 		Where = FPGRoadGrid::ToWorld(Cm) * M;
 		if (IsBlockedForScatter(Data.Frame.ToPx(Where), MetersToPx(FMath::Max(HalfM.X, HalfM.Y)))) { return true; }
 	}

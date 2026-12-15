@@ -5,6 +5,8 @@
 #include "World/FPGMapLayout.h"
 #include "World/FPGWorldShapes.h"
 
+DEFINE_LOG_CATEGORY_STATIC(LogFPGCarto, Log, All);
+
 namespace
 {
 	struct FRgb
@@ -21,8 +23,8 @@ namespace
 	constexpr FRgb Water(0xA6D0EE), Shore(0x86B8DC);
 	constexpr FRgb Lane(0xFFFFFF), LaneEdge(0xD3CFC5), Street(0xFFFFFF), StreetEdge(0xBDB8AC);
 	constexpr FRgb Arterial(0xFFE48C), ArterialEdge(0xD9AE4B), Express(0xFFB85C), ExpressEdge(0xCC7D22);
-	constexpr FRgb House(0xD8D3C8), HouseEdge(0xB3AC9E), Sight(0xE6D2B0), SightEdge(0xB39768);
-	constexpr FRgb HillLow(0xC9E4B8), HillHigh(0x9DC58B);
+	constexpr FRgb House(0xF0EDE6), HouseWarm(0xEBD9C6), HouseCool(0xD9E3EC), BankWall(0x7D8F78), Mass(0xE4E0D7);
+	constexpr FRgb HillLow(0xB9DCA4), HillMid(0x86B570), HillHigh(0xA79F86);
 	// 사바나 · 우주
 	constexpr FRgb Savanna(0xEFE3C0), Rift(0xE3CD9C), RockLow(0xDCCB98), RockHigh(0xB89B6C), Snow(0xFFFFFF), Cliff(0xC49A63), CliffEdge(0x94693A);
 	constexpr FRgb SpaceBg(0x141938), SpaceHaze(0x2B2560), BeltBg(0x3A3D63), Rock(0xA9A3B8), RockDark(0x6B6780), Star(0xDCE4FF);
@@ -63,23 +65,46 @@ namespace
 		return FPGMapLayout::PointInPolygon(P, S.Pts) ? -D : D;
 	}
 
+	// ── 입체 (D-70) ──
+	constexpr double Tilt = 0.8;        // 높이 1 m 가 화면 위로 올라가는 m
+	constexpr double ShadowLen = 0.75;  // 높이 1 m 의 그림자 길이 m
+
+	/** 땅 한 칸 — 색 · 높이(과장된 표시 m) · 옆벽이 있는 것인가 */
+	struct FCell
+	{
+		FRgb C;
+		float Z = 0.f;
+		bool bSolid = false;
+	};
+
+	float Hash(int32 X, int32 Y, uint32 Salt);
+
 	/** 한 픽셀 크기에서 한 번만 계산하면 되는 값 */
 	struct FPen
 	{
 		double Mpp;
 		double Sin, Cos;
-		float LaneAlpha, HouseAlpha, AptAlpha, ParkAlpha;
+		float LaneAlpha, AptAlpha, ParkAlpha;
+		/** 건물을 하나씩 그릴 만큼 가까운가 — 아니면 블록째 덩어리로 */
+		bool bHouses;
+		/** 건물 높이 과장 — 멀리서 볼수록 크게 (전체 보기에서도 빌딩 숲이 보이게) */
+		double BuildK, SightK;
+		/** 강바닥 깊이 (표시 m) */
+		double Depth;
 		FPen(const FPGMapCarto::FMapScene& S, double InMpp) : Mpp(InMpp)
 		{
 			FMath::SinCos(&Sin, &Cos, FMath::DegreesToRadians(S.Grid.AngleDeg));
 			LaneAlpha = Smooth(3.0, 15.0, FMath::Min(S.Grid.Pitch[0], S.Grid.Pitch[1]) / Mpp);
-			HouseAlpha = 1.f - Smooth(7.0, 13.0, Mpp);
+			bHouses = Mpp < 11.0;
+			BuildK = FMath::Lerp(1.2, 2.2, double(Smooth(3.0, 22.0, Mpp)));
+			SightK = FMath::Lerp(1.2, 3.4, double(Smooth(3.0, 22.0, Mpp)));
+			Depth = 6.0 + 1.6 * Mpp;
 			AptAlpha = 0.9f * (1.f - Smooth(9.0, 20.0, Mpp));   // 멀리서는 얼룩으로 보여 흐리게
 			ParkAlpha = 1.f - 0.45f * Smooth(8.0, 18.0, Mpp);
 		}
 	};
 
-	FRgb ShadeCity(const FPGMapCarto::FMapScene& S, const FPen& Pen, const FVector2D& P)
+	FRgb ShadeCity(const FPGMapCarto::FMapScene& S, const FPen& Pen, const FVector2D& P, FCell& Cell)
 	{
 		using namespace FPGMapCarto;
 		FRgb C = City;
@@ -108,24 +133,42 @@ namespace
 			const float In = Cover(FMath::Max(Half[0] - Dist[0], Half[1] - Dist[1]), Mpp);
 			if (Info.Kind == EBlock::Park) { C.Mix(Park, In * Pen.ParkAlpha); }
 			else if (Info.Kind == EBlock::Apartment) { C.Mix(Apt, In * Pen.AptAlpha); }
-			if (Pen.HouseAlpha > 0.f)
+			if (Pen.bHouses)
 			{
 				double Best = TNumericLimits<double>::Max();
+				int32 Hit = INDEX_NONE;
 				for (int32 i = Info.First; i < Info.First + Info.Num; ++i)
 				{
 					const FBox2f& Bx = S.Buildings[i];
-					const double Dx = FMath::Max(double(Bx.Min.X) - L.X, L.X - double(Bx.Max.X));
-					const double Dy = FMath::Max(double(Bx.Min.Y) - L.Y, L.Y - double(Bx.Max.Y));
-					Best = FMath::Min(Best, FMath::Max(Dx, Dy));
+					const double D = FMath::Max(FMath::Max(double(Bx.Min.X) - L.X, L.X - double(Bx.Max.X)), FMath::Max(double(Bx.Min.Y) - L.Y, L.Y - double(Bx.Max.Y)));
+					if (D < Best) { Best = D; Hit = i; }
 				}
-				if (Best < Mpp)
+				if (Hit != INDEX_NONE && Best < 0.0)
 				{
-					const float A = Cover(Best, Mpp) * Pen.HouseAlpha;
-					C.Mix(HouseEdge, A);
-					C.Mix(House, Cover(Best + FMath::Max(0.7 * Mpp, 0.6), Mpp) * Pen.HouseAlpha * 0.95f + (Mpp > 5.0 ? A * 0.4f : 0.f));
+					// 지붕 — 건물마다 조금씩 다른 색, 높을수록 유리 빛
+					const float H = S.BuildingH[Hit], Pick = Hash(Hit, 7, 3u);
+					C = House;
+					C.Mix(Pick < 0.5f ? HouseWarm : HouseCool, FMath::Abs(Pick - 0.5f) * 1.7f);
+					C.Mix(HouseCool, 0.6f * Smooth(60.0, 180.0, H));
+					if (Best > -FMath::Max(0.8 * Mpp, 0.8)) { C.Mul(0.9f); }   // 옥상 난간
+					Cell.Z = float(H * Pen.BuildK);
+					Cell.bSolid = true;
 				}
 			}
+			else if (Info.MeanH > 0.f && Info.Kind != EBlock::Park && Half[0] - Dist[0] < 0.0 && Half[1] - Dist[1] < 0.0)
+			{
+				// 멀리서는 블록째 — 평균 높이의 덩어리
+				FRgb R = Info.Kind == EBlock::Apartment ? Apt : Mass;
+				R.Mix(HouseCool, 0.7f * Smooth(50.0, 140.0, Info.MeanH));
+				R.Mul(0.98f + 0.04f * Hash(B.X, B.Y, 5u));
+				C = R;
+				// 한 픽셀도 안 되게 낮은 동네는 평평하게 — 점처럼 지저분해지지 않게
+				Cell.Z = Info.MeanH * Pen.BuildK * Tilt > 0.6 * Mpp ? float(Info.MeanH * Pen.BuildK) : 0.f;
+				Cell.bSolid = true;
+			}
 		}
+
+		if (Cell.bSolid) { return C; }   // 지붕 — 길은 그 아래에
 
 		// 길 — 등급이 낮은 것부터. 같은 등급은 테두리를 먼저 그려 교차로가 트이게
 		static const FRgb Fill[] = { Lane, Street, Arterial }, Edge[] = { LaneEdge, StreetEdge, ArterialEdge };
@@ -147,6 +190,7 @@ namespace
 		return C;
 	}
 
+	/** 칸 번호 → 0~1 */
 	float Hash(int32 X, int32 Y, uint32 Salt)
 	{
 		uint32 H = uint32(X) * 374761393u + uint32(Y) * 668265263u + Salt * 2246822519u;
@@ -155,7 +199,7 @@ namespace
 	}
 
 	/** 칸마다 하나씩 흩어 놓은 원까지의 부호 거리 (이웃 칸 포함) */
-	double Scatter(const FVector2D& P, double Cell, float Chance, double MinR, double MaxR, uint32 Salt)
+	double Scatter(const FVector2D& P, double Cell, float Chance, double MinR, double MaxR, uint32 Salt, float* OutLight = nullptr)
 	{
 		const int32 Cx = FMath::FloorToInt32(P.X / Cell), Cy = FMath::FloorToInt32(P.Y / Cell);
 		double Best = Cell;
@@ -166,7 +210,11 @@ namespace
 				const int32 X = Cx + Dx, Y = Cy + Dy;
 				if (Hash(X, Y, Salt) > Chance) { continue; }
 				const FVector2D C((X + Hash(X, Y, Salt + 1)) * Cell, (Y + Hash(X, Y, Salt + 2)) * Cell);
-				Best = FMath::Min(Best, FVector2D::Distance(P, C) - FMath::Lerp(MinR, MaxR, double(FMath::Square(Hash(X, Y, Salt + 3)))));
+				const double R = FMath::Lerp(MinR, MaxR, double(FMath::Square(Hash(X, Y, Salt + 3)))), D = FVector2D::Distance(P, C) - R;
+				if (D >= Best) { continue; }
+				Best = D;
+				// 공처럼 — 북서쪽이 밝고 남동쪽이 어둡게 (D-70)
+				if (OutLight) { const FVector2D N = (P - C) / FMath::Max(R, 1.0); *OutLight = float(0.5 * (N.X - N.Y) + 0.62 * FMath::Sqrt(FMath::Max(0.0, 1.0 - N.SizeSquared()))); }
 			}
 		}
 		return Best;
@@ -186,14 +234,28 @@ namespace
 			const float In = 1.f - Smooth(-500.0, 350.0, D);
 			if (In <= 0.f) { continue; }
 			C.Mix(BeltBg, In * 0.75f);
-			const double R = Scatter(P, 420.0, 0.35f + 0.4f * In, FMath::Max(35.0, 0.5 * Mpp), FMath::Max(170.0, 1.5 * Mpp), 29u);
-			C.Mix(RockDark, Cover(R, Mpp) * In);
-			C.Mix(Rock, Cover(R + FMath::Max(0.8 * Mpp, 14.0), Mpp) * In);
+			float Light = 0.f;
+			const double R = Scatter(P, 420.0, 0.35f + 0.4f * In, FMath::Max(35.0, 0.5 * Mpp), FMath::Max(170.0, 1.5 * Mpp), 29u, &Light);
+			FRgb Ball = Rock;
+			Ball.Mul(FMath::Clamp(0.42f + 0.85f * Light, 0.3f, 1.3f));
+			C.Mix(RockDark, Cover(R, Mpp) * In * 0.6f);
+			C.Mix(Ball, Cover(R + 0.4 * Mpp, Mpp) * In);
 		}
 		return C;
 	}
 
-	FRgb Shade(const FPGMapCarto::FMapScene& S, const FPen& Pen, const FVector2D& P)
+	/** 산 높이 0~1 (U = 중심 기준 -1~1) */
+	float HillAt(const FPGMapCarto::FHill& H, double X, double Y)
+	{
+		using FPGMapCarto::FHill;
+		const double Fx = FMath::Clamp((X * 0.5 + 0.5) * (FHill::N - 1), 0.0, FHill::N - 1.001), Fy = FMath::Clamp((Y * 0.5 + 0.5) * (FHill::N - 1), 0.0, FHill::N - 1.001);
+		const int32 Ix = int32(Fx), Iy = int32(Fy);
+		const float Tx = float(Fx - Ix), Ty = float(Fy - Iy);
+		const float* G = H.Height.GetData() + Ix * FHill::N + Iy;
+		return FMath::Lerp(FMath::Lerp(G[0], G[1], Ty), FMath::Lerp(G[FHill::N], G[FHill::N + 1], Ty), Tx);
+	}
+
+	FRgb Shade(const FPGMapCarto::FMapScene& S, const FPen& Pen, const FVector2D& P, FCell& Cell, const TArray<double, TInlineAllocator<32>>* Far = nullptr)
 	{
 		using namespace FPGMapCarto;
 		const double Mpp = Pen.Mpp;
@@ -203,22 +265,31 @@ namespace
 
 		FRgb CityC;
 		bool bCity = false;
+		FCell CityCell;
 		auto Paint = [&](ELand T) -> FRgb
 		{
 			if (T == ELand::Water) { return Water; }
 			if (T == ELand::Natural) { return bSavanna ? Rift : Park; }
-			if (!bCity) { CityC = ShadeCity(S, Pen, P); bCity = true; }
+			if (!bCity) { CityC = ShadeCity(S, Pen, P, CityCell); bCity = true; }
 			return CityC;
 		};
 
 		FRgb C = bSavanna ? Savanna : Paint(S.Base);
+		auto Ground = [&](ELand T)
+		{
+			Cell.Z = T == ELand::Water ? -float(Pen.Depth) : (T == ELand::Urban ? CityCell.Z : 0.f);
+			Cell.bSolid = T == ELand::Urban && CityCell.bSolid;
+		};
+		Ground(bSavanna ? ELand::Natural : S.Base);
 		for (const FSurface& Sf : S.Surfaces)
 		{
 			if (!Sf.Box.ExpandBy(120.0 + 4.0 * Mpp).IsInside(P)) { continue; }
-			const double D = SurfaceDist(Sf, P);
+			const int32 Si = int32(&Sf - S.Surfaces.GetData());
+			const double D = Far && (*Far)[Si] != 0.0 ? (*Far)[Si] : SurfaceDist(Sf, P);
 			if (Sf.bBanks && D < 120.0 + 4.0 * Mpp)
 			{
 				// 강가 단면은 AFPGMapBlockout::BuildRiverBanks 와 같은 치수 — 둔치 10~60 m, 강변도로 중심 71 m
+				if (D < 85.0) { Cell.Z = 0.f; Cell.bSolid = false; }
 				C.Mix(Bank, Cover(D - 60.0, Mpp));
 				const double RoadD = FMath::Abs(D - 71.0), RoadH = FMath::Max(11.0, 1.5 * Mpp);
 				C.Mix(ExpressEdge, Cover(RoadD - RoadH - FMath::Max(1.0, 0.6 * Mpp), Mpp));
@@ -229,6 +300,7 @@ namespace
 			FRgb In = Paint(Sf.Type);
 			if (Sf.Type == ELand::Water) { In.Mix(Shore, 0.8f * (1.f - Smooth(0.0, FMath::Max(14.0, 2.2 * Mpp), -D))); }
 			C.Mix(In, A);
+			if (A > 0.5f) { Ground(Sf.Type); }
 		}
 
 		for (const FBridge& W : S.Cliffs)
@@ -237,6 +309,7 @@ namespace
 			if (D > Hc + 2.0 * Mpp) { continue; }
 			C.Mix(CliffEdge, Cover(D - Hc - 0.6 * Mpp, Mpp));
 			C.Mix(Cliff, Cover(D - Hc + 0.5 * Mpp, Mpp));
+			if (D < Hc) { Cell.Z = float(W.Height * 1.3); Cell.bSolid = true; }
 		}
 
 		// 산 — 초록 + 북서쪽에서 비춘 음영 + 100 m 등고선
@@ -244,26 +317,23 @@ namespace
 		{
 			const FVector2D U = (P - H.C) / H.R;
 			if (U.SizeSquared() >= 1.0) { continue; }
-			auto At = [&H](double X, double Y)
-			{
-				const double Fx = FMath::Clamp((X * 0.5 + 0.5) * (FHill::N - 1), 0.0, FHill::N - 1.001), Fy = FMath::Clamp((Y * 0.5 + 0.5) * (FHill::N - 1), 0.0, FHill::N - 1.001);
-				const int32 Ix = int32(Fx), Iy = int32(Fy);
-				const float Tx = float(Fx - Ix), Ty = float(Fy - Iy);
-				const float* G = H.Height.GetData() + Ix * FHill::N + Iy;
-				return FMath::Lerp(FMath::Lerp(G[0], G[1], Ty), FMath::Lerp(G[FHill::N], G[FHill::N + 1], Ty), Tx);
-			};
+			auto At = [&H](double X, double Y) { return HillAt(H, X, Y); };
 			const float Z = At(U.X, U.Y);
 			const float A = Smooth(0.012, 0.10, Z);   // 낮은 자락은 땅으로 스며들게 — 원판처럼 보이지 않게
+			Cell.Z = Cell.Z * (1.f - A) + float(Z * H.H * S.HillK);
+			if (A > 0.5f) { Cell.bSolid = false; }
 			if (A <= 0.f) { continue; }
+			const double Relief = FMath::Clamp(S.HillK, 1.2, 2.0);   // 음영도 솟은 만큼 과장
 			const double E = 2.0 / (FHill::N - 1);
-			const double K = H.H / (2.0 * E * H.R) * 1.7;   // 음영은 실제 경사의 1.7배로 과장
+			const double K = H.H / (2.0 * E * H.R) * Relief;
 			const FVector3f Nrm = FVector3f(float(-(At(U.X + E, U.Y) - At(U.X - E, U.Y)) * K), float(-(At(U.X, U.Y + E) - At(U.X, U.Y - E)) * K), 1.f).GetSafeNormal();
 			static const FVector3f Sun = FVector3f(1.f, -1.f, 1.5f).GetSafeNormal();
 			FRgb G = bSavanna ? RockLow : HillLow;
-			G.Mix(bSavanna ? RockHigh : HillHigh, FMath::Clamp(Z * 1.3f, 0.f, 1.f));
+			if (bSavanna) { G.Mix(RockHigh, FMath::Clamp(Z * 1.3f, 0.f, 1.f)); }
+			else { G.Mix(HillMid, Smooth(0.05, 0.45, Z)); G.Mix(HillHigh, 0.75f * Smooth(0.5, 0.92, Z)); }   // 자락 연두 → 숲 → 바위 봉우리
 			if (bSavanna) { G.Mix(Snow, Smooth(4000.0, 4500.0, Z * H.H)); }   // 만년설 (SnowLineMeters)
-			G.Mul(FMath::Clamp(1.f + (FVector3f::DotProduct(Nrm, Sun) - Sun.Z) * 0.55f, 0.66f, 1.12f));
-			const double Level = Z * H.H / 100.0, Slope = FMath::Max(1e-6, double(FMath::Sqrt(1.f / FMath::Max(1e-4f, Nrm.Z * Nrm.Z) - 1.f)) / 1.7 / 100.0);
+			G.Mul(FMath::Clamp(1.f + (FVector3f::DotProduct(Nrm, Sun) - Sun.Z) * 0.85f, 0.45f, 1.22f));
+			const double Level = Z * H.H / 100.0, Slope = FMath::Max(1e-6, double(FMath::Sqrt(1.f / FMath::Max(1e-4f, Nrm.Z * Nrm.Z) - 1.f)) / Relief / 100.0);
 			const double ToLine = FMath::Abs(Level - FMath::RoundToDouble(Level)) / Slope;   // 등고선까지 m
 			if (Level > 0.5) { G.Mix(bSavanna ? CliffEdge : FRgb(0x6F9A5E), Cover(ToLine - 0.5 * Mpp, Mpp) * 0.35f); }
 			C.Mix(G, A);
@@ -275,8 +345,18 @@ namespace
 			const FVector2D D = P - F.C;
 			const double Sd = F.bRound ? D.Size() - Hf.X : FMath::Max(FMath::Abs(D.X) - Hf.X, FMath::Abs(D.Y) - Hf.Y);
 			if (Sd > Mpp) { continue; }
-			C.Mix(SightEdge, Cover(Sd, Mpp));
-			C.Mix(Sight, Cover(Sd + FMath::Max(1.0, Mpp), Mpp));
+			if (Sd > 0.0) { continue; }
+			const double Q = FMath::Clamp(1.0 + Sd / FMath::Max(1.0, FMath::Min(Hf.X, Hf.Y)), 0.0, 1.0);   // 가운데 0 → 벽 1
+			double Top = F.Height;
+			if (F.Solid == ESolid::Cone) { Top *= 1.0 - 0.85 * Q; }
+			else if (F.Solid == ESolid::Sphere) { Top *= 0.5 + 0.5 * FMath::Sqrt(1.0 - Q * Q); }
+			const float Z = float((F.Base + Top) * Pen.SightK + GroundLiftM(S, F.C) / Tilt);
+			if (Z < Cell.Z) { continue; }
+			Cell.Z = Z;
+			Cell.bSolid = true;
+			// 게임 속 건물 색 그대로 — 멀리서도 주변 블록과 구별되게 조금 진하게
+			C = FRgb((uint32(F.Color.R) << 16) | (uint32(F.Color.G) << 8) | F.Color.B);
+			if (Sd > -FMath::Max(1.0, Mpp)) { C.Mul(0.82f); }
 		}
 		for (const FBridge& Br : S.Bridges)
 		{
@@ -284,27 +364,153 @@ namespace
 			if (D > H + 2.0 * Mpp + 2.0) { continue; }
 			C.Mix(ArterialEdge, Cover(D - H - FMath::Max(1.0, 0.6 * Mpp), Mpp));
 			C.Mix(Arterial, Cover(D - H, Mpp));
+			if (D < H) { Cell.Z = float(Br.Height * Pen.BuildK); Cell.bSolid = true; }
 		}
 		return C;
 	}
 }
 
+double FPGMapCarto::GroundLiftM(const FMapScene& Scene, const FVector2D& P)
+{
+	double Z = 0.0;
+	for (const FHill& H : Scene.Hills)
+	{
+		const FVector2D U = (P - H.C) / H.R;
+		if (U.SizeSquared() < 1.0) { Z += HillAt(H, U.X, U.Y) * H.H * Scene.HillK; }
+	}
+	return Z * Tilt;
+}
+
 void FPGMapCarto::Render(const FMapScene& Scene, const FBox2D& WorldM, int32 W, int32 H, TArray<FColor>& Out)
 {
+	const double T0 = FPlatformTime::Seconds();
 	Out.SetNumUninitialized(W * H);
 	const double Mpp = WorldM.GetSize().Y / FMath::Max(1, W);
 	const double MppX = WorldM.GetSize().X / FMath::Max(1, H);
 	const FPen Pen(Scene, Mpp);
-	ParallelFor(H, [&](int32 Row)
+	const bool bFlat = Scene.Theme == ETheme::Space;
+
+	// 남쪽 아래에서 화면 안으로 솟아 들어오는 것까지 — 보이는 범위 근처의 가장 높은 것만큼 여유를 둡니다
+	double MaxZ = bFlat ? 0.0 : 120.0 * Pen.BuildK;
+	if (!bFlat)
 	{
-		const double X = WorldM.Max.X - (Row + 0.5) * MppX;
-		FColor* Dst = Out.GetData() + Row * W;
-		for (int32 Col = 0; Col < W; ++Col)
+		auto Near = [&](const FVector2D& C, double R, double Z) { if (WorldM.ExpandBy(R + Z * Tilt).IsInside(C)) { MaxZ = FMath::Max(MaxZ, Z); } };
+		for (const FHill& Hi : Scene.Hills) { Near(Hi.C, Hi.R, Hi.H * Scene.HillK); }
+		for (const FFootprint& F : Scene.Landmarks) { Near(F.C, F.Half.GetMax(), (F.Base + F.Height) * Pen.SightK + GroundLiftM(Scene, F.C) / Tilt); }
+		for (const FBridge& B : Scene.Cliffs) { MaxZ = FMath::Max(MaxZ, B.Height * 1.3); }
+		if (Pen.bHouses) { for (const float Bh : Scene.BuildingH) { MaxZ = FMath::Max(MaxZ, Bh * Pen.BuildK); } }
+	}
+
+	// 계단 현상을 줄이려 가로·세로 두 배로 뽑습니다 (4K 처럼 큰 그림은 한 배)
+	const int32 Ss = !bFlat && int64(W) * H <= 2600000 ? 2 : 1;
+	const double StepY = Mpp / Ss, StepX = MppX / Ss;
+	const int32 South = FMath::CeilToInt32(MaxZ * Tilt / StepX) + 2, North = bFlat ? 0 : FMath::CeilToInt32(Pen.Depth * Tilt / StepX) + 1;
+	const int32 Cw = W * Ss, Ch = H * Ss + South + North;
+	const double X0 = WorldM.Min.X - South * StepX;   // 0번 줄의 남쪽 끝
+	TArray<FCell> Cells;
+	Cells.SetNum(int64(Cw) * Ch);
+	// 32×32 칸 타일 — 강·도시 경계에서 충분히 먼 타일은 거리를 한 번만 재서 씁니다 (점이 많은 다각형이 가장 느림)
+	constexpr int32 Tile = 32;
+	const int32 Tw = FMath::DivideAndRoundUp(Cw, Tile), Th = FMath::DivideAndRoundUp(Ch, Tile);
+	ParallelFor(Tw * Th, [&](int32 T)
+	{
+		const int32 C0 = (T % Tw) * Tile, R0 = (T / Tw) * Tile;
+		const int32 C1 = FMath::Min(C0 + Tile, Cw), R1 = FMath::Min(R0 + Tile, Ch);
+		const FVector2D Mid(X0 + (R0 + R1) * 0.5 * StepX, WorldM.Min.Y + (C0 + C1) * 0.5 * StepY);
+		const double Margin = 0.5 * Tile * FMath::Sqrt(StepX * StepX + StepY * StepY) + 130.0 + 4.0 * Mpp;
+		TArray<double, TInlineAllocator<32>> Far;
+		for (const FSurface& Sf : Scene.Surfaces)
 		{
-			const FRgb C = Shade(Scene, Pen, FVector2D(X, WorldM.Min.Y + (Col + 0.5) * Mpp));
-			Dst[Col] = FColor(uint8(FMath::Clamp(C.R + 0.5f, 0.f, 255.f)), uint8(FMath::Clamp(C.G + 0.5f, 0.f, 255.f)), uint8(FMath::Clamp(C.B + 0.5f, 0.f, 255.f)), 255);
+			const double D = Sf.EllipseR.X > 0.0 ? 0.0 : SurfaceDist(Sf, Mid);   // 타원 거리는 근사라 건너뜀
+			Far.Add(FMath::Abs(D) > Margin ? D : 0.0);
+		}
+		for (int32 R = R0; R < R1; ++R)
+		{
+			FCell* Row = Cells.GetData() + int64(R) * Cw;
+			for (int32 C = C0; C < C1; ++C)
+			{
+				Row[C].C = Shade(Scene, Pen, FVector2D(X0 + (R + 0.5) * StepX, WorldM.Min.Y + (C + 0.5) * StepY), Row[C], &Far);
+			}
 		}
 	});
+
+	// 그림자 — 북서쪽 이웃에서 내려오는 그늘 높이를 한 번 훑어 내립니다
+	if (!bFlat)
+	{
+		const float Drop = float(FMath::Sqrt(StepX * StepX + StepY * StepY) / ShadowLen);
+		const float Soft = float(FMath::Max(2.0 * Mpp, 6.0));
+		TArray<float> Prev, Cur;
+		Prev.Init(-1.0e6f, Cw + 1);
+		Cur.Init(-1.0e6f, Cw + 1);
+		for (int32 R = Ch - 1; R >= 0; --R)
+		{
+			FCell* Row = Cells.GetData() + int64(R) * Cw;
+			for (int32 C = 0; C < Cw; ++C)
+			{
+				const float Shadow = Prev[C] - Drop;   // Prev[C] = 윗줄(북) C-1 칸
+				const float Z = Row[C].Z;
+				const float Dark = FMath::Clamp((Shadow - Z) / Soft, 0.f, 1.f);
+				if (Dark > 0.f) { Row[C].C.R *= 1.f - 0.36f * Dark; Row[C].C.G *= 1.f - 0.33f * Dark; Row[C].C.B *= 1.f - 0.24f * Dark; }
+				Cur[C + 1] = FMath::Max(Z, Shadow);
+			}
+			Swap(Prev, Cur);
+		}
+	}
+
+	// 빗각 투영 — 세로줄마다 남쪽에서 북쪽으로 걸으며, 앞의 것에 가리지 않은 만큼만 칠합니다
+	ParallelFor(W, [&](int32 Col)
+	{
+		TArray<FVector3f> Sum;
+		Sum.SetNumZeroed(H);
+		for (int32 Sub = 0; Sub < Ss; ++Sub)
+		{
+			const FCell* P = Cells.GetData() + Col * Ss + Sub;
+			double Top = -1.0e9;       // 지금까지 칠한 화면 높이 (아래 = 0, 픽셀)
+			float PrevZ = P->Z;
+			for (int32 R = 0; R < Ch; ++R, P += Cw)
+			{
+				const double Ground = (R + 1 - South) / double(Ss);
+				const double Sy = Ground + P->Z * Tilt / MppX;
+				const float Rise = P->Z - PrevZ;
+				const bool bFromWater = PrevZ < 0.f;
+				PrevZ = P->Z;
+				if (Sy <= Top) { continue; }
+				double Lo = FMath::Max(Top, 0.0);
+				const double Hi = FMath::Min(Sy, double(H));
+				Top = Sy;
+				const bool bWall = Rise > 2.5f * float(StepX) && (P->bSolid || bFromWater);
+				const double WallTop = bWall ? Sy - 1.0 / Ss : -1.0e9;   // 맨 위 한 칸은 지붕
+				while (Lo < Hi)
+				{
+					const int32 Px = FMath::Min(int32(Lo), H - 1);
+					const double End = FMath::Min(Hi, double(Px + 1));
+					FRgb C = P->C;
+					if (Lo < WallTop)
+					{
+						if (P->bSolid)
+						{
+							// 남쪽 벽 — 지붕보다 어둡고, 아래로 갈수록 더. 가까이서는 층 띠
+							const double Up = (Lo - Ground) * MppX / Tilt;
+							C.Mul(0.66f + 0.12f * float(FMath::Clamp(Up / FMath::Max(1.0f, P->Z), 0.0, 1.0)));
+							const double Floor = 12.0;
+							if (Floor * Tilt / MppX > 3.0 && FMath::Frac(Up / Floor) < 0.4) { C.Mix(FRgb(0x5B6B7C), 0.28f); }
+						}
+						else { C = BankWall; }
+					}
+					const float A = float(End - Lo) / Ss;
+					Sum[Px] += FVector3f(C.R, C.G, C.B) * A;
+					Lo = End;
+				}
+				if (Top >= H) { break; }
+			}
+		}
+		for (int32 Px = 0; Px < H; ++Px)
+		{
+			const FVector3f& C = Sum[Px];
+			Out[(H - 1 - Px) * W + Col] = FColor(uint8(FMath::Clamp(C.X + 0.5f, 0.f, 255.f)), uint8(FMath::Clamp(C.Y + 0.5f, 0.f, 255.f)), uint8(FMath::Clamp(C.Z + 0.5f, 0.f, 255.f)), 255);
+		}
+	});
+	UE_LOG(LogFPGCarto, Log, TEXT("지도 그림 %d×%d (%.1f m/px, 칸 %d×%d) %.0f ms"), W, H, Mpp, Cw, Ch, (FPlatformTime::Seconds() - T0) * 1000.0);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -397,13 +603,20 @@ TSharedPtr<const FPGMapCarto::FMapScene> AFPGMapBlockout::BuildCartoScene() cons
 		if (F.Box.bIsValid) { S->Surfaces.Add(MoveTemp(F)); }
 	}
 
+	TArray<TPair<FVector2D, double>> Peaks;
+	for (const FFPGMapLayoutRow& Row : Data.Rows)
+	{
+		TArray<FVector2D> Pts;
+		if (Row.Kind == KindMountain && ParsePoints(Row.Points, Pts) && Pts.Num() > 0) { Peaks.Emplace(PxToM(Pts[0]), Row.Width * 0.5); }
+	}
+	auto OnHill = [&Peaks](const FVector2D& P) { for (const auto& K : Peaks) { if (FVector2D::Distance(P, K.Key) < K.Value * 0.5) { return true; } } return false; };
 	for (const FFPGMapLayoutRow& Row : Data.Rows)
 	{
 		TArray<FVector2D> Pts;
 		if (!ParsePoints(Row.Points, Pts) || Pts.Num() == 0) { continue; }
 		if (Row.Kind == KindWall)
 		{
-			for (int32 i = 0; i + 1 < Pts.Num(); ++i) { S->Cliffs.Add({ PxToM(Pts[i]), PxToM(Pts[i + 1]), Row.Width * 0.5 }); }
+			for (int32 i = 0; i + 1 < Pts.Num(); ++i) { S->Cliffs.Add({ PxToM(Pts[i]), PxToM(Pts[i + 1]), Row.Width * 0.5, Row.Height }); }
 		}
 		else if (Row.Kind == KindCluster && Row.Shape == TEXT("Asteroid") && Row.Label.Len() > 0)
 		{
@@ -429,12 +642,15 @@ TSharedPtr<const FPGMapCarto::FMapScene> AFPGMapBlockout::BuildCartoScene() cons
 		}
 		else if (Row.Kind == KindLandmark && Row.Shape == TEXT("Bridge") && Pts.Num() >= 2)
 		{
-			S->Bridges.Add({ PxToM(Pts[0]), PxToM(Pts[1]), Row.Width * 0.5 });
+			S->Bridges.Add({ PxToM(Pts[0]), PxToM(Pts[1]), Row.Width * 0.5, FMath::Max(15.0, double(Row.Altitude)) });
 		}
 		else if (Row.Kind == KindLandmark && Row.Altitude < 1000.f)   // 산 위 눈 덮개(케냐)는 건물이 아닙니다
 		{
 			const double D = (Row.Shape == TEXT("Box") && Row.Count > 0) ? Row.Count : Row.Width;
-			S->Landmarks.Add({ PxToM(Pts[0]), FVector2D(Row.Width, D) * 0.5, Row.Shape != TEXT("Box") });
+			S->Landmarks.Add({ PxToM(Pts[0]), FVector2D(Row.Width, D) * 0.5, Row.Shape != TEXT("Box"),
+				Row.Shape == TEXT("Box") ? ESolid::Box : (Row.Shape == TEXT("Cone") ? ESolid::Cone : (Row.Shape == TEXT("Sphere") ? ESolid::Sphere : ESolid::Cylinder)),
+				// 산 위에 선 탑(남산타워)의 고도는 산 높이 — 산은 따로 솟으니 뺍니다
+				OnHill(PxToM(Pts[0])) ? 0.0 : double(Row.Altitude), FMath::Max(20.0, double(Row.Height)), FColor::FromHex(Row.Color) });
 		}
 		else if (Row.Kind == KindLabel && Pts.Num() >= 2)
 		{
@@ -443,6 +659,10 @@ TSharedPtr<const FPGMapCarto::FMapScene> AFPGMapBlockout::BuildCartoScene() cons
 			if (SnapRoadLabel(Row, A, B, Ax, Line)) { S->Arterials[Ax].Add(Line); }
 		}
 	}
+
+	double Steep = 0.0;
+	for (const FHill& H : S->Hills) { Steep = FMath::Max(Steep, H.H / H.R); }
+	S->HillK = Steep > 0.0 ? FMath::Clamp(0.95 / Steep, 0.45, 3.4) : 1.0;
 
 	// 블록 — 실제로 선 건물 자리 · 공원 · 아파트 단지
 	if (bUrbanMap)
@@ -461,17 +681,49 @@ TSharedPtr<const FPGMapCarto::FMapScene> AFPGMapBlockout::BuildCartoScene() cons
 			{
 				FBlockInfo& Info = S->Blocks[(Pair.Key.X - Lo.X) * S->BlockDim.Y + Pair.Key.Y - Lo.Y];
 				Info.First = S->Buildings.Num();
-				for (const FBox2D& B : Pair.Value)
+				const TArray<float>* Hs = OccupiedHeights.Find(Pair.Key);
+				double Area = 0.0, Volume = 0.0;
+				for (int32 Bi = 0; Bi < Pair.Value.Num(); ++Bi)
 				{
+					const FBox2D& B = Pair.Value[Bi];
 					// 자리만 잡고 강·경로 때문에 서지 않은 건물은 뺍니다 (AddBuildingModel 은 자리를 먼저 적습니다)
 					const FVector2D L = B.GetCenter(), Half = B.GetExtent() - FVector2D(2.0, 2.0);
 					const FVector2D Wm(Cs * L.X - Sn * L.Y, Sn * L.X + Cs * L.Y);
 					if (Half.X < 2.0 || Half.Y < 2.0 || IsBlockedForScatter(Data.Frame.ToPx(Wm * M), MetersToPx(Half.GetMax()))) { continue; }
 					S->Buildings.Add(FBox2f(FVector2f(L - Half), FVector2f(L + Half)));
+					const float Bh = Hs && Hs->IsValidIndex(Bi) ? (*Hs)[Bi] : 12.f;
+					S->BuildingH.Add(Bh);
+					Area += Half.X * Half.Y;
+					Volume += Half.X * Half.Y * Bh;
 				}
+				Info.MeanH = Area > 0.0 ? float(Volume / Area) : 0.f;
 				Info.Num = S->Buildings.Num() - Info.First;
 				// FillBlock 의 서울 아파트 단지와 같은 조건
 				if (MapId == TEXT("MAP_SEOUL") && Info.Num > 0 && FPGRoadGrid::BlockHash(Pair.Key, 23u) < 0.22f) { Info.Kind = EBlock::Apartment; }
+			}
+			// 멀리서 보는 블록 높이 — 이웃 5×5 평균을 섞어 도심은 높고 변두리는 낮은 완만한 빌딩 숲으로.
+			// (성능 때문에 건물을 듬성듬성 세운 먼 동네가 점박이로 보이지 않게)
+			TArray<float> Own;
+			for (const FBlockInfo& Bi : S->Blocks) { Own.Add(Bi.MeanH); }
+			const FIntPoint Dim = S->BlockDim;
+			for (int32 x = 0; x < Dim.X; ++x)
+			{
+				for (int32 y = 0; y < Dim.Y; ++y)
+				{
+					float Sum = 0.f; int32 N = 0;
+					for (int32 dx = -2; dx <= 2; ++dx)
+					{
+						for (int32 dy = -2; dy <= 2; ++dy)
+						{
+							if (x + dx < 0 || y + dy < 0 || x + dx >= Dim.X || y + dy >= Dim.Y) { continue; }
+							const float H = Own[(x + dx) * Dim.Y + y + dy];
+							if (H > 0.f) { Sum += H; ++N; }
+						}
+					}
+					const float Mine = Own[x * Dim.Y + y], Avg = N > 0 ? Sum / N : 0.f;
+					const float Dense = FMath::Clamp(N / 10.f, 0.25f, 1.f);   // 외딴 건물은 낮게 — 먼지처럼 보이지 않게
+					S->Blocks[x * Dim.Y + y].MeanH = (Mine > 0.f ? 0.35f * Mine + 0.65f * Avg : 0.85f * Avg) * Dense;
+				}
 			}
 			for (const FIntPoint& B : ParkBlocks) { S->Blocks[(B.X - Lo.X) * S->BlockDim.Y + B.Y - Lo.Y].Kind = EBlock::Park; }
 		}

@@ -306,6 +306,7 @@ bool AFPGMapBlockout::PlaceModelAt(const FBuildingModel& Model, const FVector2D&
 	for (const FBox2D& T : Taken) { if (T.Intersect(Gap)) { return false; } }
 	if (IsBlockedForScatter(Data.Frame.ToPx(WorldM * M), MetersToPx(HalfM.GetMax()))) { return false; }
 	Taken.Add(Gap);
+	OccupiedHeights.FindOrAdd(Blk).Add(float(Ext.Z * 2.0));
 	TGuardValue<uint8> G(CurrentKind, K(EKind::Facade));
 	AddShape(Model.Mesh, Color, WorldM * M, 0.0, Model.Mesh->GetBounds().BoxExtent * 2.0 * Scale, 90.0 * Quarter + FPGRoadGrid::Current().AngleDeg);
 	return true;

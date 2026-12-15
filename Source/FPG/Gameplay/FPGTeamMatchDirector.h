@@ -129,6 +129,10 @@ public:
 	static bool IsVisibleToTeam(const UObject* WorldContext, int32 Team, const AActor* Target);
 	bool IsMemberVisibleTo(int32 Team, int32 MemberIndex) const;
 	/** 판마다 역할 기반 판정을 쓰는가 (DT_TeamRole 이 있음) */
+	/** 우리 편 누군가가 TEAM_MARK_IDENTIFY_M 안까지 다가가 역할을 알아낸 적인가 (D-70). 아니면 지도에 "?" */
+	bool IsMemberIdentifiedBy(int32 Team, int32 MemberIndex) const { return Identified[Team].IsValidIndex(MemberIndex) && Identified[Team][MemberIndex]; }
+	/** 그중 사이에 건물·산이 없어 기수 방향까지 보이는가 */
+	bool IsMemberInSightOf(int32 Team, int32 MemberIndex) const { return InSight[Team].IsValidIndex(MemberIndex) && InSight[Team][MemberIndex]; }
 	bool HasRoles() const { return bRoles; }
 
 	/** 판 사이 대기 중 아이템 바꾸기 (서버 검증). 성공하면 다음 판에 이 아이템으로 출발합니다. */
@@ -219,6 +223,7 @@ private:
 	FName PlayerRoleRequest;
 	/** Visible[팀] 의 i 번째 = 참가자 i 가 그 팀 레이더에 잡힘 */
 	TArray<bool> Visible[FPGTeamBattle::NumTeams];
+	TArray<bool> Identified[FPGTeamBattle::NumTeams], InSight[FPGTeamBattle::NumTeams];
 
 	// 승리 연출
 	float CeremonyStart = 0.f;

@@ -588,7 +588,7 @@ bool AFPGHUD::TickMapShot()
 	case 8: if (FullMapWidget && !FParse::Param(FCommandLine::Get(), TEXT("FPGMapClean"))) { FullMapWidget->QuickSignal(EFPGSignal::Danger); } Wait(0.7); ++MapShotStep; break;
 	case 9: if (FullMapWidget && !FParse::Param(FCommandLine::Get(), TEXT("FPGMapClean"))) { FullMapWidget->QuickSignal(EFPGSignal::OnMyWay); } Wait(1.0); ++MapShotStep; break;
 	case 10: Report(TEXT("지도")); Shot(TEXT("3_fullmap")); Wait(0.8); ++MapShotStep; break;
-	case 11: if (FullMapWidget) { FullMapWidget->BeginKeyWheel(); } Wait(0.6); ++MapShotStep; break;
+	case 11: if (FullMapWidget && !FParse::Param(FCommandLine::Get(), TEXT("FPGMapClean"))) { FullMapWidget->BeginKeyWheel(); } Wait(0.6); ++MapShotStep; break;
 	case 12: Shot(TEXT("4_fullmap_wheel")); Wait(0.5); ++MapShotStep; break;
 	case 13:   // 확대 장면 (D-69) — 시내 ×3, 한강·강남 ×7
 		if (FullMapWidget) { FullMapWidget->EndKeyWheel(); FullMapWidget->DebugSetView(3.0, FVector2D(60000.0, 60000.0)); }
@@ -598,6 +598,28 @@ bool AFPGHUD::TickMapShot()
 	case 16: Shot(TEXT("7_zoom7")); Wait(0.5); ++MapShotStep; break;
 	case 17: CloseFullMap(); Wait(4.0); ++MapShotStep; break;
 	case 18: Report(TEXT("4초 뒤")); Shot(TEXT("5_after")); Wait(0.5); ++MapShotStep; break;
+	case 19:   // 역할 마크 장면 (D-70, `-FPGMapContact`) — 역할을 알아낸 적이 지도에 뜰 때까지 기다림
+	{
+		if (!FParse::Param(FCommandLine::Get(), TEXT("FPGMapContact"))) { MapShotStep = 99; break; }
+		if (!bLive) { MapShotStep = 99; break; }
+		bool bKnown = false;
+		if (HudWidget)
+		{
+			for (const FFPGMinimapMark& Mk : HudWidget->GetMinimapMarks()) { bKnown |= Mk.Kind == FFPGMinimapMark::EKind::Enemy && Mk.Role.Role != EFPGMarkRole::Unknown && !Mk.Role.bDead; }
+		}
+		if (bKnown) { Wait(1.0); ++MapShotStep; }
+		break;
+	}
+	case 20: Shot(TEXT("8_contact_hud")); Wait(0.4); ++MapShotStep; break;
+	case 21: case 24:
+		if (!IsFullMapOpen()) { ToggleFullMap(); }
+		Wait(0.5); ++MapShotStep; break;
+	case 22: case 25:
+		if (!IsFullMapOpen()) { --MapShotStep; break; }   // 피격으로 닫혔으면 다시
+		if (FullMapWidget && HudWidget) { FullMapWidget->DebugSetView(5.0, FVector2D(HudWidget->GetMinimapSelf())); }
+		Wait(1.2); ++MapShotStep; break;
+	case 23: Shot(TEXT("9_contact_map")); Wait(18.0); ++MapShotStep; break;
+	case 26: Shot(TEXT("10_later_map")); Wait(0.5); ++MapShotStep; break;
 	default:
 		MapShotStep = -1;
 		UE_LOG(LogTemp, Display, TEXT("FPGMapShot: 끝 (지도 열림=%d)"), IsFullMapOpen() ? 1 : 0);

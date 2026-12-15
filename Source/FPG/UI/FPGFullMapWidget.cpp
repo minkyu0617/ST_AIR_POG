@@ -3,6 +3,7 @@
 #include "UI/FPGHudPaint.h"
 #include "UI/FPGHudStyle.h"
 #include "UI/FPGHudWidget.h"
+#include "UI/FPGRoleMarks.h"
 #include "UI/FPGSignalPaint.h"
 #include "UI/FPGUiKit.h"
 #include "Combat/FPGHealthComponent.h"
@@ -95,6 +96,9 @@ namespace
 		Text(Out, Layer + 1, Geo, Str, C, F, InkC, 0.5f, 0.5f);
 		return Sz;
 	}
+
+	/** 색 판 위 글자색 — 네온처럼 밝은 판에는 어두운 글자 (D-70) */
+	FLinearColor InkOn(const FLinearColor& Back) { return Back.GetLuminance() > 0.45f ? FPGRoleMarks::DarkColor() : FLinearColor::White; }
 
 	/** 밝은 바탕에서 읽히게 어둡게 */
 	/** 흰 글자를 얹는 핀·이름판 색 — 어두운 지도에서도 그대로 */
@@ -508,7 +512,9 @@ void UFPGFullMapWidget::PaintLabels(const FGeometry& Geo, FSlateWindowElementLis
 			for (const AFPGMapBlockout::FMapLabel& L : Labels)
 			{
 				if (L.Type != Type || L.Rank != Rank) { continue; }
-				const FVector2f C = ToMap(L.World);
+				FVector2f C = ToMap(L.World);
+				// 산 이름·남산타워 — 입체 지도에서 솟아오른 봉우리 자리에 (D-70)
+				if (Type == TEXT("Peak") || Type == TEXT("Sight")) { C.Y -= float(FPGMapCarto::GroundLiftM(*Blockout->GetCartoScene(), FVector2D(L.World) / M) * M * PxPerCm); }
 				if (!InMap(C)) { continue; }
 				FSlateFontInfo F = Halo(Font(20.f));
 				FLinearColor Col = Hex(TEXT("5B6068"));
@@ -603,7 +609,8 @@ void UFPGFullMapWidget::PaintBase(const FGeometry& Geo, FSlateWindowElementList&
 	FString Name = Mk.Label;
 	if (D && !D->IsSpectator()) { Name = bTarget ? TEXT("적군 본부") : TEXT("아군 본부"); }
 	else if (!D && !bTarget) { Name = TEXT("아군 본부"); }
-	const FLinearColor Col = Solid(Mk.Color);
+	const FLinearColor Col = Solid(Mk.Color), InkC = InkOn(Col);
+	const bool bRoles = Hud.IsValid() && Hud->GetMinimapSelfRole().Role != EFPGMarkRole::None;
 
 	const FVector2f To = ToMap(Mk.World);
 	if (bEdge)
@@ -614,9 +621,9 @@ void UFPGFullMapWidget::PaintBase(const FGeometry& Geo, FSlateWindowElementList&
 		FPGSignalPaint::Disc(Out, Layer + 2, Geo, C, 20.f, FLinearColor::White);
 		FPGSignalPaint::Disc(Out, Layer + 3, Geo, C, 17.f, Col);
 		auto E = [&](float X, float Y) { return C + Rotate(FVector2f(X, Y), Ang); };
-		Fill(Out, Layer + 4, Geo, { E(0, 4), E(-9, 8), E(0, -12), E(9, 8) }, FLinearColor::White);
+		Fill(Out, Layer + 4, Geo, { E(0, 4), E(-9, 8), E(0, -12), E(9, 8) }, InkC);
 		const double Cm = Hud.IsValid() ? FVector::Dist2D(Hud->GetMinimapSelf(), Mk.World) : 0.0;
-		const FVector2f Sz = Pill(Out, Layer + 3, Geo, FString::Printf(TEXT("%s  %s"), *Name, *Meters(Cm)), C + FVector2f(0.f, 36.f), Font(20.f, "Bold"), Col, FLinearColor::White);
+		const FVector2f Sz = Pill(Out, Layer + 3, Geo, FString::Printf(TEXT("%s  %s"), *Name, *Meters(Cm)), C + FVector2f(0.f, 36.f), Font(20.f, "Bold"), Col, InkC);
 		Claim(C + FVector2f(0.f, 14.f), FVector2f(Sz.X * 0.5f, 38.f), true);
 		return;
 	}
@@ -633,7 +640,12 @@ void UFPGFullMapWidget::PaintBase(const FGeometry& Geo, FSlateWindowElementList&
 	FPGSignalPaint::Disc(Out, Layer + 1, Geo, H, 25.f, FLinearColor::White);
 	Fill(Out, Layer + 2, Geo, { C, P(-15, 12), P(15, 12) }, Col);
 	FPGSignalPaint::Disc(Out, Layer + 2, Geo, H, 22.f, Col);
-	if (bTarget)   // 과녁
+	if (bRoles)    // 성채 (역할 마크 시안, D-70) — 목표 본부는 도는 점선 고리까지
+	{
+		FPGRoleMarks::Castle(Out, Layer + 3, Geo, H + FVector2f(0.f, 1.f), 1.2f, InkC, Col);
+		if (bTarget) { FPGRoleMarks::DashRing(Out, Layer + 1, Geo, H, 30.f, Col, 3.f, Time * 0.8f); }
+	}
+	else if (bTarget)   // 과녁
 	{
 		Circle(Out, Layer + 3, Geo, H, 12.f, FLinearColor::White, 2.5f, 28);
 		Circle(Out, Layer + 3, Geo, H, 6.f, FLinearColor::White, 2.5f, 20);
@@ -647,7 +659,7 @@ void UFPGFullMapWidget::PaintBase(const FGeometry& Geo, FSlateWindowElementList&
 	Claim(C + FVector2f(0.f, -30.f), FVector2f(28.f, 34.f), true);
 
 	const FVector2f NameC = C + FVector2f(0.f, 22.f);
-	const FVector2f Sz = Pill(Out, Layer + 3, Geo, Name, NameC, Font(22.f, "Bold"), Col, FLinearColor::White);
+	const FVector2f Sz = Pill(Out, Layer + 3, Geo, Name, NameC, Font(22.f, "Bold"), Col, InkC);
 	Claim(NameC, Sz * 0.5f + FVector2f(2.f, 2.f), true);
 	// 어느 건물인지 — 1 km 안의 명소 이름
 	const AFPGMapBlockout::FMapLabel* Near = nullptr;
@@ -664,7 +676,7 @@ void UFPGFullMapWidget::PaintBase(const FGeometry& Geo, FSlateWindowElementList&
 		FVector2f Nc = NameC + FVector2f(0.f, Sz.Y * 0.5f + 14.f);
 		// 왼쪽 아래 축척 판에 가리지 않게
 		if (Nc.Y + Ext.Y > MapPos.Y + MapSize.Y - 50.f) { Nc.X = FMath::Max(Nc.X, MapPos.X + 256.f + Ext.X); }
-		Text(Out, Layer + 3, Geo, Near->Text, Nc, F, Deep(Col, 0.7f), 0.5f, 0.5f);
+		Text(Out, Layer + 3, Geo, Near->Text, Nc, F, Deep(Col, bRoles ? 0.35f : 0.7f), 0.5f, 0.5f);
 		Claim(Nc, Ext, true);
 	}
 }
@@ -808,7 +820,7 @@ void UFPGFullMapWidget::PaintRadar(const FGeometry& Geo, FSlateWindowElementList
 	const AFPGTeamMatchDirector* D = AFPGTeamMatchDirector::Get(GetWorld());
 	if (!D || !D->HasRoles()) { return; }
 	const int32 MyTeam = D->GetPlayerTeam();
-	const FLinearColor C = D->GetTeamColor(MyTeam);
+	const FLinearColor C = GDarkMap ? FPGRoleMarks::AllyColor() : Deep(FPGRoleMarks::AllyColor(), 0.35f);   // 역할 마크와 같은 편 색 (D-70)
 	for (const AFPGTeamMatchDirector::FMember& Mb : D->GetMembers())
 	{
 		const AFPGAircraftPawn* P = Mb.Pawn.Get();
@@ -849,7 +861,8 @@ void UFPGFullMapWidget::PaintMarks(const FGeometry& Geo, FSlateWindowElementList
 			if (bCarto)
 			{
 				// 핀이 위로 솟고 이름판이 아래로 내려가므로 가장자리에서 조금 더 안쪽에
-				const FVector2f In(FMath::Clamp(C.X, MapPos.X + 110.f, MapPos.X + MapSize.X - 110.f), FMath::Clamp(C.Y, MapPos.Y + 34.f, MapPos.Y + MapSize.Y - 62.f));
+				FVector2f In(FMath::Clamp(C.X, MapPos.X + 110.f, MapPos.X + MapSize.X - 110.f), FMath::Clamp(C.Y, MapPos.Y + 34.f, MapPos.Y + MapSize.Y - 62.f));
+				if (In.X < MapPos.X + 360.f) { In.Y = FMath::Min(In.Y, MapPos.Y + MapSize.Y - 112.f); }   // 축척 판을 피해
 				PaintBase(Geo, Out, Layer, bEdge ? In : C, Mk, bEdge);
 				break;
 			}
@@ -866,6 +879,19 @@ void UFPGFullMapWidget::PaintMarks(const FGeometry& Geo, FSlateWindowElementList
 		{
 			const bool bAlly = Mk.Kind == FFPGMinimapMark::EKind::Ally;
 			if (bEdge && bAlly) { break; }
+			if (Mk.Role.Role != EFPGMarkRole::None)   // 역할 마크 (D-70)
+			{
+				const float Sc = (bAlly ? 1.5f : 1.4f) * (bEdge ? 0.8f : 1.f);
+				FPGRoleMarks::Mark(Out, Layer + (Mk.Role.bDead ? 1 : 4), Geo, C, Sc, Mk.Role, Mk.Color, Mk.YawDeg, Time, false, GDarkMap ? 0.7f : 0.88f);
+				Claim(C, FVector2f(13.f, 13.f) * Sc, true);
+				if (!Mk.Label.IsEmpty())
+				{
+					const FSlateFontInfo F = Halo(Font(20.f, "Bold"));
+					const FVector2f Ext = MeasureText(Mk.Label, F) * 0.5f;
+					for (const float Dy : { 33.f, -33.f }) { if (Claim(C + FVector2f(0.f, Dy), Ext)) { Text(Out, Layer + 6, Geo, Mk.Label, C + FVector2f(0.f, Dy), F, GDarkMap ? Mk.Color : Deep(Mk.Color, 0.25f), 0.5f, 0.5f); break; } }
+				}
+				break;
+			}
 			auto B = [&](float X, float Y) { return C + Rotate(FVector2f(X, Y), Mk.YawDeg); };
 			const float S = bAlly ? 1.1f : 1.f;
 			if (bCarto)
@@ -914,6 +940,21 @@ void UFPGFullMapWidget::PaintMarks(const FGeometry& Geo, FSlateWindowElementList
 	const FVector2f C = ClampEdge(ToMap(Self), bEdge);
 	const float Yaw = H->GetHeadingDeg();
 	auto A = [&](float X, float Y) { return C + Rotate(FVector2f(X, Y), Yaw); };
+	if (H->GetMinimapSelfRole().Role != EFPGMarkRole::None)
+	{
+		const FLinearColor Col = H->GetMinimapSelfColor();
+		FPGRoleMarks::Mark(Out, Layer + 5, Geo, C, 1.5f, H->GetMinimapSelfRole(), Col, Yaw, Time, true, 0.9f);
+		// 격추 뒤에는 보고 있는 아군이 가운데 — "나" 대신 그 이름
+		FString SelfName = TEXT("나");
+		if (const AFPGTeamMatchDirector* D = AFPGTeamMatchDirector::Get(GetWorld()))
+		{
+			const TArray<AFPGTeamMatchDirector::FMember>& Ms = D->GetMembers();
+			if (D->GetSpectateTarget()) { for (int32 i = 0; i < Ms.Num(); ++i) { if (Ms[i].Pawn.Get() == D->GetSpectateTarget() && i != D->GetPlayerIndex()) { SelfName = Ms[i].Name; } } }
+		}
+		Pill(Out, Layer + 8, Geo, SelfName, C + FVector2f(0.f, 50.f), Font(20.f, "Bold"), Col, InkOn(Col));
+		Claim(C + FVector2f(0.f, 10.f), FVector2f(34.f, 52.f), true);
+		return;
+	}
 	if (bCarto)
 	{
 		// 나 — 구글 지도의 파란 점처럼, 흰 원판 + 내 팀 색 화살표
@@ -1026,7 +1067,7 @@ void UFPGFullMapWidget::PaintPanels(const FGeometry& Geo, FSlateWindowElementLis
 			}
 		}
 
-		TArray<TTuple<FString, float, bool, FLinearColor>> Rows;   // 이름 · HP 비율 · 살아 있음 · 색
+		TArray<TTuple<FString, float, bool, FLinearColor, EFPGMarkRole>> Rows;   // 이름 · HP 비율 · 살아 있음 · 색 · 역할
 		if (const AFPGTeamMatchDirector* D = AFPGTeamMatchDirector::Get(GetWorld()))
 		{
 			for (const AFPGTeamMatchDirector::FMember& Mb : D->GetMembers())
@@ -1034,7 +1075,7 @@ void UFPGFullMapWidget::PaintPanels(const FGeometry& Geo, FSlateWindowElementLis
 				if (Mb.Team != D->GetPlayerTeam()) { continue; }
 				const AFPGAircraftPawn* P = Mb.Pawn.Get();
 				const float Hp = (P && P->GetHealth()) ? P->GetHealth()->GetHealthRatio() : 0.f;
-				Rows.Emplace(Mb.bPlayer ? FString::Printf(TEXT("%s (나)"), *Mb.Name) : Mb.Name, Hp, Mb.bAlive, D->GetTeamColor(Mb.Team));
+				Rows.Emplace(Mb.bPlayer ? FString::Printf(TEXT("%s (나)"), *Mb.Name) : Mb.Name, Hp, Mb.bAlive, D->HasRoles() ? (D->IsSpectator() ? D->GetTeamColor(Mb.Team) : FPGRoleMarks::AllyColor()) : D->GetTeamColor(Mb.Team), FPGRoleMarks::FromId(Mb.RoleId));
 			}
 		}
 		else if (H)
@@ -1043,7 +1084,7 @@ void UFPGFullMapWidget::PaintPanels(const FGeometry& Geo, FSlateWindowElementLis
 			{
 				if (Mk.Kind != FFPGMinimapMark::EKind::Ally || Mk.Label.IsEmpty()) { continue; }
 				const AFPGAircraftPawn* P = Cast<AFPGAircraftPawn>(Mk.Actor.Get());
-				Rows.Emplace(Mk.Label, (P && P->GetHealth()) ? P->GetHealth()->GetHealthRatio() : 1.f, true, Mk.Color);
+				Rows.Emplace(Mk.Label, (P && P->GetHealth()) ? P->GetHealth()->GetHealthRatio() : 1.f, true, Mk.Color, EFPGMarkRole::None);
 			}
 		}
 		if (Rows.Num() > 0)
@@ -1057,7 +1098,8 @@ void UFPGFullMapWidget::PaintPanels(const FGeometry& Geo, FSlateWindowElementLis
 				const FVector2f R0 = P0 + FVector2f(20.f, 60.f + RowH * i);
 				const bool bAlive = Rows[i].Get<2>();
 				const FLinearColor Col = Rows[i].Get<3>();
-				Box(Out, Layer + 1, Geo, R0 + FVector2f(0.f, 6.f), FVector2f(8.f, 8.f), bAlive ? Col : Hex(TEXT("8A96A8")));
+				if (Rows[i].Get<4>() != EFPGMarkRole::None) { FPGRoleMarks::Icon(Out, Layer + 1, Geo, R0 + FVector2f(3.f, 14.f), 0.95f, Rows[i].Get<4>(), bAlive ? Col : FPGRoleMarks::DeadColor()); }
+				else { Box(Out, Layer + 1, Geo, R0 + FVector2f(0.f, 6.f), FVector2f(8.f, 8.f), bAlive ? Col : Hex(TEXT("8A96A8"))); }
 				Text(Out, Layer + 1, Geo, Rows[i].Get<0>(), R0 + FVector2f(18.f, 10.f), Font(20.f, "Bold"), bAlive ? Ink() : Hex(TEXT("8A96A8")), 0.f, 0.5f);
 				const float BarW = PanelW - 40.f;
 				Box(Out, Layer + 1, Geo, R0 + FVector2f(18.f, 26.f), FVector2f(BarW - 18.f, 5.f), Hex(TEXT("FFFFFF"), 0.15f));
@@ -1071,6 +1113,35 @@ void UFPGFullMapWidget::PaintPanels(const FGeometry& Geo, FSlateWindowElementLis
 					Text(Out, Layer + 2, Geo, TEXT("✕"), R0 + FVector2f(BarW, 10.f), Font(20.f, "Bold"), HpCritical(), 1.f, 0.5f);
 				}
 			}
+		}
+	}
+
+	// ── 왼쪽 아래: 전투 역할 기호 (D-70) ──
+	if (H && H->GetMinimapSelfRole().Role != EFPGMarkRole::None && PanelW > 180.f)
+	{
+		static const TPair<EFPGMarkRole, const TCHAR*> Roles[] = {
+			{ EFPGMarkRole::Sentinel, TEXT("정찰") }, { EFPGMarkRole::Wraith, TEXT("암살") }, { EFPGMarkRole::Hailstorm, TEXT("폭격") },
+			{ EFPGMarkRole::Vanguard, TEXT("선봉") }, { EFPGMarkRole::Aegis, TEXT("요격") }, { EFPGMarkRole::Unknown, TEXT("미확인 적") } };
+		const bool bSpec = AFPGTeamMatchDirector::Get(GetWorld()) && AFPGTeamMatchDirector::Get(GetWorld())->IsSpectator();
+		constexpr float RowH = 42.f, PanelH = 64.f + RowH * 3 + (40.f);
+		const FVector2f P0(MapPos.X - 24.f - PanelW, MapPos.Y + MapSize.Y - PanelH);
+		RoundBox(Out, Layer, Geo, P0, FVector2f(PanelW, PanelH), Plate_);
+		Text(Out, Layer + 1, Geo, TEXT("전투 역할"), P0 + FVector2f(20.f, 30.f), Font(22.f, "Bold"), InkSub(), 0.f, 0.5f);
+		for (int32 i = 0; i < int32(UE_ARRAY_COUNT(Roles)); ++i)
+		{
+			const bool bUnknown = Roles[i].Key == EFPGMarkRole::Unknown;
+			const FVector2f R0 = P0 + FVector2f(36.f + (i % 2) * PanelW * 0.45f, 72.f + RowH * (i / 2));
+			FPGRoleMarks::Icon(Out, Layer + 1, Geo, R0, 1.2f, Roles[i].Key, bUnknown ? FPGRoleMarks::EnemyColor() : (bSpec ? Ink() : FPGRoleMarks::AllyColor()));
+			Text(Out, Layer + 1, Geo, Roles[i].Value, R0 + FVector2f(24.f, 0.f), Font(20.f), Ink(), 0.f, 0.5f);
+		}
+		const FVector2f K0 = P0 + FVector2f(28.f, PanelH - 24.f);
+		const AFPGTeamMatchDirector* D = AFPGTeamMatchDirector::Get(GetWorld());
+		const FLinearColor CA = bSpec ? D->GetTeamColor(0) : FPGRoleMarks::AllyColor(), CE = bSpec ? D->GetTeamColor(1) : FPGRoleMarks::EnemyColor();
+		const TPair<FLinearColor, FString> Sides[] = { { CA, bSpec ? D->GetTeamName(0).ToString() : FString(TEXT("아군")) }, { CE, bSpec ? D->GetTeamName(1).ToString() : FString(TEXT("적")) }, { FPGRoleMarks::DeadColor(), TEXT("격추") } };
+		for (int32 i = 0; i < 3; ++i)
+		{
+			FPGSignalPaint::Disc(Out, Layer + 1, Geo, K0 + FVector2f(i * 88.f, 0.f), 6.f, Sides[i].Key);
+			Text(Out, Layer + 1, Geo, Sides[i].Value, K0 + FVector2f(i * 88.f + 14.f, 0.f), Font(20.f), InkSub(), 0.f, 0.5f);
 		}
 	}
 
