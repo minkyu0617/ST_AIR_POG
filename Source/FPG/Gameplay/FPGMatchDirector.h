@@ -74,6 +74,8 @@ private:
 	void BeginLab();
 	/** -FPGHudShot (D-54) — 무기·록온 HUD 를 조종석 시점으로 차례로 촬영하고 종료. */
 	void BeginHudShot();
+	/** -FPGViewShot (D-57) — 추적·조종석 시점을 같은 자리에서 촬영(평비행·롤·조준경·격추·부활)하고 종료. */
+	void BeginViewShot();
 	void BeginBattle();
 	void Step(float Delay, TFunction<void()> Fn);
 	void RunNextStep();

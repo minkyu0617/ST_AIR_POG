@@ -92,8 +92,9 @@ namespace
 	}
 
 	/** "센티널 (정찰기)" */
-	FText RoleTitle(const FFPGTeamRoleRow* Row)
+	FText RoleTitle(const FFPGTeamRoleRow* Row, bool bHidden = false)
 	{
+		if (bHidden) { return LOCTEXT("RoleHidden", "역할 비공개"); }
 		if (!Row) { return LOCTEXT("RoleNone", "역할 없음"); }
 		return FText::FromString(Row->DisplayName);
 	}
@@ -471,8 +472,10 @@ UWidget* UFPGTeamSelectWidget::BuildSlot(bool bMine, int32 k)
 		return NthOfTeam(Team, k);
 	};
 	// 이 자리 참가자의 역할 (RequestSetRole 로 바뀜)
-	auto RoleRow = [this, Who]() -> const FFPGTeamRoleRow*
+	// 상대 팀 역할은 숨깁니다 (D-40 — 상대 역할을 보고 카운터 픽하지 못하게). 상대 칸은 "?" · "역할 비공개"
+	auto RoleRow = [this, Who, bMine]() -> const FFPGTeamRoleRow*
 	{
+		if (!bMine) { return nullptr; }
 		const UFPGDataRegistry* R = Reg(this);
 		const FFPGRoomPlayer* P = Who();
 		return (R && P) ? R->FindTeamRole(P->RoleId) : nullptr;
@@ -508,7 +511,7 @@ UWidget* UFPGTeamSelectWidget::BuildSlot(bool bMine, int32 k)
 	}, Font(20.f, "Bold"), Gold());
 	Status->SetJustification(J);
 	Txt->AddChildToVerticalBox(Status)->SetHorizontalAlignment(HA);
-	UTextBlock* RoleT = MakeDynText([RoleRow]() { return RoleTitle(RoleRow()); }, Font(24.f, "Bold"), Ink());
+	UTextBlock* RoleT = MakeDynText([RoleRow, bMine]() { return RoleTitle(RoleRow(), !bMine); }, Font(24.f, "Bold"), Ink());
 	RoleT->SetJustification(J);
 	Txt->AddChildToVerticalBox(RoleT)->SetHorizontalAlignment(HA);
 	UTextBlock* Name = MakeDynText([this, Who, bMine]()

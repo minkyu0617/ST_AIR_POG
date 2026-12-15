@@ -128,6 +128,9 @@ void UFPGBotPilotComponent::Replan()
 	AFPGAircraftPawn* Best = nullptr;
 	// 팀전 공격조가 상대 거점 2 km 안에 들어오면 교전보다 골인을 먼저 합니다 (D-37).
 	const bool bFinalApproach = bHasObjective && bObjectiveAttack && FVector::Dist(Loc, ObjectiveLocation) < 2000.f * M;
+	// 골인 전담(뱅가드)은 거점으로 가는 내내 교전하지 않고, 방금 자기를 맞힌 적에게만 반격합니다 (D-40 후속, TEAM_VANGUARD_RUSH).
+	const bool bRunner = bObjectiveRunner && bHasObjective && bObjectiveAttack && Tune(TEXT("TEAM_VANGUARD_RUSH"), 1.f) > 0.5f;
+	const float RetaliateSec = Tune(TEXT("TEAM_RETALIATE_SEC"), 3.f);
 	if (Now >= PeacefulUntil && L && !bFinalApproach)
 	{
 		const float Engage = Tune(TEXT("BOT_ENGAGE_RANGE_M"), 1600.f) * M;
@@ -136,7 +139,8 @@ void UFPGBotPilotComponent::Replan()
 		{
 			// 이미 쫓던 적은 1.5 배 거리까지 놓지 않습니다 (목표가 매번 바뀌면 아무도 못 잡음).
 			const float D = FVector::Dist(Cur->GetActorLocation(), Loc);
-			if (D < Engage * 1.5f && Cur->GetHealth() && !Cur->GetHealth()->IsDead() && !Cur->IsHidden()) { Best = Cur; BestD = -1.f; }
+			const bool bCurHitMe = L->LastHitBy.Get() == Cur && Now - L->LastHitAt < RetaliateSec;
+			if ((!bRunner || bCurHitMe) && D < Engage * 1.5f && Cur->GetHealth() && !Cur->GetHealth()->IsDead() && !Cur->IsHidden()) { Best = Cur; BestD = -1.f; }
 		}
 		if (!Best)
 		{
@@ -144,7 +148,8 @@ void UFPGBotPilotComponent::Replan()
 			{
 				// 팀전 탐지 (D-40) — 우리 레이더에 안 잡힌 적(스텔스)은 노리지 않습니다.
 				// 단, 방금(TEAM_RETALIATE_SEC) 나를 때린 적은 눈으로 보고 반격합니다.
-				const bool bHitMe = L->LastHitBy.Get() == E && Now - L->LastHitAt < Tune(TEXT("TEAM_RETALIATE_SEC"), 3.f);
+				const bool bHitMe = L->LastHitBy.Get() == E && Now - L->LastHitAt < RetaliateSec;
+				if (bRunner && !bHitMe) { continue; }
 				if (!bHitMe && !AFPGTeamMatchDirector::IsVisibleToTeam(this, Me->GetTeam(), E)) { continue; }
 				const float D = FVector::Dist(E->GetActorLocation(), Loc);
 				if (D < BestD) { BestD = D; Best = E; }
@@ -152,7 +157,7 @@ void UFPGBotPilotComponent::Replan()
 		}
 	}
 	// 팀 신호 (D-50) — 아군이 "공격" 으로 찍은 적은 거리와 관계없이 먼저 쫓습니다.
-	if (Now < SignalUntil && static_cast<EFPGSignal>(SignalKind) == EFPGSignal::Attack && !bFinalApproach)
+	if (Now < SignalUntil && static_cast<EFPGSignal>(SignalKind) == EFPGSignal::Attack && !bFinalApproach && !bRunner)
 	{
 		AFPGAircraftPawn* Marked = Cast<AFPGAircraftPawn>(SignalTarget.Get());
 		if (Marked && Marked->GetHealth() && !Marked->GetHealth()->IsDead() && !Marked->IsHidden() && !UFPGLoadoutComponent::AreAllies(Me, Marked))

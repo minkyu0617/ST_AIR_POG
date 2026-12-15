@@ -70,6 +70,7 @@ void UFPGRoomSubsystem::CreateLocalRoom(const FString& LocalId, const FString& N
 	LocalPlayerId = LocalId;
 	bInRoom = true;
 	BotSerial = 0;
+	SpectatorSerial = 0;
 
 	State.RoomName = FString::Printf(TEXT("%s 의 방"), *Nickname);
 	// 6자리 코드 (docs/08 §8.5 비밀방) — 오프라인에서는 표시만
@@ -102,6 +103,11 @@ void UFPGRoomSubsystem::LeaveRoom()
 const FFPGRoomPlayer* UFPGRoomSubsystem::FindPlayer(const FString& Id) const
 {
 	return State.Players.FindByPredicate([&Id](const FFPGRoomPlayer& P) { return P.Id == Id; });
+}
+
+const FFPGRoomSpectator* UFPGRoomSubsystem::FindSpectator(const FString& Id) const
+{
+	return State.Spectators.FindByPredicate([&Id](const FFPGRoomSpectator& S) { return S.Id == Id; });
 }
 
 int32 UFPGRoomSubsystem::NumBots() const
@@ -177,6 +183,8 @@ EFPGRoomReject UFPGRoomSubsystem::RequestChangeMode(const FString& Sender, FName
 	if (ModeId == State.ModeId)    { return EFPGRoomReject::None; }
 	const FName Before = State.ModeId;
 	State.ModeId = ModeId;
+	// 관전석은 팀전에만 (D-62) — 다른 모드로 바뀌면 관전하던 사람은 선수 자리로
+	if (ModeId != FPGTeamBattle::ModeId()) { ClearSpectatorsForMode(); }
 	// 팀 모드면 번갈아 배정 (자동 균등 배분 — docs/04 §4.6-6)
 	for (int32 i = 0; i < State.Players.Num(); ++i) { State.Players[i].Team = IsTeamMode(ModeId) ? i % 2 : 0; }
 	// 5:5 팀전 — 빈자리를 봇으로 채웁니다 (오프라인 방, D-37).
@@ -282,6 +290,130 @@ EFPGRoomReject UFPGRoomSubsystem::RequestCancelStart(const FString& Sender)
 	UpdateLock();
 	Changed();
 	return EFPGRoomReject::None;
+}
+
+// ── 관전 (D-62) ──────────────────────────────────────────
+
+void UFPGRoomSubsystem::SpectatorToast(FName Type, const FText& Title)
+{
+	FFPGRoomToast Toast;
+	Toast.Type = Type;
+	Toast.Title = Title;
+	Toast.Body = FText::Format(LOCTEXT("SpecCount", "관전석 {0}/{1}"), FText::AsNumber(State.Spectators.Num()), FText::AsNumber(MaxSpectators));
+	Toast.Color = ToastGrey;
+	OnToast.Broadcast(Toast);
+}
+
+EFPGRoomReject UFPGRoomSubsystem::RequestSpectate(const FString& Sender)
+{
+	if (!bInRoom)                                     { return EFPGRoomReject::NoRoom; }
+	if (State.Lock != EFPGRoomLock::Open)             { return EFPGRoomReject::Locked; }
+	if (State.ModeId != FPGTeamBattle::ModeId())      { return EFPGRoomReject::Unsupported; }
+	if (State.Spectators.Num() >= MaxSpectators)      { return EFPGRoomReject::Unsupported; }
+	const int32 Index = State.Players.IndexOfByPredicate([&Sender](const FFPGRoomPlayer& P) { return P.Id == Sender && !P.bBot; });
+	if (Index == INDEX_NONE)                          { return EFPGRoomReject::NoRoom; }
+	const FFPGRoomPlayer P = State.Players[Index];
+	FFPGRoomSpectator S;
+	S.Id = P.Id;
+	S.Nickname = P.Nickname;
+	S.AircraftId = P.AircraftId;
+	S.SquadronTag = P.SquadronTag;
+	S.EmblemCode = P.EmblemCode;
+	State.Spectators.Add(S);
+	State.Players.RemoveAt(Index);
+	// 빈 선수 자리는 같은 팀 봇으로 (다른 사람의 팀은 그대로 — AddBotInternal 이 인원이 적은 팀을 고름)
+	const int32 Size = GetTeamSize();
+	while (State.Players.Num() < Size * 2) { AddBotInternal(); }
+	SpectatorToast(TEXT("SPECTATE"), FText::Format(LOCTEXT("ToSpec", "{0} 님이 관전석으로 옮겼습니다"), FText::FromString(S.Nickname)));
+	UpdateLock();
+	Changed();
+	return EFPGRoomReject::None;
+}
+
+EFPGRoomReject UFPGRoomSubsystem::RequestPlay(const FString& Sender)
+{
+	if (!bInRoom)                                     { return EFPGRoomReject::NoRoom; }
+	if (State.Lock != EFPGRoomLock::Open)             { return EFPGRoomReject::Locked; }
+	const int32 SIndex = State.Spectators.IndexOfByPredicate([&Sender](const FFPGRoomSpectator& S) { return S.Id == Sender && !S.bBot; });
+	if (SIndex == INDEX_NONE)                         { return EFPGRoomReject::NoRoom; }
+	const bool bTeam = IsTeamMode(State.ModeId);
+	const int32 Cap = State.ModeId == FPGTeamBattle::ModeId() ? GetTeamSize() * 2 : MaxPlayers;
+	int32 Seat = State.Players.Num();
+	int32 Team = bTeam ? (CountTeam(0) <= CountTeam(1) ? 0 : 1) : 0;
+	if (State.Players.Num() >= Cap)
+	{
+		// 자리가 가득 — 봇 하나를 내보내고 그 자리(팀)에 앉습니다. 사람만 가득이면 거부.
+		Seat = State.Players.FindLastByPredicate([](const FFPGRoomPlayer& P) { return P.bBot; });
+		if (Seat == INDEX_NONE)                       { return EFPGRoomReject::Unsupported; }
+		Team = State.Players[Seat].Team;
+		State.Players.RemoveAt(Seat);
+	}
+	const FFPGRoomSpectator S = State.Spectators[SIndex];
+	State.Spectators.RemoveAt(SIndex);
+	FFPGRoomPlayer P;
+	P.Id = S.Id;
+	P.Nickname = S.Nickname;
+	P.AircraftId = S.AircraftId.IsNone() ? FName(TEXT("AIRCRAFT_FALCON")) : S.AircraftId;
+	P.SquadronTag = S.SquadronTag;
+	P.EmblemCode = S.EmblemCode;
+	P.Team = Team;
+	State.Players.Insert(P, Seat);
+	SpectatorToast(TEXT("SPECTATE"), FText::Format(LOCTEXT("ToPlay", "{0} 님이 선수로 참가합니다"), FText::FromString(S.Nickname)));
+	UpdateLock();
+	Changed();
+	return EFPGRoomReject::None;
+}
+
+EFPGRoomReject UFPGRoomSubsystem::RequestAddSpectatorBot(const FString& Sender, uint32 Version)
+{
+	const EFPGRoomReject R = CheckSettingChange(Sender, Version);
+	if (R != EFPGRoomReject::None)                    { return R; }
+	if (State.ModeId != FPGTeamBattle::ModeId())      { return EFPGRoomReject::Unsupported; }
+	if (State.Spectators.Num() >= MaxSpectators)      { return EFPGRoomReject::Unsupported; }
+	FFPGRoomSpectator S;
+	S.Id = FString::Printf(TEXT("spec-%d"), ++SpectatorSerial);
+	S.Nickname = FString::Printf(TEXT("WATCH-%d"), SpectatorSerial);
+	S.bBot = true;
+	State.Spectators.Add(S);
+	SpectatorToast(TEXT("PLAYER_JOIN"), FText::Format(LOCTEXT("SpecJoin", "{0} 님이 관전석에 앉았습니다"), FText::FromString(S.Nickname)));
+	Changed();
+	return EFPGRoomReject::None;
+}
+
+EFPGRoomReject UFPGRoomSubsystem::RequestRemoveSpectatorBot(const FString& Sender, uint32 Version)
+{
+	const EFPGRoomReject R = CheckSettingChange(Sender, Version);
+	if (R != EFPGRoomReject::None) { return R; }
+	const int32 Index = State.Spectators.FindLastByPredicate([](const FFPGRoomSpectator& S) { return S.bBot; });
+	if (Index == INDEX_NONE)       { return EFPGRoomReject::Unsupported; }
+	const FString Name = State.Spectators[Index].Nickname;
+	State.Spectators.RemoveAt(Index);
+	SpectatorToast(TEXT("PLAYER_LEAVE"), FText::Format(LOCTEXT("SpecLeave", "{0} 님이 관전석을 떠났습니다"), FText::FromString(Name)));
+	Changed();
+	return EFPGRoomReject::None;
+}
+
+void UFPGRoomSubsystem::ClearSpectatorsForMode()
+{
+	TArray<FFPGRoomSpectator> Old = MoveTemp(State.Spectators);
+	State.Spectators.Reset();
+	for (const FFPGRoomSpectator& S : Old)
+	{
+		if (S.bBot) { continue; }
+		if (State.Players.Num() >= MaxPlayers)
+		{
+			const int32 Bot = State.Players.FindLastByPredicate([](const FFPGRoomPlayer& P) { return P.bBot; });
+			if (Bot == INDEX_NONE) { continue; }   // 사람만 10명 — M3 에서는 방에서 내보내야 함 (오프라인에서는 생길 수 없음)
+			State.Players.RemoveAt(Bot);
+		}
+		FFPGRoomPlayer P;
+		P.Id = S.Id;
+		P.Nickname = S.Nickname;
+		P.AircraftId = S.AircraftId.IsNone() ? FName(TEXT("AIRCRAFT_FALCON")) : S.AircraftId;
+		P.SquadronTag = S.SquadronTag;
+		P.EmblemCode = S.EmblemCode;
+		State.Players.Insert(P, 0);
+	}
 }
 
 void UFPGRoomSubsystem::ReturnToRoom()

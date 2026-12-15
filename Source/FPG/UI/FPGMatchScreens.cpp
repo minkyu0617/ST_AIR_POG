@@ -300,6 +300,7 @@ UWidget* UFPGPauseWidget::BuildControls()
 		{ LOCTEXT("K_Fire", "무기 · 아이템"), Keys.Fire.GetDisplayName(false) },
 		{ LOCTEXT("K_Item", "아이템 변경"),   Keys.CycleItem.GetDisplayName(false) },
 		{ LOCTEXT("K_Shop", "무기점 구매"),   LOCTEXT("KeyShop", "1 ~ 4") },
+		{ LOCTEXT("K_AllyView", "팀전 아군 시점 (0 닫기)"), LOCTEXT("KeyAllyView", "1 ~ 4") },
 		{ LOCTEXT("K_Offer", "기체 제안 수락"), EKeys::F.GetDisplayName(false) },
 		{ LOCTEXT("K_View", "시점 전환 (조종석 ↔ 추적)"), Keys.ToggleView.GetDisplayName(false) },
 	};

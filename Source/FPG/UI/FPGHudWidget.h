@@ -81,6 +81,8 @@ struct FFPGHudMate
 	float DistanceM = -1.f;
 	/** 관전 중인 기체 — 테두리 강조 */
 	bool bFocus = false;
+	/** 아군 시점 숫자 키 (D-63) — 1~4 면 칸 머리 왼쪽 위에 작은 키 번호, 0 이면 없음 */
+	int32 ViewKey = 0;
 };
 
 UCLASS()
@@ -131,10 +133,16 @@ public:
 		bMinimapFed = true;
 	}
 
+	/**
+	 * 관전자 (D-62) — 계기(고도·속도·HP·아이템)와 지도 방향을 이 기체 기준으로 그립니다. nullptr = 내 기체.
+	 * 팀전 관전 화면(UFPGTeamHudWidget)이 매 틱 넘깁니다.
+	 */
+	void SetViewPawnOverride(class AFPGAircraftPawn* InPawn) { ViewPawnOverride = InPawn; }
 	/** 왼쪽 아군 현황 (D-53). 팀전·시나리오 HUD 가 매 틱 다시 넣습니다 — 몇 프레임 넘게 안 들어오면 숨깁니다 (멈칫한 프레임에도 깜빡이지 않게 시간 대신 프레임 수). */
-	void SetTeamRoster(TArray<FFPGHudMate>&& InMates)
+	void SetTeamRoster(TArray<FFPGHudMate>&& InMates, const FString& InTitle = FString())
 	{
 		Roster = MoveTemp(InMates);
+		RosterTitle = InTitle;   // 비면 "아군" — 관전자(D-62)는 보고 있는 팀 이름
 		RosterFedFrame = GFrameCounter;
 	}
 	/** 기체에서 체력·손상 단계·거리(From 기준)를 읽어 채웁니다. 기체가 없으면 격추로. */
@@ -163,6 +171,10 @@ protected:
 		int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 
 private:
+	TWeakObjectPtr<class AFPGAircraftPawn> ViewPawnOverride;
+	/** 계기가 보여 줄 기체 — 관전 대상이 있으면 그 기체, 아니면 내 기체. */
+	APawn* GetHudPawn() const;
+
 	/** 매 프레임 액터 검색을 피하는 캐시 (UpdateItemHud) */
 	TWeakObjectPtr<class AFPGMatchDirector> CachedDirector;
 	TWeakObjectPtr<class AFPGPickupField> CachedField;
@@ -251,6 +263,7 @@ private:
 	FLinearColor MinimapSelfColor = FLinearColor::Transparent;
 	bool bMinimapFed = false;
 	TArray<FFPGHudMate> Roster;
+	FString RosterTitle;
 	uint64 RosterFedFrame = 0;
 
 	// 팀 신호 (D-50)

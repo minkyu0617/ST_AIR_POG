@@ -7,6 +7,12 @@
 //   판 사이  : DT_Mode.IntermissionSec 동안 대기 — 이때만 아이템을 바꿀 수 있습니다 (RequestSetItems).
 //   경기 끝  : 승리 팀 편대 비행 → VICTORY 폭죽 → 시상대 훈장 → 결과 화면(종료하기 · 스탯보기).
 //
+// 관전(D-62): 방에서 관전석에 앉았으면(또는 -FPGSpectate) 이 PC 의 기체는 숨겨 두고 경기에 넣지 않습니다.
+//             10기 모두 참가자이고, 카메라는 두 팀 기체를 돌려 봅니다 (←/→ 기체, ↑/↓ 팀).
+//             지도는 레드/블루 팀 색 · 스텔스 포함 전원 · 관전 대상이 가운데 (UFPGTeamHudWidget::FeedMinimap).
+// 아군 시점(D-63): 판 진행 중 숫자 키 1~4 = 아군 1~4번 시점. 살아 있으면 오른쪽 작은 창(AFPGAllyView),
+//             격추됐으면 화면 전체. 같은 키·0 = 창 닫기.
+//
 // 스탯(스탯보기 화면): 주행거리 · 딜 · 회피 · 방어 · 도움 · 처치 — FPGTeamBattle::FPlayerStats.
 // 🔴 P3 — 승패·스탯은 여기서만 정합니다. 화면(UFPGTeamHudWidget 등)은 읽기만 합니다.
 // 🔴 P5 — 수치는 DT_Mode(BattleTeam) · DT_CombatTuning(TEAM_*).
@@ -20,6 +26,7 @@
 #include "FPGTeamMatchDirector.generated.h"
 
 class AFPGAircraftPawn;
+class AFPGAllyView;
 class ACameraActor;
 class UStaticMeshComponent;
 
@@ -84,8 +91,25 @@ public:
 	int32 GetPlayerTeam() const { return Members.IsValidIndex(PlayerIndex) ? Members[PlayerIndex].Team : 0; }
 	/** 판이 끝난 이유 한 줄 (대기 화면 제목). */
 	const FText& GetRoundBanner() const { return RoundBanner; }
-	/** 관전 중인 아군 (내가 격추됐을 때). */
+	/** 관전 중인 기체 — 내가 격추됐을 때는 아군, 관전자면 두 팀 누구나. */
 	AFPGAircraftPawn* GetSpectateTarget() const { return SpectateTarget.Get(); }
+	/** 관전 대상의 참가자 번호 (없으면 −1). */
+	int32 GetSpectateIndex() const;
+	/** 이 PC 가 관전자인가 (D-62) — 참가자가 아니고 두 팀을 모두 봅니다. */
+	bool IsSpectator() const { return bSpectator; }
+	/** 관전 대상 바꾸기 (D-62) — Step ±1 = 살아 있는 다음/이전 기체, bSwitchTeam = 상대 팀 첫 기체. 관전자만. */
+	void CycleSpectate(int32 Step, bool bSwitchTeam = false);
+	/**
+	 * 아군 시점 번호표 (D-63) — 번호 n(1~4) 의 참가자 번호 = 결과[n-1]. 나를 뺀 같은 팀을 참가자 순서대로.
+	 * 경기 동안 바뀌지 않습니다 (격추된 아군도 자리 유지).
+	 */
+	TArray<int32> GetAllySlots() const;
+	/** 아군 시점 보기 (D-63). Slot 1~4. 살아 있으면 작은 창 열기/닫기, 격추됐으면 화면 전체를 그 아군으로. 못 하면 false. */
+	bool ViewAlly(int32 Slot);
+	/** 지금 창(또는 격추 후 화면)에 띄운 아군 번호 (없으면 0). */
+	int32 GetViewedAllySlot() const;
+	/** 방 관전석 인원 (나 포함, 오프라인 스텁은 가짜 관전자 포함). */
+	int32 GetSpectatorCount() const { return SpectatorCount; }
 	bool GetBase(int32 Team, FVector& OutCenter, double& OutRadius, FString& OutLabel) const;
 	FLinearColor GetTeamColor(int32 Team) const;
 	FText GetTeamName(int32 Team) const;
@@ -123,6 +147,12 @@ private:
 	void ProcessStatEvents();
 	void TrackMovementAndWarnings(float Now);
 	void UpdateSpectate();
+	void HandleSpectatorInput();
+	void HandleAllyViewInput();
+	void CloseAllyView();
+	void SetSpectateTarget(AFPGAircraftPawn* Target, float Blend);
+	/** 관전자 — 이 PC 의 기체를 경기 밖으로 (숨김 · 충돌 없음 · 정지). */
+	void ParkSpectatorPawn(AFPGAircraftPawn* Pawn);
 	void ApplyItems(FMember& M);
 	void SpawnTransform(int32 Team, int32 Slot, int32 TeamCount, FVector& OutLoc, FRotator& OutRot) const;
 	int32 IndexOf(const AActor* Pawn) const;
@@ -155,6 +185,7 @@ private:
 	TWeakObjectPtr<AFPGAircraftPawn> Player;
 	TWeakObjectPtr<AFPGAircraftPawn> SpectateTarget;
 	TWeakObjectPtr<ACameraActor> Camera;
+	TWeakObjectPtr<AFPGAllyView> AllyView;
 
 	struct FBase { FVector Center = FVector::ZeroVector; double Radius = 25000.0; double HalfHeight = 15000.0; FString Label; };
 	FBase Bases[FPGTeamBattle::NumTeams];
@@ -169,6 +200,12 @@ private:
 	int32 TeamSize = 5;
 	int32 StartItemCount = 2;
 	bool bTestMode = false;
+	bool bSpectator = false;
+	int32 SpectatorCount = 0;
+	float NextTestCycle = 0.f;
+	float SpecShotAt = 0.f;
+	/** 아군 시점 창 테스트 (D-63) — 창을 연 시각 */
+	float AllyTestAt = 0.f;
 	FText RoundBanner;
 	FString MapId;
 	int32 SeenEvents = 0;

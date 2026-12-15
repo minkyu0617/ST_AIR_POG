@@ -127,7 +127,8 @@ void UFPGLobbyWidget::BuildTree()
 	// 팀전 출격 준비 = 전투기 선택 화면 (D-37 · D-40) — 방이 Selecting 이면 뷰포트 위에 화면 전체로 띄웁니다 (NativeTick).
 	// 홈 메뉴의 탐색 줄·조종사 카드까지 덮어야 해서 이 페이지 안이 아니라 뷰포트에 올립니다. 이 자리는 빈 칸.
 	TeamSelect = CreateWidget<UFPGTeamSelectWidget>(this, UFPGTeamSelectWidget::StaticClass());
-	StateSwitcher->AddChild(T->ConstructWidget<USpacer>());
+	// 관전자(D-62)는 선택 화면 대신 이 자리에서 두 팀이 고르는 상황을 봅니다.
+	StateSwitcher->AddChild(BuildSpectatorWait());
 	{
 		UCanvasPanelSlot* S = Root->AddChildToCanvas(StateSwitcher);
 		S->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
@@ -197,9 +198,12 @@ UWidget* UFPGLobbyWidget::BuildRoom()
 		Name->AddChildToVerticalBox(MakeDynText([this]()
 		{
 			const UFPGRoomSubsystem* R = Room();
-			return R ? FText::Format(LOCTEXT("CodeLine", "코드 {0}  ·  {1}/{2}명  ·  오프라인 연습 방 (M3 전)"),
-				FText::FromString(R->GetState().Code), FText::AsNumber(R->GetState().Players.Num()), FText::AsNumber(UFPGRoomSubsystem::MaxPlayers))
+			if (!R) { return FText::GetEmpty(); }
+			const FText Spec = R->GetState().ModeId == FPGTeamBattle::ModeId()
+				? FText::Format(LOCTEXT("CodeSpec", "  ·  관전 {0}/{1}"), FText::AsNumber(R->GetState().Spectators.Num()), FText::AsNumber(UFPGRoomSubsystem::MaxSpectators))
 				: FText::GetEmpty();
+			return FText::Format(LOCTEXT("CodeLine", "코드 {0}  ·  {1}/{2}명{3}  ·  오프라인 연습 방 (M3 전)"),
+				FText::FromString(R->GetState().Code), FText::AsNumber(R->GetState().Players.Num()), FText::AsNumber(UFPGRoomSubsystem::MaxPlayers), Spec);
 		}, Font(20.f), InkSub()));
 		UHorizontalBoxSlot* NS = H->AddChildToHorizontalBox(Name);
 		NS->SetPadding(FMargin(20.f, 0.f, 0.f, 0.f));
@@ -318,6 +322,12 @@ UWidget* UFPGLobbyWidget::BuildRoom()
 		S->SetVerticalAlignment(VAlign_Top);
 	}
 
+	// ── 관전석 (D-62) — 팀전에만, 최대 4명 ──
+	{
+		SpectatorRow = BuildSpectatorRow();
+		V->AddChildToVerticalBox(SpectatorRow)->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
+	}
+
 	// ── 아래: 봇 · 준비 · 시작 ──
 	{
 		UHorizontalBox* H = T->ConstructWidget<UHorizontalBox>();
@@ -338,6 +348,7 @@ UWidget* UFPGLobbyWidget::BuildRoom()
 			if (!R) { return FText::GetEmpty(); }
 			const FFPGRoomState& S = R->GetState();
 			if (S.Lock == EFPGRoomLock::Starting) { return FText::Format(LOCTEXT("HintStarting", "{0}초 후 시작…"), FText::AsNumber(FMath::CeilToInt(S.StartIn))); }
+			if (R->IsLocalSpectator()) { return LOCTEXT("HintSpectator", "관전석에 있습니다 — 선수 전원이 준비하면 출격 준비 뒤 경기를 관전합니다"); }
 			if (!UFPGRoomSubsystem::IsModeLaunchable(S.ModeId)) { return LOCTEXT("HintMode", "이 모드는 아직 규칙이 없어 시작할 수 없습니다 (전투 · 개인전만 가능)"); }
 			if (S.Players.Num() < 2) { return LOCTEXT("HintMin", "최소 2명이 있어야 시작합니다"); }
 			if (S.ModeId == FPGTeamBattle::ModeId())
@@ -360,6 +371,7 @@ UWidget* UFPGLobbyWidget::BuildRoom()
 		{
 			const UFPGRoomSubsystem* R = Room();
 			const FFPGRoomPlayer* Me = R ? R->FindPlayer(R->GetLocalId()) : nullptr;
+			if (R && R->IsLocalSpectator()) { return LOCTEXT("ReadySpec", "관전 중"); }
 			return (Me && Me->bReady) ? LOCTEXT("Unready", "준비 해제") : LOCTEXT("Ready", "준 비");
 		}, Font(28.f, "Bold"), Ink());
 		ReadyLabel->SetJustification(ETextJustify::Center);
@@ -373,7 +385,7 @@ UWidget* UFPGLobbyWidget::BuildRoom()
 			const UFPGRoomSubsystem* R = Room();
 			const FFPGRoomPlayer* Me = R ? R->FindPlayer(R->GetLocalId()) : nullptr;
 			return Me && Me->bReady;
-		}, [this]() { const UFPGRoomSubsystem* R = Room(); return R && R->GetState().Lock != EFPGRoomLock::Starting; },
+		}, [this]() { const UFPGRoomSubsystem* R = Room(); return R && R->GetState().Lock != EFPGRoomLock::Starting && !R->IsLocalSpectator(); },
 			EButtonKind::Normal, FMargin(28.f, 14.f)), 220.f, 0.f))->SetPadding(FMargin(0.f, 0.f, 12.f, 0.f));
 
 		// 게임 시작 / 취소 (방장)
@@ -444,6 +456,104 @@ UWidget* UFPGLobbyWidget::BuildPlayerRow(int32 SeatIndex)
 	Row.Root = Plate;
 	Rows.Add(Row);
 	return Plate;
+}
+
+UWidget* UFPGLobbyWidget::BuildSpectatorRow()
+{
+	UWidgetTree* T = WidgetTree;
+	UHorizontalBox* H = T->ConstructWidget<UHorizontalBox>();
+	H->AddChildToHorizontalBox(Sized(T, MakeDynText([this]()
+	{
+		const UFPGRoomSubsystem* R = Room();
+		return FText::Format(LOCTEXT("SpecHead", "관전석 {0}/{1}"), FText::AsNumber(R ? R->GetState().Spectators.Num() : 0), FText::AsNumber(UFPGRoomSubsystem::MaxSpectators));
+	}, Font(20.f, "Bold"), InkSub()), 130.f, 0.f))->SetVerticalAlignment(VAlign_Center);
+	for (int32 i = 0; i < UFPGRoomSubsystem::MaxSpectators; ++i)
+	{
+		UTextBlock* Name = MakeDynText([this, i]()
+		{
+			const UFPGRoomSubsystem* R = Room();
+			if (!R || !R->GetState().Spectators.IsValidIndex(i)) { return LOCTEXT("SpecEmpty", "빈 관전석"); }
+			const FFPGRoomSpectator& S = R->GetState().Spectators[i];
+			const bool bHost = S.Id == R->GetState().HostId;
+			return FText::FromString(FString::Printf(TEXT("%s%s%s"), bHost ? TEXT("♛ ") : TEXT(""), *S.Nickname, S.Id == R->GetLocalId() ? TEXT(" (나)") : TEXT("")));
+		}, Font(20.f, "Bold"), Ink());
+		Name->SetJustification(ETextJustify::Center);
+		UBorder* Seat = MakePlate(T, Name, FMargin(12.f, 8.f), PlateDeep());
+		SpectatorSeats.Add(Seat);
+		UHorizontalBoxSlot* HS = H->AddChildToHorizontalBox(Seat);
+		HS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		HS->SetPadding(FMargin(0.f, 0.f, 8.f, 0.f));
+	}
+	// 나: 관전하기 ↔ 선수로 참가
+	UTextBlock* Toggle = MakeDynText([this]()
+	{
+		const UFPGRoomSubsystem* R = Room();
+		return (R && R->IsLocalSpectator()) ? LOCTEXT("SpecPlay", "선수로 참가") : LOCTEXT("SpecGo", "관전하기");
+	}, Font(22.f, "Bold"), Ink());
+	Toggle->SetJustification(ETextJustify::Center);
+	H->AddChildToHorizontalBox(Sized(T, MakeButton(Toggle, [this]()
+	{
+		UFPGRoomSubsystem* R = Room();
+		if (!R) { return; }
+		if (R->IsLocalSpectator()) { R->RequestPlay(R->GetLocalId()); }
+		else { R->RequestSpectate(R->GetLocalId()); }
+	}, [this]() { const UFPGRoomSubsystem* R = Room(); return R && R->IsLocalSpectator(); }, [this]()
+	{
+		const UFPGRoomSubsystem* R = Room();
+		if (!R || R->GetState().Lock != EFPGRoomLock::Open) { return false; }
+		return R->IsLocalSpectator() || R->GetState().Spectators.Num() < UFPGRoomSubsystem::MaxSpectators;
+	}, EButtonKind::Normal, FMargin(16.f, 8.f)), 170.f, 0.f))->SetPadding(FMargin(4.f, 0.f, 8.f, 0.f));
+	// 방장: 가짜 관전자 넣기·빼기 (오프라인 스텁 — M3 에서는 실제 입장)
+	H->AddChildToHorizontalBox(MakeTextButton(LOCTEXT("SpecAdd", "＋"), [this]()
+	{
+		if (UFPGRoomSubsystem* R = Room()) { R->RequestAddSpectatorBot(R->GetLocalId(), R->GetState().SettingsVersion); }
+	}, EButtonKind::Normal, 22.f, [this]() { const UFPGRoomSubsystem* R = Room(); return CanEditSettings() && R->GetState().Spectators.Num() < UFPGRoomSubsystem::MaxSpectators; }))
+		->SetPadding(FMargin(0.f, 0.f, 6.f, 0.f));
+	H->AddChildToHorizontalBox(MakeTextButton(LOCTEXT("SpecRemove", "－"), [this]()
+	{
+		if (UFPGRoomSubsystem* R = Room()) { R->RequestRemoveSpectatorBot(R->GetLocalId(), R->GetState().SettingsVersion); }
+	}, EButtonKind::Normal, 22.f, [this]()
+	{
+		const UFPGRoomSubsystem* R = Room();
+		return CanEditSettings() && R->GetState().Spectators.ContainsByPredicate([](const FFPGRoomSpectator& S) { return S.bBot; });
+	}));
+	return H;
+}
+
+UWidget* UFPGLobbyWidget::BuildSpectatorWait()
+{
+	// 관전자의 출격 준비 시간 (D-62) — 선택 화면 대신 두 팀이 고르는 상황만 봅니다.
+	UWidgetTree* T = WidgetTree;
+	UVerticalBox* V = T->ConstructWidget<UVerticalBox>();
+	V->AddChildToVerticalBox(MakeText(T, LOCTEXT("SpecWaitTitle", "관전 — 출격 준비 중"), Font(44.f, "Bold"), Ink()));
+	V->AddChildToVerticalBox(MakeDynText([this]()
+	{
+		const UFPGRoomSubsystem* R = Room();
+		return R ? FText::Format(LOCTEXT("SpecWaitSub", "선수들이 조종사 · 전투기 · 아이템을 고르고 있습니다 — {0}초 뒤 경기를 관전합니다"),
+			FText::AsNumber(FMath::CeilToInt(R->GetState().SelectIn))) : FText::GetEmpty();
+	}, Font(22.f), InkSub()))->SetPadding(FMargin(0.f, 2.f, 0.f, 20.f));
+	UHorizontalBox* Cols = T->ConstructWidget<UHorizontalBox>();
+	for (int32 Team = 0; Team < 2; ++Team)
+	{
+		UTextBlock* List = MakeDynText([this, Team]()
+		{
+			const UFPGRoomSubsystem* R = Room();
+			if (!R) { return FText::GetEmpty(); }
+			FString S = TeamLabel(this, Team).ToString() + TEXT("\n");
+			for (const FFPGRoomPlayer& P : R->GetState().Players)
+			{
+				if (P.Team != Team) { continue; }
+				S += FString::Printf(TEXT("\n%s  %s  %s"), P.bPicked ? TEXT("✔") : TEXT("…"), *P.Nickname, *AircraftName(P.AircraftId).ToString());
+			}
+			return FText::FromString(S);
+		}, Font(24.f, "Bold"), Ink());
+		List->SetColorAndOpacity(FSlateColor(TeamColor(this, Team)));
+		UHorizontalBoxSlot* CS = Cols->AddChildToHorizontalBox(MakePlate(T, List, FMargin(24.f, 16.f), PlateDeep(), 12.f, TeamColor(this, Team), 1.5f));
+		CS->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		CS->SetPadding(FMargin(0.f, 0.f, Team == 0 ? 16.f : 0.f, 0.f));
+	}
+	V->AddChildToVerticalBox(Cols);
+	return V;
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -567,12 +677,23 @@ void UFPGLobbyWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	Super::NativeTick(MyGeometry, InDeltaTime);
 	const UFPGRoomSubsystem* R = Room();
 	const bool bSelecting = R && R->IsInRoom() && R->GetState().Lock == EFPGRoomLock::Selecting;
+	const bool bPicker = bSelecting && !R->IsLocalSpectator();   // 관전자는 고를 것이 없음 (D-62)
 	if (StateSwitcher) { StateSwitcher->SetActiveWidgetIndex(bSelecting ? 2 : (R && R->IsInRoom() ? 1 : 0)); }
 	if (TeamSelect)
 	{
-		TeamSelect->SetActive(bSelecting);
-		if (bSelecting && !TeamSelect->IsInViewport()) { TeamSelect->AddToViewport(50); }
-		else if (!bSelecting && TeamSelect->IsInViewport()) { TeamSelect->RemoveFromParent(); }
+		TeamSelect->SetActive(bPicker);
+		if (bPicker && !TeamSelect->IsInViewport()) { TeamSelect->AddToViewport(50); }
+		else if (!bPicker && TeamSelect->IsInViewport()) { TeamSelect->RemoveFromParent(); }
+	}
+	// 관전석 줄 — 팀전 방에서만
+	if (SpectatorRow)
+	{
+		const bool bTeamBattle = R && R->IsInRoom() && R->GetState().ModeId == FPGTeamBattle::ModeId();
+		SpectatorRow->SetVisibility(bTeamBattle ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+		for (int32 i = 0; i < SpectatorSeats.Num(); ++i)
+		{
+			if (SpectatorSeats[i]) { SpectatorSeats[i]->SetRenderOpacity(R && R->GetState().Spectators.IsValidIndex(i) ? 1.f : 0.45f); }
+		}
 	}
 
 	// 맵 색 띠
