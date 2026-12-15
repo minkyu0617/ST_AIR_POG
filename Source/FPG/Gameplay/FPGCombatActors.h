@@ -12,6 +12,16 @@ class AFPGAircraftPawn;
 class UMaterialInstanceDynamic;
 class UStaticMeshComponent;
 
+/** 사실적 공중 폭발 종류 (D-67). */
+enum class EFPGBlast : uint8
+{
+	Warhead,   // 미사일·로켓 탄두가 기체 옆에서
+	Dud,       // 빗나가 수명이 다한 탄 — 작게
+	Flak,      // 근접 폭발탄(이지스) — 검은 대공포 연기
+	Aircraft,  // 기체 격추
+	Big,       // 광역 폭발(헤일스톰)
+};
+
 /** 짧게 보였다 사라지는 시각 효과 — 빔 · 섬광 · 폭발 구. 판정 없음. */
 UCLASS(NotPlaceable)
 class FPG_API AFPGFx : public AActor
@@ -31,6 +41,28 @@ public:
 	/** 크기 그대로 머물다 끝 0.3 초에 옅어지는 반투명 구 — 차폐 필드 (D-54). */
 	static AFPGFx* Bubble(UWorld* World, const FVector& C, float Diameter, const FLinearColor& Color, float Life);
 
+	/** 불덩이 (D-67) — 흰노랑 속불 → 주황 → 그을음으로 식으며 커짐. */
+	static AFPGFx* Fireball(UWorld* World, const FVector& C, float Diameter, float Life, float Heat = 8.f);
+	/** 뭉게 연기 (D-67) — StartScale 에서 Diameter 까지 퍼지며 옅어짐. Color.A = 진하기. */
+	static AFPGFx* Smoke(UWorld* World, const FVector& C, float Diameter, const FLinearColor& Color, float Life, float StartScale = 0.35f);
+	/** A→B 로 길게 이어진 연기 (D-67) — 미사일·플레어 연기 꼬리가 점선처럼 끊기지 않게. */
+	static AFPGFx* SmokeStreak(UWorld* World, const FVector& A, const FVector& B, float Diameter, const FLinearColor& Color, float Life, float StartScale = 0.35f);
+	/** 불티 (D-67) — 속도 방향으로 늘어난 빛 조각, 떨어지며 식음. */
+	static AFPGFx* Spark(UWorld* World, const FVector& C, const FVector& Velocity, float Length, const FLinearColor& Glow, float Life);
+	/** 파편 (D-67) — 검은 금속 조각이 돌며 떨어짐. bBurning 이면 불·연기 꼬리. */
+	static AFPGFx* Debris(UWorld* World, const FVector& C, const FVector& Velocity, float Size, bool bBurning, float Life);
+	/** 플레어 한 발 (D-67) — 눈부신 점 + 흰 연기 꼬리 + 빛. */
+	static AFPGFx* Flare(UWorld* World, const FVector& C, const FVector& Velocity, float Life);
+	/** 사실적 공중 폭발 묶음 (D-67) — 섬광·빛·불덩이·연기·불티·파편. Inherit = 터진 물체 속도(cm/s). */
+	static void Blast(UWorld* World, const FVector& C, EFPGBlast Kind, const FVector& Inherit = FVector::ZeroVector, float Scale = 1.f);
+	/** 기체 격추 폭발 — 기체 속도를 이어받음 (D-67). */
+	static void BlastAircraft(AActor* Victim);
+
+	/** 점광원 (D-67) — 수명 동안 줄어듦(플레어는 깜빡임). Intensity 칸델라, Radius cm. */
+	void AddLight(const FLinearColor& Color, float Intensity, float Radius);
+	/** 꼬리 (D-67) — Interval 마다 지나온 길에 연기(+작은 불) 를 남김. */
+	void SetTrail(float Interval, const FLinearColor& SmokeColor, float SmokeDiameter, float SmokeLife, float FireDiameter = 0.f);
+
 	/** 날아감 (cm/s) + 아래로 떨어짐 (cm/s²) — 예광탄·플레어 (D-54). */
 	void SetDrift(const FVector& InVelocity, float InGravity) { Drift = InVelocity; Gravity = InGravity; }
 	/** 크기를 줄이지 않고 그대로 두다 사라짐. */
@@ -40,6 +72,24 @@ public:
 
 private:
 	void Init(int32 Shape, const FLinearColor& Color, bool bGlass, float Life, bool bGrow);
+	/** 불덩이·연기·불티·파편·빛·꼬리 (D-67). 처리했으면 true. */
+	bool TickRealistic(float DeltaSeconds, float T);
+
+	enum class EMode : uint8 { Basic, Fireball, Smoke, Spark, Debris };
+	EMode Mode = EMode::Basic;
+	float StartScale = 0.35f;
+	float Heat = 8.f;
+	bool bStreak = false;
+	FRotator Spin = FRotator::ZeroRotator;
+	UPROPERTY() TObjectPtr<class UPointLightComponent> Light;
+	float LightBase = 0.f;
+	float TrailEvery = 0.f;
+	float TrailClock = 0.f;
+	float TrailDia = 0.f;
+	float TrailLife = 0.f;
+	float TrailFire = 0.f;
+	FLinearColor TrailColor = FLinearColor::Gray;
+	FVector TrailLast = FVector::ZeroVector;
 
 	FVector Drift = FVector::ZeroVector;
 	float Gravity = 0.f;
@@ -108,6 +158,7 @@ private:
 	/** 연기 꼬리 (D-54) */
 	bool bMissileTrail = false;
 	float NextTrail = 0.f;
+	FVector TrailLast = FVector::ZeroVector;
 };
 
 /** 기뢰 — 뒤로 떨어뜨려 공중에 머묾. */

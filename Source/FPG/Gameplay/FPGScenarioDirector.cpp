@@ -730,7 +730,7 @@ void AFPGScenarioDirector::HandleDeath(int32 Index, AActor* Killer)
 		// 플레이어 — 연출만 하고 액터는 남겨 둡니다 (부활)
 		++Deaths;
 		--Lives;
-		AFPGFx::Flash(GetWorld(), Victim->GetActorLocation(), 4000.f, FPGItemVisuals::Hex(TEXT("FFB35C")) * 12.f, 0.8f);
+		AFPGFx::BlastAircraft(Victim);   // 격추 폭발 (D-67)
 		Victim->SetActorHiddenInGame(true);
 		Victim->SetActorEnableCollision(false);
 		if (Lives <= 0) { Finish(false, LOCTEXT("LoseShotDown", "격추")); return; }
@@ -750,8 +750,7 @@ void AFPGScenarioDirector::RemoveActor(int32 Index, bool bExplode)
 	if (!P) { return; }
 	if (bExplode)
 	{
-		AFPGFx::Flash(GetWorld(), P->GetActorLocation(), 4000.f, FPGItemVisuals::Hex(TEXT("FFB35C")) * 12.f, 0.8f);
-		AFPGFx::Burst(GetWorld(), P->GetActorLocation(), 9000.f, FLinearColor(0.3f, 0.3f, 0.32f, 0.6f), 2.5f);
+		AFPGFx::BlastAircraft(P);   // 격추 폭발 (D-67) — 불덩이·검은 연기·불타는 파편
 	}
 	P->SetActorHiddenInGame(true);
 	P->SetActorEnableCollision(false);

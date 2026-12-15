@@ -76,6 +76,8 @@ private:
 	void BeginHudShot();
 	/** -FPGViewShot (D-57) — 추적·조종석 시점을 같은 자리에서 촬영(평비행·롤·조준경·격추·부활)하고 종료. */
 	void BeginViewShot();
+	/** -FPGFxShot (D-67) — 아이템 사용·폭발 효과만 가까이서 차례로 촬영하고 종료 (HUD 없음). */
+	void BeginFxShot();
 	void BeginBattle();
 	void Step(float Delay, TFunction<void()> Fn);
 	void RunNextStep();

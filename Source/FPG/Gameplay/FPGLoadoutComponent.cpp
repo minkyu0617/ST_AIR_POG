@@ -601,7 +601,16 @@ void UFPGLoadoutComponent::FireGun(const FFPGItemRow& Row)
 	}
 	if (Hit)
 	{
-		AFPGFx::Flash(GetWorld(), Start + Dir * HitDist, 700.f, FPGItemVisuals::Hex(TEXT("FFB35C")) * 16.f, 0.12f);
+		// D-67: 작은 섬광 + 사방으로 튀는 불티 + 회색 연기 한 줌
+		const FVector HitAt = Start + Dir * HitDist;
+		const FVector HitVel = Hit ? (Cast<AFPGAircraftPawn>(Hit) && Cast<AFPGAircraftPawn>(Hit)->GetFlightMovement() ? Cast<AFPGAircraftPawn>(Hit)->GetFlightMovement()->GetStateSnapshot().Velocity : FVector::ZeroVector) : FVector::ZeroVector;
+		AFPGFx::Flash(GetWorld(), HitAt, 380.f, FPGItemVisuals::Hex(TEXT("FFE2A8")) * 24.f, 0.06f);
+		for (int32 i = 0; i < 5; ++i)
+		{
+			const FVector D = (FMath::VRand() - Dir * 0.6f).GetSafeNormal();
+			AFPGFx::Spark(GetWorld(), HitAt, HitVel + D * FMath::FRandRange(4000.f, 9000.f), FMath::FRandRange(150.f, 320.f), FLinearColor(1.f, 0.65f, 0.3f) * 25.f, FMath::FRandRange(0.2f, 0.45f));
+		}
+		if (AFPGFx* S = AFPGFx::Smoke(GetWorld(), HitAt, 500.f, FLinearColor(0.3f, 0.29f, 0.28f, 0.6f), 1.2f, 0.3f)) { S->SetDrift(HitVel * 0.8f, 0.f); }
 	}
 }
 
@@ -802,12 +811,8 @@ void UFPGLoadoutComponent::UseFlare(const FFPGItemRow& Row)
 	{
 		const float Side = (i % 2 == 0) ? 1.f : -1.f;
 		const FVector Out = Me->GetActorRightVector() * Side * FMath::FRandRange(1500.f, 3600.f) - Me->GetActorUpVector() * FMath::FRandRange(400.f, 1400.f);
-		if (AFPGFx* F = AFPGFx::Flash(GetWorld(), Me->GetActorLocation() - Me->GetActorForwardVector() * 600.f, 520.f,
-			FPGItemVisuals::Hex(TEXT("FFB35C")) * 18.f, 1.4f + 0.08f * i))
-		{
-			F->SetDrift(MyVel * 0.55f + Out, 1800.f);
-			F->SetHold();
-		}
+		// D-67: 눈부신 마그네슘 점 + 흰 연기 꼬리 + 빛 (AFPGFx::Flare)
+		AFPGFx::Flare(GetWorld(), Me->GetActorLocation() - Me->GetActorForwardVector() * 600.f, MyVel * 0.55f + Out, 2.2f + 0.08f * i);
 	}
 	if (UFPGMatchStats* S = UFPGMatchStats::Get(this))
 	{
