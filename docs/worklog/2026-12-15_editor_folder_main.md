@@ -32,3 +32,8 @@
 - 빌드 · 테스트 44개 통과 · `run_match.ps1 -FxShot -Map MAP_SEOUL` 13장 · `run_match.ps1 -Team -TeamSize 3 -TeamRole ROLE_VANGUARD` 3:3 경기 끝까지 확인.
 - 작업 폴더 `D:\FPG_wt_fx`, `D:\FPG_wt_teambots` 삭제.
 - 남은 것: 큰 전투에서 폭발 효과 프레임 확인, 왼쪽 위 역할 카드가 속도 수치와 겹침(뱅가드처럼 설명이 긴 역할).
+
+## 추가 — 에디터를 열 때 뜨는 임포트 창
+- 에디터가 `Content/` 안의 새 원본 파일(폰트 TTF 2 · 문자열 CSV 1 · 스플래시 그림 3)을 발견해 "변경사항 6개, 임포트하시겠습니까?"를 띄움.
+- 게임은 폰트(`FPGLoadingWidget.cpp` DisplayFont)와 CSV(`FPGUiKit.cpp` Internal_LocTableFromFile)를 **파일로 직접 읽으므로 임포트가 필요 없음**. 폰트를 임포트해도 해는 없고 쓰이지 않는 에셋만 생김. CSV 는 DataTable 로 만들지 말고 취소.
+- 창을 없애려면 에디터 개인 설정 → 로딩 & 저장 → 자동 리임포트 → "콘텐츠 디렉터리 모니터링"(Monitor Content Directories) 끄기. 이 프로젝트의 에셋은 `Tools/` 스크립트로 임포트하므로 꺼도 됨.
