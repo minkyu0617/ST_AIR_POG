@@ -138,6 +138,9 @@ private:
 	// ── 그리기 ──
 	void PaintBackground(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
 	void PaintTerrain(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+	/** 작전 격자 이름 — 위쪽 띠 A·B·C, 왼쪽 띠 1·2·3 (D-71) */
+	void PaintGridRuler(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+	FString SectorName(const FVector& W) const;
 	void PaintRadar(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
 	void PaintMarks(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
 	void PaintPanels(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
