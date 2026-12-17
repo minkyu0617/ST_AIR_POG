@@ -135,7 +135,7 @@ py Tools/validate_data.py
 
 | Kind | Shape | 쓰는 열 |
 |---|---|---|
-| `Meta` (맵당 1개) | — | `Points`=원점 px, `Width`=m/px 배율, `Height`=면 격자(m), `Count`=시드, `Color`=바닥색 |
+| `Meta` (맵당 1개) | — | `Points`=원점 px(월드 0,0)와 둘째 점 캔버스 크기 px(생략 가능), `Width`=m/px 배율, `Height`=면 격자(m), `Count`=시드, `Color`=바닥색 |
 | `Area` | `Polygon` / `Ellipse`(`중심;반지름` px) / `River` | `Width`=강폭(m), `Color`. `Count>0`이면 **건물 금지 구역**(공원·호수) |
 | `Cluster` | `Box` / `Sphere` / `Cylinder` | 점 1개=원(`Width`=반경 m), 점 3개 이상=다각형. `Count`=개수, `Altitude`~`Height`=높이 범위(m) |
 | `Cluster` | `Asteroid` (우주, D-36) | 점 3개 이상 다각형 띠. `Width`=최대 지름(m), `Altitude`~`Height`=고도 범위(m), `Count`=개수. **충돌 있음**(보이지 않는 구) |
@@ -149,6 +149,9 @@ py Tools/validate_data.py
 | `Zone` | `Boundary`(전투 공역) / `Fog` / `Dust` / `Thermal` 등 | `Width`=지름 |
 | `Zone` | `Space` (맵당 1개면 **우주 맵**, D-36) | 대기·구름·안개 끔, 지면 대신 Z=0 보이지 않는 충돌판. `Width`=별 껍질 거리(m, 최소 50 km), `Count`=별 수(>0), `Height`=항성 원반 지름(m), `Color`=별빛 |
 | `Zone` | `Nebula` / `Planet` / `Wreck` (우주) | Nebula: `Width`=크기, `Altitude`=중심 고도, `Count`=덩어리 수 · Planet: `Width`=지름, `Height`>0이면 고리 바깥 지름, `Altitude`=중심 고도, `Count`=고리 기울기(°) · Wreck: `Width`=지름, `Altitude` (충돌 없음) |
+| `Label` (D-69) | `District` / `Town` / `Water` / `Peak` / `Sight` / `Park` / `Road`(점 2개) / `Bridge` | 전체 지도 지명(한글 가능). `Count`=중요도 0~3. 이 행이 있는 맵만 실제 지도 모양 배경을 씀 |
+
+> 2026-12-15 (D-69): 6개 맵의 행은 `py Tools/gen_city_layouts.py` 가 다시 씁니다. 손으로 고치면 다음 실행 때 사라지므로 스크립트를 고치십시오. `Boundary` 의 `Height` 가 0 이면 경계 기둥을 세우지 않습니다.
 
 **맵 성립 규칙** (`FPG.World.MapLayout.Data` 테스트): Meta 1개 · Start 1개 · Finish(레이스) 또는 Boundary(전투) 필수 · POI는 L2.
 

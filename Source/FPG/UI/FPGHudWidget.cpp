@@ -2,6 +2,7 @@
 
 #include "UI/FPGHudStyle.h"
 #include "UI/FPGHudPaint.h"
+#include "UI/FPGRoleMarks.h"
 #include "UI/FPGSignalPaint.h"
 #include "Core/Audio/FPGSounds.h"
 #include "Blueprint/WidgetLayoutLibrary.h"
@@ -767,6 +768,7 @@ int32 UFPGHudWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Allott
 	const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements,
 	int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
+	if (bMapOpen) { return LayerId; }   // 전체 지도와 겹치지 않게 (D-69)
 	int32 Layer = Super::NativePaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 
 	if (bCachedCritical) { PaintCriticalFrame(AllottedGeometry, OutDrawElements, ++Layer); }
@@ -788,6 +790,20 @@ int32 UFPGHudWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Allott
 	Layer += 8;
 	PaintSignals(AllottedGeometry, OutDrawElements, Layer);
 	return Layer + 8;
+}
+
+void UFPGHudWidget::SetMapOpen(bool bOpen)
+{
+	bMapOpen = bOpen;
+	// 텍스트·판·슬롯은 UMG 자식이라 따로 숨깁니다. 이 위젯의 틱은 계속 돌아 값(경고·레이더 표식)은 갱신됩니다.
+	if (WidgetTree && WidgetTree->RootWidget) { WidgetTree->RootWidget->SetVisibility(bOpen ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible); }
+}
+
+FString UFPGHudWidget::GetWarningText(FLinearColor& OutColor) const
+{
+	if (!WarnText || !WarnPlate || WarnPlate->GetVisibility() == ESlateVisibility::Collapsed) { return FString(); }
+	OutColor = WarnText->GetColorAndOpacity().GetSpecifiedColor();
+	return WarnText->GetText().ToString();
 }
 
 void UFPGHudWidget::PaintAttitude(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const
@@ -915,6 +931,11 @@ void UFPGHudWidget::PaintMinimap(const FGeometry& Geo, FSlateWindowElementList& 
 		case FFPGMinimapMark::EKind::Ally:
 		case FFPGMinimapMark::EKind::Enemy:
 		{
+			if (Mk.Role.Role != EFPGMarkRole::None)   // 역할 마크 (D-70)
+			{
+				FPGRoleMarks::Mark(Out, Layer + 2, Geo, C, (Mk.Kind == FFPGMinimapMark::EKind::Enemy ? 0.88f : 1.f) * (bEdge ? 0.8f : 1.f), Mk.Role, Mk.Color, MapRot + Mk.YawDeg, PaintTime);
+				break;
+			}
 			const float Rot = MapRot + Mk.YawDeg;
 			auto B = [&](float X, float Y) { return C + Rotate(FVector2f(X, Y), Rot); };
 			const bool bAlly = Mk.Kind == FFPGMinimapMark::EKind::Ally;
@@ -930,6 +951,20 @@ void UFPGHudWidget::PaintMinimap(const FGeometry& Geo, FSlateWindowElementList& 
 		case FFPGMinimapMark::EKind::TargetBase:
 		{
 			const float Pulse = Mk.Kind == FFPGMinimapMark::EKind::TargetBase ? 0.6f + 0.4f * FMath::Abs(FMath::Sin(PaintTime * 3.f)) : 1.f;
+			if (MinimapSelfRole.Role != EFPGMarkRole::None)   // 본부 = 성채, 목표 본부는 파동 + 도는 점선 (D-70)
+			{
+				const bool bTarget = Mk.Kind == FFPGMinimapMark::EKind::TargetBase;
+				const float S = bEdge ? 0.8f : 1.f;
+				FPGRoleMarks::Dot(Out, Layer + 2, Geo, C, 14.f * S, FPGRoleMarks::DarkColor(0.7f));
+				FPGRoleMarks::Castle(Out, Layer + 3, Geo, C + FVector2f(0.f, 1.f), 0.9f * S, Mk.Color, FPGRoleMarks::DarkColor());
+				if (bTarget)
+				{
+					FPGRoleMarks::DashRing(Out, Layer + 3, Geo, C, 16.f * S, Mk.Color, 2.f, PaintTime * 0.8f);
+					const float T = FMath::Frac(PaintTime * 0.7f);
+					Circle(Out, Layer + 3, Geo, C, (16.f + 8.f * T) * S, Mk.Color.CopyWithNewOpacity(1.f - T), 1.5f, 28);
+				}
+				break;
+			}
 			const FLinearColor Col(Mk.Color.R, Mk.Color.G, Mk.Color.B, Pulse);
 			Circle(Out, Layer + 2, Geo, C, bEdge ? 8.f : 11.f, Col, 3.f, 20);
 			if (Mk.Kind == FFPGMinimapMark::EKind::TargetBase)
@@ -956,6 +991,11 @@ void UFPGHudWidget::PaintMinimap(const FGeometry& Geo, FSlateWindowElementList& 
 		FPGSignalPaint::Marker(Out, Layer + 2, Geo, M + Rotate(P, MapRot), 11.f, V.Signal.Kind, V.Signal.Color, FMath::Clamp(Left, 0.25f, 1.f));
 	}
 
+	if (MinimapSelfRole.Role != EFPGMarkRole::None)
+	{
+		FPGRoleMarks::Mark(Out, Layer + 7, Geo, M, 1.f, MinimapSelfRole, MinimapSelfColor, ArrowRot, PaintTime, true);
+		return;
+	}
 	const FLinearColor SelfCol = MinimapSelfColor.A > 0.f ? MinimapSelfColor : Ink();
 	Poly(Out, Layer + 3, Geo, { A(0, -16), A(12, 12), A(0, 6), A(-12, 12), A(0, -16) }, SelfCol, 3.f);
 }

@@ -356,6 +356,7 @@ void AFPGTeamMatchDirector::UpdateVisibility()
 	//   일반: 우리 팀 살아 있는 기체 중 하나라도 자기 DetectRange 안에 적이 있으면 팀 전체가 봄.
 	//   Partial(선봉): 일반 탐지에 안 잡힘 — 우리 정찰기(SeesPartialStealth) 범위 안이거나 우리 거점 RevealNearEnemyBase 안이면 드러남.
 	//   Full(암살): 어떤 탐지에도 안 잡힘.
+	const double IdentifyCm = Tune(this, TEXT("TEAM_MARK_IDENTIFY_M"), 2000.f) * M;
 	for (int32 T = 0; T < FPGTeamBattle::NumTeams; ++T)
 	{
 		TArray<FPGTeamBattle::FDetectObserver> Obs;
@@ -365,12 +366,30 @@ void AFPGTeamMatchDirector::UpdateVisibility()
 			if (O.Team == T && O.bAlive && OP) { Obs.Add({ OP->GetActorLocation(), O.DetectRangeCm, O.bSeesPartialStealth }); }
 		}
 		Visible[T].Init(false, Members.Num());
+		Identified[T].Init(false, Members.Num());
+		InSight[T].Init(false, Members.Num());
 		for (int32 i = 0; i < Members.Num(); ++i)
 		{
 			const FMember& E = Members[i];
 			const AFPGAircraftPawn* EP = E.Pawn.Get();
 			if (E.Team == T || !EP || !E.bAlive) { Visible[T][i] = E.Team == T; continue; }
 			Visible[T][i] = FPGTeamBattle::CanTeamDetect({ EP->GetActorLocation(), E.Stealth, E.RevealNearEnemyBaseCm }, Obs, Bases[T].Center);
+			if (!Visible[T][i]) { continue; }
+			// 역할 식별 (D-70) — 가장 가까운 우리 편이 식별 거리 안이면 역할을, 가린 것이 없으면 방향까지 압니다
+			const AFPGAircraftPawn* Near = nullptr;
+			double Best = FMath::Square(IdentifyCm);
+			for (const FMember& O : Members)
+			{
+				const AFPGAircraftPawn* OP = O.Pawn.Get();
+				if (O.Team != T || !O.bAlive || !OP) { continue; }
+				const double D2 = FVector::DistSquared(OP->GetActorLocation(), EP->GetActorLocation());
+				if (D2 < Best) { Best = D2; Near = OP; }
+			}
+			if (!Near) { continue; }
+			Identified[T][i] = true;
+			FCollisionQueryParams Q(SCENE_QUERY_STAT(FPGMarkSight), false, Near);
+			Q.AddIgnoredActor(EP);
+			InSight[T][i] = !GetWorld()->LineTraceTestByChannel(Near->GetActorLocation(), EP->GetActorLocation(), ECC_Visibility, Q);
 		}
 	}
 }
@@ -853,6 +872,26 @@ void AFPGTeamMatchDirector::Tick(float DeltaSeconds)
 	TrackMovementAndWarnings(Now);
 	UpdateSpectate();
 	if (bRoles) { UpdateVisibility(); UpdateNameTags(); }
+
+	// 자동 시험 기록 (D-69) — 첫 접촉 시각과 그때까지의 평균 프레임
+	if (bTestMode && !bContactLogged)
+	{
+		++ContactFrames;
+		double Near = TNumericLimits<double>::Max();
+		for (const FMember& A : Members)
+		{
+			for (const FMember& B : Members)
+			{
+				if (A.Team == 0 && B.Team == 1 && A.bAlive && B.bAlive && A.Pawn.IsValid() && B.Pawn.IsValid()) { Near = FMath::Min(Near, FVector::Dist(A.Pawn->GetActorLocation(), B.Pawn->GetActorLocation())); }
+			}
+		}
+		if (Near < 3000.0 * M)
+		{
+			bContactLogged = true;
+			const float T = FMath::Max(0.01f, Now - PhaseStart);
+			UE_LOG(LogFPGTeam, Display, TEXT("CONTACT %s %.1fs after round start, avg %.1f fps, HQ gap %.1f km"), *MapId, T, ContactFrames / T, FVector::Dist2D(Bases[0].Center, Bases[1].Center) / (1000.0 * M));
+		}
+	}
 
 	// 거점 골인 — 살아 있는 기체가 상대 링 안으로
 	for (int32 i = 0; i < Members.Num(); ++i)

@@ -506,7 +506,15 @@ void AFPGAircraftPawn::FPGLoadMap(const FString& InMapId)
 	for (TFPGActorIterator<AFPGMapBlockout> It(World); It; ++It) { Blockout = *It; break; }
 	if (!Blockout)
 	{
-		Blockout = World->SpawnActor<AFPGMapBlockout>(FVector::ZeroVector, FRotator::ZeroRotator);
+		// 기본 맵(서울)을 먼저 지었다가 버리지 않도록 — 맵이 커져 몇 초씩 걸립니다 (D-69)
+		Blockout = World->SpawnActorDeferred<AFPGMapBlockout>(AFPGMapBlockout::StaticClass(), FTransform::Identity);
+		if (Blockout)
+		{
+			Blockout->SetMapId(FName(*InMapId));
+			Blockout->bDeferBuild = true;
+			Blockout->FinishSpawning(FTransform::Identity);
+			Blockout->bDeferBuild = false;
+		}
 	}
 	if (!Blockout) { return; }
 

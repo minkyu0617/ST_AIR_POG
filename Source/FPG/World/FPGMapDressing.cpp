@@ -219,6 +219,7 @@ void AFPGMapBlockout::DressCity(FRandomStream& Stream)
 				AddShape(CubeMesh, Lawn, ToWorld(In.GetCenter()) * M, OverlayZ - 0.3 * M, FVector(In.GetSize().X * M, In.GetSize().Y * M, 0.3 * M), GridYaw);
 			}
 			++Parks;
+			ParkBlocks.Add(Blk);   // 전체 지도에도 공원으로 (D-69)
 			const int32 N = Stream.RandRange(14, 26);
 			for (int32 i = 0; i < N; ++i)
 			{
@@ -305,9 +306,21 @@ bool AFPGMapBlockout::PlaceModelAt(const FBuildingModel& Model, const FVector2D&
 	for (const FBox2D& T : Taken) { if (T.Intersect(Gap)) { return false; } }
 	if (IsBlockedForScatter(Data.Frame.ToPx(WorldM * M), MetersToPx(HalfM.GetMax()))) { return false; }
 	Taken.Add(Gap);
+	OccupiedHeights.FindOrAdd(Blk).Add(float(Ext.Z * 2.0));
 	TGuardValue<uint8> G(CurrentKind, K(EKind::Facade));
 	AddShape(Model.Mesh, Color, WorldM * M, 0.0, Model.Mesh->GetBounds().BoxExtent * 2.0 * Scale, 90.0 * Quarter + FPGRoadGrid::Current().AngleDeg);
 	return true;
+}
+
+bool AFPGMapBlockout::SkipFarBlock(const FIntPoint& Blk, const FVector2D& WorldM) const
+{
+	// 전투는 두 본부를 잇는 축 둘레에서 벌어집니다. 축에서 4 km 까지는 전부, 12 km 밖은 12% 만 채웁니다 (아트·성능 값).
+	// 맵이 작으면(폭 25 km 이하) 예전처럼 전부 채웁니다.
+	if (Data.CanvasPx.X * Data.Frame.MetersPerPx <= 25000.0) { return false; }
+	if (FarAxis.Num() != 2) { return false; }
+	const double D = DistanceToPolyline(WorldM, FarAxis);
+	const double Keep = FMath::Lerp(1.0, 0.12, FMath::SmoothStep(4000.0, 12000.0, D));
+	return FPGRoadGrid::BlockHash(Blk, 37u) > Keep;
 }
 
 int32 AFPGMapBlockout::FillBlock(const FIntPoint& Blk, FRandomStream& Stream)
@@ -317,6 +330,7 @@ int32 AFPGMapBlockout::FillBlock(const FIntPoint& Blk, FRandomStream& Stream)
 	const FVector2D CPx = Data.Frame.ToPx(FPGRoadGrid::ToWorld(In.GetCenter()) * M);
 	if (CPx.X < 0.0 || CPx.Y < 0.0 || CPx.X > Data.CanvasPx.X || CPx.Y > Data.CanvasPx.Y) { return 0; }
 	if (SurfaceAt(CPx) != ESurface::Urban) { return 0; }
+	if (SkipFarBlock(Blk, FPGRoadGrid::ToWorld(In.GetCenter()))) { return 0; }
 
 	TArray<const FBuildingModel*> Shops, Apts;
 	// 가장자리 저층: 런던은 벽돌 테라스, 뉴욕은 브라운스톤 줄집 — 벽을 맞대고 이어짐 (D-26, 실제 사진 참고)

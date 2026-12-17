@@ -48,6 +48,24 @@ struct FFPGHudSlotView
 	FLinearColor GradeColor = FLinearColor::Transparent;
 };
 
+/** 지도 마크의 모양 = 전투 역할 (D-70). None = 역할 없는 모드 (삼각형). */
+enum class EFPGMarkRole : uint8 { None, Unknown, Sentinel, Wraith, Hailstorm, Vanguard, Aegis };
+
+/** 역할 마크의 상태 (D-70). 그리기는 UI/FPGRoleMarks.h. */
+struct FFPGRoleMarkState
+{
+	EFPGMarkRole Role = EFPGMarkRole::None;
+	/** 기수 방향을 아는가 (적은 우리 편이 눈으로 볼 때만) */
+	bool bHeading = true;
+	/** 우리 편 스텔스 기체 — 흐리게 + 점선 고리 */
+	bool bStealth = false;
+	/** 스텔스인데 드러난 적 — 파동 */
+	bool bRevealed = false;
+	bool bDead = false;
+	/** 특수 무기 충전 0~1, 음수 = 표시 안 함 */
+	float Recharge = -1.f;
+};
+
 /** 미니맵 표식 (팀전 아군·거점, D-37). 위치는 월드 cm. */
 struct FFPGMinimapMark
 {
@@ -60,6 +78,8 @@ struct FFPGMinimapMark
 	FString Label;
 	/** 범위 밖이면 테두리에 붙여 방향만 보여 줌 (거점). */
 	bool bClampToEdge = false;
+	/** 역할 마크 (D-70) — Role 이 None 이면 예전 삼각형 */
+	FFPGRoleMarkState Role;
 	/** 표식의 주인 (기체). 전체 지도에서 이 적에 "공격" 신호를 붙일 때 씁니다 (D-50). */
 	TWeakObjectPtr<AActor> Actor;
 };
@@ -124,8 +144,9 @@ public:
 	 * 미니맵 표식 (팀전 — 아군 위치·우리 거점·목표 거점). 매 틱 다시 넣습니다.
 	 * Self = 내 기체 위치, RangeM = 미니맵 반지름이 나타내는 거리, SelfColor = 내 화살표 색(투명이면 기본).
 	 */
-	void SetMinimapMarks(TArray<FFPGMinimapMark>&& InMarks, const FVector& Self, float RangeM, const FLinearColor& SelfColor)
+	void SetMinimapMarks(TArray<FFPGMinimapMark>&& InMarks, const FVector& Self, float RangeM, const FLinearColor& SelfColor, const FFPGRoleMarkState& SelfRole = FFPGRoleMarkState())
 	{
+		MinimapSelfRole = SelfRole;
 		MinimapMarks = MoveTemp(InMarks);
 		MinimapSelf = Self;
 		MinimapRangeM = FMath::Max(RangeM, 100.f);
@@ -152,7 +173,14 @@ public:
 	const TArray<FFPGMinimapMark>& GetMinimapMarks() const { return MinimapMarks; }
 	FVector GetMinimapSelf() const { return MinimapSelf; }
 	FLinearColor GetMinimapSelfColor() const { return MinimapSelfColor; }
+	const FFPGRoleMarkState& GetMinimapSelfRole() const { return MinimapSelfRole; }
 	float GetHeadingDeg() const { return CachedYawDeg; }
+	float GetSpeedKmh() const { return CachedSpeedKmh; }
+	float GetAltitudeM() const { return CachedAltitudeM; }
+	/** 전체 지도가 열린 동안 비행 HUD 를 그리지 않습니다 (D-69) — 값 갱신은 계속. 속도·고도·HP·경고는 지도가 대신 보여 줍니다. */
+	void SetMapOpen(bool bOpen);
+	/** 지금 떠 있는 경고 문구 (록온·조준 등). 없으면 빈 글자. */
+	FString GetWarningText(FLinearColor& OutColor) const;
 
 	// ── 팀 신호 (D-50) ──
 	/** 비행 중 신호 휠 (G 홀드). 마우스 움직임으로 방향을 고릅니다 — 비행 조작은 키보드라 마우스가 비어 있습니다. */
@@ -261,6 +289,7 @@ private:
 	FVector MinimapSelf = FVector::ZeroVector;
 	float MinimapRangeM = 4000.f;
 	FLinearColor MinimapSelfColor = FLinearColor::Transparent;
+	FFPGRoleMarkState MinimapSelfRole;
 	bool bMinimapFed = false;
 	TArray<FFPGHudMate> Roster;
 	FString RosterTitle;
@@ -306,6 +335,7 @@ private:
 	/** 이 기체로 출격한 시각 (PaintTime) — 키 안내를 옅게 할 때 씁니다. */
 	float SpawnedAt = 0.f;
 	bool bCachedCritical = false;
+	bool bMapOpen = false;
 	float PaintTime = 0.f;
 
 	// ── 전투 표시 (D-54) — NativeTick 에서 만들고 NativePaint 에서 읽기만 ──

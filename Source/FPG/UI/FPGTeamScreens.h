@@ -31,6 +31,8 @@ protected:
 private:
 	AFPGTeamMatchDirector* Director() const;
 	void FeedMinimap(AFPGTeamMatchDirector* D);
+	/** 지금 우리 지도에 떠 있는 적 (참가자 번호 → 역할을 아는가, D-70). 격추된 자리 표시에 씁니다. */
+	TMap<int32, bool> SeenEnemies;
 	/** 관전자 지도 (D-62) — 레드/블루 팀 색 · 스텔스 포함 전원 · 관전 대상이 가운데. */
 	void FeedSpectatorMinimap(AFPGTeamMatchDirector* D, class UFPGHudWidget* HudW);
 	void SyncIntermission(AFPGTeamMatchDirector* D);

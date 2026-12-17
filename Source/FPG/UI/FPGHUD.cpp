@@ -430,6 +430,7 @@ void AFPGHUD::ToggleFullMap()
 	FullMapWidget->SetVisibility(ESlateVisibility::Visible);
 	// 팀 HUD(5) 위, 일시정지(50)·결과(60) 아래
 	FullMapWidget->AddToViewport(30);
+	if (HudWidget) { HudWidget->SetMapOpen(true); }   // 비행 HUD 와 겹치지 않게 (D-69)
 	if (HudWidget && HudWidget->IsSignalWheelOpen()) { EFPGSignal Dummy; HudWidget->EndSignalWheel(Dummy); }
 
 	// 게임은 계속 (docs/03 C-4) — 키보드 비행 조작은 그대로 받고, 마우스는 지도가 씁니다.
@@ -447,6 +448,7 @@ void AFPGHUD::CloseFullMap()
 	if (!FullMapWidget) { return; }
 	FullMapWidget->RemoveFromParent();
 	FullMapWidget = nullptr;
+	if (HudWidget) { HudWidget->SetMapOpen(false); }
 	if (APlayerController* PC = GetOwningPlayerController())
 	{
 		PC->SetInputMode(FInputModeGameOnly());
@@ -576,20 +578,48 @@ bool AFPGHUD::TickMapShot()
 	switch (MapShotStep)
 	{
 	case 0: if (bLive && PC->GetPawn()) { Wait(6.0); ++MapShotStep; } break;
-	case 1: QuickSignal(EFPGSignal::Attack); Wait(0.7); ++MapShotStep; break;
-	case 2: QuickSignal(EFPGSignal::Ping); Wait(0.7); ++MapShotStep; break;
-	case 3: QuickSignal(EFPGSignal::Assist); Wait(1.2); ++MapShotStep; break;
+	case 1: if (!FParse::Param(FCommandLine::Get(), TEXT("FPGMapClean"))) { QuickSignal(EFPGSignal::Attack); } Wait(0.7); ++MapShotStep; break;
+	case 2: if (!FParse::Param(FCommandLine::Get(), TEXT("FPGMapClean"))) { QuickSignal(EFPGSignal::Ping); } Wait(0.7); ++MapShotStep; break;
+	case 3: if (!FParse::Param(FCommandLine::Get(), TEXT("FPGMapClean"))) { QuickSignal(EFPGSignal::Assist); } Wait(1.2); ++MapShotStep; break;
 	case 4: Report(TEXT("비행")); Shot(TEXT("1_flight_signals")); Wait(0.8); ++MapShotStep; break;
 	case 5: if (HudWidget) { HudWidget->BeginSignalWheel(); } Wait(0.8); ++MapShotStep; break;
 	case 6: Shot(TEXT("2_flight_wheel")); Wait(0.5); ++MapShotStep; break;
 	case 7: { EFPGSignal K; if (HudWidget) { HudWidget->EndSignalWheel(K); } ToggleFullMap(); Wait(1.2); ++MapShotStep; break; }
-	case 8: if (FullMapWidget) { FullMapWidget->QuickSignal(EFPGSignal::Danger); } Wait(0.7); ++MapShotStep; break;
-	case 9: if (FullMapWidget) { FullMapWidget->QuickSignal(EFPGSignal::OnMyWay); } Wait(1.0); ++MapShotStep; break;
+	case 8: if (FullMapWidget && !FParse::Param(FCommandLine::Get(), TEXT("FPGMapClean"))) { FullMapWidget->QuickSignal(EFPGSignal::Danger); } Wait(0.7); ++MapShotStep; break;
+	case 9: if (FullMapWidget && !FParse::Param(FCommandLine::Get(), TEXT("FPGMapClean"))) { FullMapWidget->QuickSignal(EFPGSignal::OnMyWay); } Wait(1.0); ++MapShotStep; break;
 	case 10: Report(TEXT("지도")); Shot(TEXT("3_fullmap")); Wait(0.8); ++MapShotStep; break;
-	case 11: if (FullMapWidget) { FullMapWidget->BeginKeyWheel(); } Wait(0.6); ++MapShotStep; break;
+	case 11: if (FullMapWidget && !FParse::Param(FCommandLine::Get(), TEXT("FPGMapClean"))) { FullMapWidget->BeginKeyWheel(); } Wait(0.6); ++MapShotStep; break;
 	case 12: Shot(TEXT("4_fullmap_wheel")); Wait(0.5); ++MapShotStep; break;
-	case 13: if (FullMapWidget) { FullMapWidget->EndKeyWheel(); } CloseFullMap(); Wait(4.0); ++MapShotStep; break;
-	case 14: Report(TEXT("4초 뒤")); Shot(TEXT("5_after")); Wait(0.5); ++MapShotStep; break;
+	case 13:   // 확대 장면 (D-69) — 시내 ×3, 한강·강남 ×7
+		if (FullMapWidget) { FullMapWidget->EndKeyWheel(); FullMapWidget->DebugSetView(3.0, FVector2D(60000.0, 60000.0)); }
+		Wait(2.0); ++MapShotStep; break;
+	case 14: Shot(TEXT("6_zoom3")); Wait(0.5); ++MapShotStep; break;
+	case 15: if (FullMapWidget) { FullMapWidget->DebugSetView(7.0, FVector2D(-80000.0, 330000.0)); } Wait(2.0); ++MapShotStep; break;
+	case 16: Shot(TEXT("7_zoom7")); Wait(0.5); ++MapShotStep; break;
+	case 17: CloseFullMap(); Wait(4.0); ++MapShotStep; break;
+	case 18: Report(TEXT("4초 뒤")); Shot(TEXT("5_after")); Wait(0.5); ++MapShotStep; break;
+	case 19:   // 역할 마크 장면 (D-70, `-FPGMapContact`) — 역할을 알아낸 적이 지도에 뜰 때까지 기다림
+	{
+		if (!FParse::Param(FCommandLine::Get(), TEXT("FPGMapContact"))) { MapShotStep = 99; break; }
+		if (!bLive) { MapShotStep = 99; break; }
+		bool bKnown = false;
+		if (HudWidget)
+		{
+			for (const FFPGMinimapMark& Mk : HudWidget->GetMinimapMarks()) { bKnown |= Mk.Kind == FFPGMinimapMark::EKind::Enemy && Mk.Role.Role != EFPGMarkRole::Unknown && !Mk.Role.bDead; }
+		}
+		if (bKnown) { Wait(1.0); ++MapShotStep; }
+		break;
+	}
+	case 20: Shot(TEXT("8_contact_hud")); Wait(0.4); ++MapShotStep; break;
+	case 21: case 24:
+		if (!IsFullMapOpen()) { ToggleFullMap(); }
+		Wait(0.5); ++MapShotStep; break;
+	case 22: case 25:
+		if (!IsFullMapOpen()) { --MapShotStep; break; }   // 피격으로 닫혔으면 다시
+		if (FullMapWidget && HudWidget) { FullMapWidget->DebugSetView(5.0, FVector2D(HudWidget->GetMinimapSelf())); }
+		Wait(1.2); ++MapShotStep; break;
+	case 23: Shot(TEXT("9_contact_map")); Wait(18.0); ++MapShotStep; break;
+	case 26: Shot(TEXT("10_later_map")); Wait(0.5); ++MapShotStep; break;
 	default:
 		MapShotStep = -1;
 		UE_LOG(LogTemp, Display, TEXT("FPGMapShot: 끝 (지도 열림=%d)"), IsFullMapOpen() ? 1 : 0);
