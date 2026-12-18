@@ -18,6 +18,8 @@ class UFPGScreenWidget;
 class UFPGTeamHudWidget;
 class UFPGTutorialWidget;
 class UFPGScenarioHudWidget;
+class UFPGChallengeHudWidget;
+class UFPGReplayHudWidget;
 class UFPGFullMapWidget;
 class UFPGCombatFeedWidget;
 enum class EFPGSignal : uint8;
@@ -37,6 +39,12 @@ public:
 
 	/** 시나리오 미션 화면 — 목표 · 무전 · 컷신 (AFPGScenarioDirector 가 미션을 시작할 때 부름, D-42). */
 	void ShowScenarioHud();
+
+	/** 챌린지 화면 — 생존 시간 · 격추 · 위협 단계 (AFPGChallengeDirector 가 시작할 때 부름, D-74). */
+	void ShowChallengeHud();
+
+	/** 리플레이 재생 화면 — 비행 HUD 를 숨기고 재생 막대·조작 안내 (AFPGReplayDirector, D-74). */
+	void ShowReplayHud();
 
 	/** ESC — 일시정지 메뉴 (docs/09 §9.1). 로딩 중·결과 화면에서는 무시합니다. */
 	void TogglePauseMenu();
@@ -104,6 +112,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UFPGTeamHudWidget> TeamHudWidget;
 	UPROPERTY(Transient) TObjectPtr<UFPGTutorialWidget> TutorialWidget;
 	UPROPERTY(Transient) TObjectPtr<UFPGScenarioHudWidget> ScenarioHudWidget;
+	UPROPERTY(Transient) TObjectPtr<UFPGChallengeHudWidget> ChallengeHudWidget;
+	UPROPERTY(Transient) TObjectPtr<UFPGReplayHudWidget> ReplayHudWidget;
 	UPROPERTY(Transient) TObjectPtr<UFPGFullMapWidget> FullMapWidget;
 	/** 전투 알림 (D-73) — 피해 숫자 · 내 격추/도움 · 킬 피드 · 연속 격추 알림 · 스코어보드(Tab). */
 	UPROPERTY(Transient) TObjectPtr<UFPGCombatFeedWidget> CombatFeedWidget;

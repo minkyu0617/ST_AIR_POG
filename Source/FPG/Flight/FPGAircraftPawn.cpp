@@ -1,4 +1,9 @@
 #include "Flight/FPGAircraftPawn.h"
+#include "Gameplay/FPGChallenge.h"
+#include "Gameplay/FPGChallengeDirector.h"
+#include "Gameplay/FPGReplayDirector.h"
+#include "Core/Services/FPGChallengeRecords.h"
+#include "Modes/FPGFrontEndGameMode.h"
 #include "Core/FPGActorIterator.h"
 
 #include "Camera/CameraComponent.h"
@@ -313,6 +318,42 @@ void AFPGAircraftPawn::StartAfterLoading(bool bFromCommandLineMap)
 					D->Destroy();
 					if (bScnTest) { FPlatformMisc::RequestExit(false, TEXT("FPGScenarioTest")); }   // 보고서 없음 = 실패
 				}
+			}
+		}
+		else if (PlayMode == FPGChallenge::ModeId() && !bIsBot)
+		{
+			// 챌린지 (D-74) — 목숨 1개 · 끝없는 적 · 생존 시간 기록 · 리플레이 녹화
+			bool bChlTest = false;
+#if !UE_BUILD_SHIPPING
+			bChlTest = FParse::Param(FCommandLine::Get(), TEXT("FPGChallengeTest"));
+#endif
+			UE_LOG(LogTemp, Log, TEXT("FPG: 챌린지 출격 — 기체 %s%s"), *AircraftId.ToString(), bChlTest ? TEXT(" (자동 테스트)") : TEXT(""));
+			FActorSpawnParameters P;
+			P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			if (AFPGChallengeDirector* D = GetWorld()->SpawnActor<AFPGChallengeDirector>(FVector::ZeroVector, FRotator::ZeroRotator, P))
+			{
+				D->StartChallenge(this, bChlTest);
+			}
+		}
+		else if (PlayMode == FPGChallenge::ReplayModeId() && !bIsBot)
+		{
+			// 챌린지 리플레이 (D-74) — `?FPGReplay=<파일 이름>` (Saved/Challenge/Replays/ 기준), 테스트는 `-FPGReplayFile=<전체 경로>`
+			FString Path = UGameplayStatics::ParseOption(GM->OptionsString, TEXT("FPGReplay"));
+			if (!Path.IsEmpty()) { Path = UFPGChallengeSubsystem::ReplayPath(Path); }
+			bool bRplTest = false;
+#if !UE_BUILD_SHIPPING
+			FParse::Value(FCommandLine::Get(), TEXT("FPGReplayFile="), Path);
+			bRplTest = FParse::Param(FCommandLine::Get(), TEXT("FPGReplayTest"));
+#endif
+			FActorSpawnParameters P;
+			P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			AFPGReplayDirector* D = GetWorld()->SpawnActor<AFPGReplayDirector>(FVector::ZeroVector, FRotator::ZeroRotator, P);
+			if (!D || !D->StartReplay(this, Path, bRplTest))
+			{
+				if (D) { D->Destroy(); }
+				UE_LOG(LogTemp, Warning, TEXT("FPG: 리플레이를 열 수 없어 홈으로 돌아갑니다 (%s)"), *Path);
+				if (bRplTest) { FPlatformMisc::RequestExit(false, TEXT("FPGReplayTest")); }
+				else { AFPGFrontEndGameMode::OpenChallengeHome(this); }
 			}
 		}
 		else if (PlayMode.StartsWith(TEXT("Battle")))

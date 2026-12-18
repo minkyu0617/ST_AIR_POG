@@ -5,6 +5,8 @@
 #include "Core/Services/FPGDataRegistry.h"
 #include "Core/Types/FPGDataRowTypes.h"
 #include "Gameplay/FPGScenario.h"
+#include "Gameplay/FPGChallenge.h"
+#include "Core/Services/FPGChallengeRecords.h"
 #include "UI/FPGMenuWidget.h"
 #include "UI/FPGTitleWidget.h"
 
@@ -75,6 +77,52 @@ void AFPGFrontEndGameMode::LaunchScenario(const UObject* WorldContext, FName Mis
 		Squadrons ? *Squadrons->BuildPlayUrlOptions() : TEXT("")));
 }
 
+void AFPGFrontEndGameMode::OpenChallengeHome(const UObject* WorldContext)
+{
+	UGameplayStatics::SetGamePaused(WorldContext, false);
+	UGameplayStatics::OpenLevel(WorldContext, FName(PlayLevel), /*bAbsolute=*/true,
+		FString::Printf(TEXT("game=%s?FPGHomePage=Challenge"), HomeGameModePath));
+}
+
+void AFPGFrontEndGameMode::LaunchChallenge(const UObject* WorldContext)
+{
+	// 맵은 하나로 고정 (순위 공정성, D-74), 기체·도색·부대는 프로필
+	FName Aircraft = TEXT("AIRCRAFT_FALCON");
+	FName Paint = TEXT("PAINT_DEFAULT");
+	if (const UFPGProfileSubsystem* Profiles = UFPGProfileSubsystem::Get(WorldContext))
+	{
+		if (Profiles->IsAircraftUnlocked(Profiles->GetProfile()->AircraftId)) { Aircraft = Profiles->GetProfile()->AircraftId; }
+		Paint = Profiles->GetPaint();
+	}
+	if (UFPGGameFlowSubsystem* Flow = UFPGGameFlowSubsystem::Get(WorldContext)) { Flow->bLaunchedFromLobby = false; }
+	const UFPGSquadronSubsystem* Squadrons = UFPGSquadronSubsystem::Get(WorldContext);
+	OpenMatch(WorldContext, FString::Printf(TEXT("game=%s?FPGPlayMode=%s?FPGPlayMap=%s?FPGPlayAircraft=%s?FPGPlayPaint=%s%s"),
+		PlayGameModePath, FPGChallenge::ModeId(), *UFPGChallengeSubsystem::ChallengeMapId().ToString(), *Aircraft.ToString(), *Paint.ToString(),
+		Squadrons ? *Squadrons->BuildPlayUrlOptions() : TEXT("")));
+}
+
+void AFPGFrontEndGameMode::LaunchReplay(const UObject* WorldContext, const FFPGChallengeRun& Run)
+{
+	UFPGChallengeSubsystem* Rec = UFPGChallengeSubsystem::Get(WorldContext);
+	if (!Rec) { return; }
+	// 서버 기록이면 먼저 받아 옵니다 (로컬 파일이면 바로). 받은 경로는 Saved/Challenge/Replays/ 기준 이름으로 넘깁니다.
+	TWeakObjectPtr<const UObject> WeakCtx(WorldContext);
+	const FName Map = Run.MapId.IsNone() ? UFPGChallengeSubsystem::ChallengeMapId() : Run.MapId;
+	const FName Aircraft = Run.AircraftId.IsNone() ? FName(TEXT("AIRCRAFT_FALCON")) : Run.AircraftId;
+	Rec->Backend().FetchReplay(Run, [WeakCtx, Map, Aircraft](const FString& LocalPath)
+	{
+		if (!WeakCtx.IsValid() || LocalPath.IsEmpty())
+		{
+			UE_LOG(LogTemp, Warning, TEXT("FPG: 리플레이 파일을 찾지 못했습니다"));
+			return;
+		}
+		FString Rel = LocalPath;
+		FPaths::MakePathRelativeTo(Rel, *(UFPGChallengeSubsystem::ReplayDir() / TEXT("")));
+		OpenMatch(WeakCtx.Get(), FString::Printf(TEXT("game=%s?FPGPlayMode=%s?FPGPlayMap=%s?FPGPlayAircraft=%s?FPGReplay=%s"),
+			PlayGameModePath, FPGChallenge::ReplayModeId(), *Map.ToString(), *Aircraft.ToString(), *Rel));
+	});
+}
+
 void AFPGFrontEndGameMode::LaunchMatch(const UObject* WorldContext)
 {
 	FString Options = FString::Printf(TEXT("game=%s"), PlayGameModePath);
@@ -139,13 +187,15 @@ void AFPGFrontEndPlayerController::BeginPlay()
 	const FString Options = GM ? GM->OptionsString : FString();
 	const FString HomePage = UGameplayStatics::ParseOption(Options, TEXT("FPGHomePage"));
 	const bool bToScenario = HomePage == TEXT("Scenario");
-	const bool bToLobby = HomePage == TEXT("Lobby") || bToScenario;   // 둘 다 타이틀을 건너뜀
+	const bool bToChallenge = HomePage == TEXT("Challenge");
+	const bool bToLobby = HomePage == TEXT("Lobby") || bToScenario || bToChallenge;   // 모두 타이틀을 건너뜀
 
 	Menu = CreateWidget<UFPGMenuWidget>(this, UFPGMenuWidget::StaticClass(), TEXT("FPGHome"));
 	if (Menu)
 	{
 		Menu->AddToViewport(10);
 		if (bToScenario) { Menu->OpenScenario(); }
+		else if (bToChallenge) { Menu->OpenChallenge(); }
 		else if (bToLobby) { Menu->OpenLobby(); }
 	}
 
@@ -300,7 +350,7 @@ void AFPGFrontEndPlayerController::TakeNextShot()
 		TEXT("5_env_graphics"), TEXT("6_env_sound"), TEXT("7_env_controls"),
 		TEXT("8_lobby"), TEXT("9_lobby_ready"), TEXT("10_practice"), TEXT("11_pilot_select"), TEXT("12_pilot_squadron"),
 		TEXT("13_lobby_team_select"), TEXT("14_lobby_team_select_role"), TEXT("15_scenario"), TEXT("16_scenario_faction"), TEXT("17_scenario_eagles"),
-		TEXT("18_play_team") };
+		TEXT("18_play_team"), TEXT("19_solo_challenge"), TEXT("20_solo_challenge_alltime") };
 	constexpr int32 NumShots = static_cast<int32>(UE_ARRAY_COUNT(Names));
 
 	const int32 Index = ShotStep / 2;

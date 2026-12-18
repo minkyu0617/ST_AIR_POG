@@ -19,6 +19,7 @@
 class UFPGMenuWidget;
 class UFPGTitleWidget;
 class UFPGLobbyWidget;
+struct FFPGChallengeRun;
 
 /**
  * 프로세스 동안 유지되는 화면 흐름 표시 (레벨이 바뀌어도 남음).
@@ -56,6 +57,15 @@ public:
 
 	/** 홈 화면의 시나리오 페이지로 돌아갑니다 (시나리오 결과의 "시나리오로", D-42). */
 	static void OpenScenarioHome(const UObject* WorldContext);
+
+	/** 홈 화면의 개인 모드 → 챌린지 탭으로 (챌린지 결과의 "순위표", D-74). */
+	static void OpenChallengeHome(const UObject* WorldContext);
+
+	/** 챌린지 출격 — 맵은 [FPG.Challenge] Map 하나로 고정, 기체·도색·부대는 프로필 (D-74). */
+	static void LaunchChallenge(const UObject* WorldContext);
+
+	/** 챌린지 리플레이 보기 — 서버 기록이면 먼저 받아 온 뒤 같은 맵을 열고 재생 (D-74). */
+	static void LaunchReplay(const UObject* WorldContext, const FFPGChallengeRun& Run);
 
 	/** 시나리오 미션 출격 — 맵은 DT_Scenario.MapId, 기체·도색·부대는 프로필 (D-42). */
 	static void LaunchScenario(const UObject* WorldContext, FName MissionId);

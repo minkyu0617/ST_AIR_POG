@@ -34,6 +34,9 @@ public class FPG : ModuleRules
 		// 절차적 메시(기체·코인) — UStaticMesh::BuildFromMeshDescriptions (Core/Visual/FPGMeshBuilder)
 		PrivateDependencyModuleNames.AddRange(new string[] { "MeshDescription", "StaticMeshDescription" });
 
+		// 챌린지 순위 자체 서버 연동 (D-74, Core/Services/FPGChallengeHttpBackend) — ServerUrl 이 비어 있으면 쓰지 않습니다.
+		PrivateDependencyModuleNames.AddRange(new string[] { "HTTP", "Json" });
+
 		// 멀티플레이는 M3입니다. M1은 싱글 전용이므로 아직 켜지 않습니다. → docs/16 §16.17
 		// 켤 때는 FPG.uproject의 Plugins에 OnlineSubsystemSteam도 함께 추가해야 합니다.
 		// PrivateDependencyModuleNames.AddRange(new string[] { "OnlineSubsystem", "OnlineSubsystemUtils" });

@@ -164,3 +164,7 @@ py Tools/validate_data.py
 아이템별 피해·탄수·쿨다운·사거리는 계속 DT_Item 이 기준입니다. 같은 값을 두 표에 두지 마십시오.
 
 DT_Economy 에 추가된 행: `CREDIT_PER_COIN`, `COIN_*`, `BOX_*` — 코인·랜덤박스 (docs/06 §6.9).
+
+`CHL_*` — 챌린지 모드 (D-74, docs/23 §2): 위협 곡선(동시 적 `CHL_START_ALIVE`→`CHL_MAX_ALIVE`, `CHL_RAMP_SEC` 마다 +1 ·
+적 체력 `CHL_START_HP_PCT`+`CHL_HP_PCT_PER_MIN`/분, 상한 `CHL_MAX_HP_PCT` · 생성 간격 `CHL_START_GAP_SEC`−`CHL_GAP_CUT_PER_MIN`/분, 하한 `CHL_MIN_GAP_SEC`)
+· 에이스 `CHL_ACE_EVERY_SEC`·`CHL_ACE_HP_MULT` · 보급 `CHL_ITEM_EVERY_KILLS` · 리플레이 표본 `CHL_REPLAY_HZ` · 순위 기간 기준 시간대 `CHL_PERIOD_UTC_OFFSET_H`(9 = 한국 시간).

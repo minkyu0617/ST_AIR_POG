@@ -1,5 +1,6 @@
 #include "UI/FPGMenuWidget.h"
 #include "UI/FPGScenarioScreens.h"
+#include "UI/FPGChallengeScreens.h"
 
 #include "UI/FPGHudStyle.h"
 #include "UI/FPGUiKit.h"
@@ -459,8 +460,7 @@ void UFPGMenuWidget::BuildTree()
 		PageSwitcher->AddChild(BuildEnvPage());
 		Lobby = CreateWidget<UFPGLobbyWidget>(this, UFPGLobbyWidget::StaticClass());
 		PageSwitcher->AddChild(Lobby);
-		ScenarioPage = CreateWidget<UFPGScenarioMenuWidget>(this, UFPGScenarioMenuWidget::StaticClass());
-		PageSwitcher->AddChild(ScenarioPage);
+		PageSwitcher->AddChild(BuildSoloPage());
 		UCanvasPanelSlot* S = Root->AddChildToCanvas(MakeGlass(T, PageSwitcher, FMargin(40.f, 32.f, 40.f, 36.f), Select()));
 		S->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
 		S->SetOffsets(FMargin(ContentLeft, Edge, Edge, Edge));
@@ -674,7 +674,7 @@ UWidget* UFPGMenuWidget::BuildNav()
 	struct FNav { FText Label; FText Hint; EPage Page; };
 	const FNav Items[] = {
 		{ LOCTEXT("Nav_Play", "출격"),       LOCTEXT("NavHint_Play", "모드 · 맵 선택"),         EPage::Play },
-		{ LOCTEXT("Nav_Scenario", "시나리오"), LOCTEXT("NavHint_Scenario", "주인공 잭 · 13 Episodes"), EPage::Scenario },
+		{ LOCTEXT("Nav_Solo", "개인 모드"), LOCTEXT("NavHint_Solo", "시나리오 · 챌린지"), EPage::Scenario },
 		{ LOCTEXT("Nav_Lobby", "멀티플레이"), LOCTEXT("NavHint_Lobby", "방 목록 · 방 로비"),     EPage::Lobby },
 		{ LOCTEXT("Nav_Pilot", "개인 설정"), LOCTEXT("NavHint_Pilot", "프로필 · 조종사 · 기체 · 로드아웃"), EPage::Pilot },
 		{ LOCTEXT("Nav_Env", "환경 설정"),   LOCTEXT("NavHint_Env", "그래픽 · 사운드 · 조작"),   EPage::Env },
@@ -944,6 +944,22 @@ UWidget* UFPGMenuWidget::BuildPlayPage()
 		Bottom->AddChildToHorizontalBox(LaunchCol)->SetVerticalAlignment(VAlign_Bottom);
 	}
 	V->AddChildToVerticalBox(Bottom);
+	return V;
+}
+
+// ── 개인 모드 (D-74) — 시나리오 | 챌린지 ─────────────────────
+
+UWidget* UFPGMenuWidget::BuildSoloPage()
+{
+	UWidgetTree* T = WidgetTree;
+	UVerticalBox* V = T->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("SoloPage"));
+	V->AddChildToVerticalBox(MakeTabs({ LOCTEXT("Tab_Scenario", "시나리오"), LOCTEXT("Tab_Challenge", "챌린지 · 명예의 전당") }, &SoloTab));
+	SoloSwitcher = T->ConstructWidget<UWidgetSwitcher>();
+	ScenarioPage = CreateWidget<UFPGScenarioMenuWidget>(this, UFPGScenarioMenuWidget::StaticClass());
+	SoloSwitcher->AddChild(ScenarioPage);
+	ChallengePage = CreateWidget<UFPGChallengeMenuWidget>(this, UFPGChallengeMenuWidget::StaticClass());
+	SoloSwitcher->AddChild(ChallengePage);
+	V->AddChildToVerticalBox(SoloSwitcher)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	return V;
 }
 
@@ -1918,6 +1934,7 @@ void UFPGMenuWidget::Refresh()
 	if (PageSwitcher)  { PageSwitcher->SetActiveWidgetIndex(static_cast<int32>(Page)); }
 	if (PilotSwitcher) { PilotSwitcher->SetActiveWidgetIndex(PilotTab); }
 	if (EnvSwitcher)   { EnvSwitcher->SetActiveWidgetIndex(EnvTab); }
+	if (SoloSwitcher)  { SoloSwitcher->SetActiveWidgetIndex(SoloTab); }
 	SyncPilotStudio();
 
 	for (FDynText& D : DynTexts) { if (D.Widget && D.Get) { D.Widget->SetText(D.Get()); } }
@@ -2013,6 +2030,7 @@ void UFPGMenuWidget::ShowPageForCapture(int32 Index)
 		// 로비 페이지가 접히면 NativeTick 이 돌지 않아 덮개가 남습니다 — 직접 걷습니다.
 		if (Lobby && Lobby->GetTeamSelect() && Lobby->GetTeamSelect()->IsInViewport()) { Lobby->GetTeamSelect()->RemoveFromParent(); }
 		Page = EPage::Scenario;
+		SoloTab = 0;
 		// 소속 부대 (D-44) — 촬영은 세이브를 건드리지 않게 메모리에서만 HAWKS
 		if (UFPGProfileSubsystem* P = UFPGProfileSubsystem::Get(this)) { P->GetProfile()->ScenarioFaction = TEXT("HAWKS"); }
 		if (ScenarioPage) { ScenarioPage->SetFactionPickerForCapture(false); }
@@ -2020,12 +2038,14 @@ void UFPGMenuWidget::ShowPageForCapture(int32 Index)
 	else if (Index == 15)
 	{
 		Page = EPage::Scenario;   // 지원 부대 선택 화면
+		SoloTab = 0;
 		if (ScenarioPage) { ScenarioPage->SetFactionPickerForCapture(true); }
 	}
 	else if (Index == 16)
 	{
 		// EAGLES 를 고른 모습 — 브리핑 문구·라이벌이 HAWKS 로 바뀜 (메모리에서만)
 		Page = EPage::Scenario;
+		SoloTab = 0;
 		if (UFPGProfileSubsystem* P = UFPGProfileSubsystem::Get(this)) { P->GetProfile()->ScenarioFaction = TEXT("EAGLES"); }
 		if (ScenarioPage) { ScenarioPage->SetFactionPickerForCapture(false); ScenarioPage->SelectMission(TEXT("SC_A1_M1")); }
 	}
@@ -2040,6 +2060,13 @@ void UFPGMenuWidget::ShowPageForCapture(int32 Index)
 			P->GetProfile()->TeamBattleSize = 3;
 			P->GetProfile()->TeamBattleRole = TEXT("ROLE_VANGUARD");
 		}
+	}
+	else if (Index == 18 || Index == 19)
+	{
+		// 개인 모드 → 챌린지 탭 (D-74) — 18 주간 순위표 · 19 전체 기간
+		Page = EPage::Scenario;
+		SoloTab = 1;
+		if (ChallengePage) { ChallengePage->SetPeriodForCapture(Index == 18 ? FPGChallenge::EPeriod::Week : FPGChallenge::EPeriod::AllTime); }
 	}
 	else if (Index == 12)
 	{
@@ -2085,6 +2112,14 @@ void UFPGMenuWidget::ShowPageForCapture(int32 Index)
 void UFPGMenuWidget::OpenScenario()
 {
 	Page = EPage::Scenario;
+	SoloTab = 0;
+	Refresh();
+}
+
+void UFPGMenuWidget::OpenChallenge()
+{
+	Page = EPage::Scenario;
+	SoloTab = 1;
 	Refresh();
 }
 

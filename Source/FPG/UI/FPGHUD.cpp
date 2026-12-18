@@ -18,6 +18,8 @@
 #include "Gameplay/FPGTeamMatchDirector.h"
 #include "Gameplay/FPGScenarioDirector.h"
 #include "UI/FPGScenarioScreens.h"
+#include "UI/FPGChallengeScreens.h"
+#include "Gameplay/FPGChallengeDirector.h"
 #include "Core/Services/FPGProfileSubsystem.h"
 #include "Modes/FPGFrontEndGameMode.h"
 #include "Items/FPGItemPhotoBooth.h"
@@ -138,6 +140,25 @@ void AFPGHUD::ShowScenarioHud()
 	if (ScenarioHudWidget) { ScenarioHudWidget->AddToViewport(5); }
 }
 
+void AFPGHUD::ShowChallengeHud()
+{
+	APlayerController* PC = GetOwningPlayerController();
+	if (ChallengeHudWidget || !PC) { return; }
+	if (HudWidget) { HudWidget->SetDistancePanelVisible(false, 250.f); }   // 같은 자리에 생존 시간 판 (폭 약 480px)
+	ChallengeHudWidget = CreateWidget<UFPGChallengeHudWidget>(PC, UFPGChallengeHudWidget::StaticClass(), TEXT("FPGChallengeHud"));
+	if (ChallengeHudWidget) { ChallengeHudWidget->AddToViewport(5); }
+}
+
+void AFPGHUD::ShowReplayHud()
+{
+	APlayerController* PC = GetOwningPlayerController();
+	if (ReplayHudWidget || !PC) { return; }
+	if (HudWidget) { HudWidget->SetVisibility(ESlateVisibility::Collapsed); }
+	if (CombatFeedWidget) { CombatFeedWidget->SetVisibility(ESlateVisibility::Collapsed); }
+	ReplayHudWidget = CreateWidget<UFPGReplayHudWidget>(PC, UFPGReplayHudWidget::StaticClass(), TEXT("FPGReplayHud"));
+	if (ReplayHudWidget) { ReplayHudWidget->AddToViewport(5); }
+}
+
 void AFPGHUD::ShowCountdown()
 {
 	APlayerController* PC = GetOwningPlayerController();
@@ -179,7 +200,13 @@ void AFPGHUD::ShowResults()
 	if (TeamHudWidget) { TeamHudWidget->RemoveFromParent(); TeamHudWidget = nullptr; }
 	// 팀전은 요약 + 스탯보기 결과 화면 (D-37)
 	if (ScenarioHudWidget) { ScenarioHudWidget->RemoveFromParent(); ScenarioHudWidget = nullptr; }
-	if (AFPGScenarioDirector::Get(GetWorld()))
+	if (ChallengeHudWidget) { ChallengeHudWidget->RemoveFromParent(); ChallengeHudWidget = nullptr; }
+	if (AFPGChallengeDirector::Get(GetWorld()))
+	{
+		// 챌린지 — 생존 시간 · 주/월/년 순위 · 명예의 전당 (D-74)
+		ResultsWidget = CreateWidget<UFPGChallengeResultsWidget>(PC, UFPGChallengeResultsWidget::StaticClass(), TEXT("FPGChallengeResults"));
+	}
+	else if (AFPGScenarioDirector::Get(GetWorld()))
 	{
 		// 시나리오 — 성공·실패 · 기록 · 첫 클리어 보상 · 다음 미션 (D-42)
 		ResultsWidget = CreateWidget<UFPGScenarioResultsWidget>(PC, UFPGScenarioResultsWidget::StaticClass(), TEXT("FPGScenarioResults"));
@@ -199,7 +226,7 @@ void AFPGHUD::ShowResults()
 	}
 	// 끝난 판 뒤에서 봇이 계속 싸우지 않게 멈춥니다. 자동 테스트는 종료 타이머(월드 시간)가 돌아야 해서 예외.
 	if (!FParse::Param(FCommandLine::Get(), TEXT("FPGMatchTest")) && !FParse::Param(FCommandLine::Get(), TEXT("FPGTeamTest"))
-		&& !FParse::Param(FCommandLine::Get(), TEXT("FPGScenarioTest")))
+		&& !FParse::Param(FCommandLine::Get(), TEXT("FPGScenarioTest")) && !FParse::Param(FCommandLine::Get(), TEXT("FPGChallengeTest")))
 	{
 		UGameplayStatics::SetGamePaused(this, true);
 	}
@@ -218,7 +245,7 @@ void AFPGHUD::TogglePauseMenu()
 	{
 		PauseWidget->RemoveFromParent();
 		PauseWidget = nullptr;
-		if (HudWidget) { HudWidget->SetVisibility(ESlateVisibility::HitTestInvisible); }
+		if (HudWidget && !ReplayHudWidget) { HudWidget->SetVisibility(ESlateVisibility::HitTestInvisible); }   // 리플레이는 비행 HUD 없음
 		if (TutorialWidget) { TutorialWidget->SetVisibility(ESlateVisibility::HitTestInvisible); }
 		// M3: 멀티에서는 SetGamePaused 를 부르지 않습니다 (메뉴만 닫힘).
 		UGameplayStatics::SetGamePaused(this, false);
