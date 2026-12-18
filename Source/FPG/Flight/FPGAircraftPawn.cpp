@@ -1558,6 +1558,23 @@ void AFPGAircraftPawn::AddCameraKick(float Strength)
 	CameraKick = FMath::Clamp(CameraKick + Strength, 0.f, 1.5f);
 }
 
+void AFPGAircraftPawn::SetReplayPlaybackSpeed(float PlaybackSpeed)
+{
+	// 리플레이는 매 프레임 순간 이동으로 움직여 배속만큼 빨라집니다. 지연 속도를 같은 배로 올려야
+	// 지연 거리(≈ 속도 / 지연 속도)가 실시간과 같아집니다 — 안 하면 4배속에서 기체가 점처럼 멀어집니다 (로컬 확인 2026-12-18).
+	const float S = FMath::Max(PlaybackSpeed, 0.1f);
+	if (SpringArm)
+	{
+		SpringArm->CameraLagSpeed = 8.f * S;
+		SpringArm->CameraRotationLagSpeed = 6.f * S;
+	}
+	if (Camera)
+	{
+		Camera->PostProcessSettings.bOverride_MotionBlurAmount = true;
+		Camera->PostProcessSettings.MotionBlurAmount = FMath::Min(0.5f, 0.5f / S);   // 엔진 기본 0.5 — 빨리 감을수록 줄임
+	}
+}
+
 void AFPGAircraftPawn::UpdateCameraFx(float DeltaSeconds)
 {
 	if (!Camera) { return; }

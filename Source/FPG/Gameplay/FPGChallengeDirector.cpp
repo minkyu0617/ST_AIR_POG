@@ -493,6 +493,11 @@ void AFPGChallengeDirector::Publish()
 	Stage = EStage::Finished;
 	bRecording = false;
 	const bool bCommit = !bTestMode && !FParse::Param(FCommandLine::Get(), TEXT("FPGFlowShot"));
+	// 개발용 — 자동 테스트 기록도 순위표에 남겨 명예의 전당 화면을 채워 볼 때 (`run_challenge.ps1 -Commit`). 보상은 그래도 주지 않음.
+	bool bCommitRecord = bCommit;
+#if !UE_BUILD_SHIPPING
+	bCommitRecord = bCommitRecord || (bTestMode && FParse::Param(FCommandLine::Get(), TEXT("FPGChallengeCommit")));
+#endif
 
 	// 리플레이 저장 (임시) → 기록 저장소가 보관 규칙대로 옮김
 	const FString Temp = UFPGChallengeSubsystem::TempReplayPath(RunId);
@@ -563,7 +568,7 @@ void AFPGChallengeDirector::Publish()
 
 	if (UFPGChallengeSubsystem* Rec = UFPGChallengeSubsystem::Get(this))
 	{
-		Rec->Submit(Outcome.Run, bSaved ? Temp : FString(), bCommit, AfterSubmit);
+		Rec->Submit(Outcome.Run, bSaved ? Temp : FString(), bCommitRecord, AfterSubmit);
 	}
 	else
 	{

@@ -202,10 +202,10 @@ void UFPGChallengeMenuWidget::BuildTree()
 				UHorizontalBoxSlot* S = H->AddChildToHorizontalBox(Sized(T, MakeText(T, Label, Font(17.f, "Bold"), InkSub()), W, 0.f));
 				if (W <= 0.f) { S->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); }
 			};
-			Col(LOCTEXT("CRank", "순위"), 70.f);
+			Col(LOCTEXT("CRank", "순위"), 50.f);
 			Col(LOCTEXT("CName", "조종사"), 0.f);
-			Col(LOCTEXT("CTime", "생존"), 130.f);
-			Col(LOCTEXT("CKills", "격추"), 70.f);
+			Col(LOCTEXT("CTime", "생존"), 100.f);
+			Col(LOCTEXT("CKills", "격추"), 60.f);
 			Col(LOCTEXT("CDate", "날짜"), 170.f);
 			Col(LOCTEXT("CReplay", "영상"), 130.f);
 			V->AddChildToVerticalBox(H)->SetPadding(FMargin(14.f, 0.f, 14.f, 4.f));
@@ -286,13 +286,16 @@ void UFPGChallengeMenuWidget::RebuildRows()
 		const bool bMine = Rec && Rec->IsMine(R);
 		UHorizontalBox* H = T->ConstructWidget<UHorizontalBox>();
 		const FLinearColor RankC = i == 0 ? Select() : (i < 3 ? Record() : Ink());
-		H->AddChildToHorizontalBox(Sized(T, MakeText(T, FText::AsNumber(i + 1), Numeric(26.f), RankC), 70.f, 0.f))->SetVerticalAlignment(VAlign_Center);
+		H->AddChildToHorizontalBox(Sized(T, MakeText(T, FText::AsNumber(i + 1), Numeric(26.f), RankC), 50.f, 0.f))->SetVerticalAlignment(VAlign_Center);
 		UVerticalBox* NameCol = T->ConstructWidget<UVerticalBox>();
 		NameCol->AddChildToVerticalBox(MakeText(T, FText::FromString(R.PlayerName), Font(22.f, "Bold"), bMine ? Climb() : Ink()));
-		NameCol->AddChildToVerticalBox(MakeText(T, FText::Format(LOCTEXT("RowSub", "{0} · 위협 {1}단계"), AircraftName(R.AircraftId), FText::AsNumber(R.MaxThreat)), Font(16.f), InkSub()));
-		H->AddChildToHorizontalBox(NameCol)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-		H->AddChildToHorizontalBox(Sized(T, MakeText(T, SurviveClock(R.SurviveSec), Numeric(24.f), Ink()), 130.f, 0.f))->SetVerticalAlignment(VAlign_Center);
-		H->AddChildToHorizontalBox(Sized(T, MakeText(T, FText::AsNumber(R.Kills), Numeric(24.f), Ink()), 70.f, 0.f))->SetVerticalAlignment(VAlign_Center);
+		NameCol->AddChildToVerticalBox(MakeText(T, FText::Format(LOCTEXT("RowSub", "{0} · 위협 {1}단계"), AircraftName(R.AircraftId), FText::AsNumber(R.MaxThreat)), Font(15.f), InkSub()));
+		NameCol->SetClipping(EWidgetClipping::ClipToBounds);   // 긴 이름·기체 이름이 생존 칸을 덮지 않게 (로컬 확인 2026-12-18)
+		UHorizontalBoxSlot* NameSlot = H->AddChildToHorizontalBox(NameCol);
+		NameSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		NameSlot->SetPadding(FMargin(0.f, 0.f, 8.f, 0.f));
+		H->AddChildToHorizontalBox(Sized(T, MakeText(T, SurviveClock(R.SurviveSec), Numeric(24.f), Ink()), 100.f, 0.f))->SetVerticalAlignment(VAlign_Center);
+		H->AddChildToHorizontalBox(Sized(T, MakeText(T, FText::AsNumber(R.Kills), Numeric(24.f), Ink()), 60.f, 0.f))->SetVerticalAlignment(VAlign_Center);
 		H->AddChildToHorizontalBox(Sized(T, MakeText(T, RunDate(R, Off), Font(16.f, "Medium"), InkSub()), 170.f, 0.f))->SetVerticalAlignment(VAlign_Center);
 		const FFPGChallengeRun Copy = R;
 		UWidget* Play = R.ReplayFile.IsEmpty()
@@ -325,8 +328,9 @@ void UFPGChallengeMenuWidget::RebuildRecent()
 		const FFPGChallengeRun R = Sorted[i];
 		UHorizontalBox* H = T->ConstructWidget<UHorizontalBox>();
 		H->AddChildToHorizontalBox(Sized(T, MakeText(T, SurviveClock(R.SurviveSec), Numeric(22.f), Ink()), 110.f, 0.f))->SetVerticalAlignment(VAlign_Center);
-		H->AddChildToHorizontalBox(MakeText(T, FText::Format(LOCTEXT("RecentRow", "격추 {0} · {1}"), FText::AsNumber(R.Kills), RunDate(R, Off)), Font(17.f, "Medium"), InkSub()))
-			->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		UHorizontalBoxSlot* LineSlot = H->AddChildToHorizontalBox(MakeText(T, FText::Format(LOCTEXT("RecentRow", "격추 {0} · {1}"), FText::AsNumber(R.Kills), RunDate(R, Off)), Font(17.f, "Medium"), InkSub()));
+		LineSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		LineSlot->SetVerticalAlignment(VAlign_Center);   // 시간 숫자와 같은 줄 높이 (로컬 확인 2026-12-18)
 		if (!R.ReplayFile.IsEmpty())
 		{
 			H->AddChildToHorizontalBox(MakeTextButton(LOCTEXT("PlayMine", "▶"), [this, R]() { AFPGFrontEndGameMode::LaunchReplay(this, R); }, EButtonKind::Normal, 18.f));
@@ -354,20 +358,23 @@ void UFPGChallengeHudWidget::BuildTree()
 	auto D = [this]() { return AFPGChallengeDirector::Get(GetWorld()); };
 
 	// 위 가운데 판 — 생존 시간 크게, 아래 격추 · 위협 · 적 · 최고 기록까지
+	// 방위 테이프(HeadingTapeBaseY 196, 숫자는 그 위 약 40)를 가리지 않게 머리글을 시간 옆에 붙여 세 줄로 (로컬 확인 2026-12-18)
 	{
 		UVerticalBox* V = T->ConstructWidget<UVerticalBox>();
-		UTextBlock* Head = MakeText(T, LOCTEXT("HudHead", "CHALLENGE · 생존"), Font(16.f, "Bold"), InkSub());
-		Head->SetJustification(ETextJustify::Center);
-		V->AddChildToVerticalBox(Head)->SetHorizontalAlignment(HAlign_Center);
-		UTextBlock* Time = MakeDynText([D]() { const AFPGChallengeDirector* X = D(); return SurviveClock(X ? X->GetElapsed() : 0.f); }, Numeric(46.f), Ink());
-		Time->SetJustification(ETextJustify::Center);
-		V->AddChildToVerticalBox(Time)->SetHorizontalAlignment(HAlign_Center);
+		UHorizontalBox* Row = T->ConstructWidget<UHorizontalBox>();
+		UTextBlock* Head = MakeText(T, LOCTEXT("HudHead", "CHALLENGE · 생존"), Font(15.f, "Bold"), InkSub());
+		UHorizontalBoxSlot* HS = Row->AddChildToHorizontalBox(Head);
+		HS->SetVerticalAlignment(VAlign_Center);
+		HS->SetPadding(FMargin(0.f, 0.f, 14.f, 0.f));
+		UTextBlock* Time = MakeDynText([D]() { const AFPGChallengeDirector* X = D(); return SurviveClock(X ? X->GetElapsed() : 0.f); }, Numeric(40.f), Ink());
+		Row->AddChildToHorizontalBox(Time)->SetVerticalAlignment(VAlign_Center);
+		V->AddChildToVerticalBox(Row)->SetHorizontalAlignment(HAlign_Center);
 		UTextBlock* Sub = MakeDynText([D]()
 		{
 			const AFPGChallengeDirector* X = D();
 			if (!X) { return FText::GetEmpty(); }
 			return FText::Format(LOCTEXT("HudSub", "격추 {0}   ·   위협 {1}단계   ·   적 {2}"), FText::AsNumber(X->GetKills()), FText::AsNumber(X->GetThreat().Level), FText::AsNumber(X->GetEnemiesAlive()));
-		}, Font(19.f, "Bold"), Ink());
+		}, Font(18.f, "Bold"), Ink());
 		Sub->SetJustification(ETextJustify::Center);
 		V->AddChildToVerticalBox(Sub)->SetHorizontalAlignment(HAlign_Center);
 		UTextBlock* Best = MakeDynText([D]()
@@ -379,10 +386,10 @@ void UFPGChallengeHudWidget::BuildTree()
 			if (Best <= 0.f) { return LOCTEXT("HudFirst", "첫 기록 도전"); }
 			if (Now > Best) { return LOCTEXT("HudNewBest", "개인 최고 갱신 중!"); }
 			return FText::Format(LOCTEXT("HudToBest", "개인 최고 {0} 까지 {1}"), SurviveClock(Best), Clock(Best - Now));
-		}, Font(17.f, "Medium"), Record());
+		}, Font(16.f, "Medium"), Record());
 		Best->SetJustification(ETextJustify::Center);
 		V->AddChildToVerticalBox(Best)->SetHorizontalAlignment(HAlign_Center);
-		Panel = MakeGlass(T, Sized(T, V, 440.f, 0.f), FMargin(20.f, 8.f, 20.f, 10.f), Record(), 14.f);
+		Panel = MakeGlass(T, Sized(T, V, 440.f, 0.f), FMargin(20.f, 4.f, 20.f, 6.f), Record(), 14.f);
 		Pin(Root, Panel, FVector2D(0.5f, 0.f), FVector2D(0.f, 18.f));
 	}
 	// 위협 상승 알림
@@ -522,7 +529,7 @@ void UFPGChallengeResultsWidget::BuildTree()
 		if (S.AnyHall())
 		{
 			V->AddChildToVerticalBox(MakeText(T, LOCTEXT("HallNote", "명예의 전당에 올랐습니다 — 이 판의 리플레이가 순위표에 공개됩니다."), Font(20.f, "Bold"), Select()))
-				->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
+				->SetPadding(FMargin(0.f, 14.f, 0.f, 0.f));
 		}
 	}
 	// 보상

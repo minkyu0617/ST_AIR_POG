@@ -15,12 +15,14 @@
 .EXAMPLE
   .\Tools\run_challenge.ps1
   .\Tools\run_challenge.ps1 -Seconds 120 -SkipReplay
+  .\Tools\run_challenge.ps1 -Commit   # 기록을 이 PC 순위표에 남김 (명예의 전당 화면 촬영용, 보상 없음, 리플레이 단계 건너뜀)
 #>
 [CmdletBinding()]
 param(
     [int]$Seconds = 60,
     [string]$Map = 'MAP_SEOUL',
     [switch]$SkipReplay,
+    [switch]$Commit,
     [string]$EngineDir = 'D:\UE_5.8',
     [string]$Level = '/Engine/Maps/Templates/Template_Default',
     [int]$TimeoutSec = 420
@@ -47,6 +49,7 @@ Remove-Item $ChlReport -ErrorAction SilentlyContinue
 $CArgs = @("`"$UProject`"", "${Level}?game=/Script/FPG.FPGGameModeBase?FPGPlayMode=Challenge?FPGPlayMap=${Map}",
            '-game', '-LiveCoding=false', '-windowed', '-ResX=1600', '-ResY=900', "-FPGMap=$Map",
            '-FPGChallengeTest', "-FPGChallengeTime=$Seconds", '-nosplash', '-log=FPGChallengeTest.log')
+if ($Commit) { $CArgs += '-FPGChallengeCommit'; $SkipReplay = $true }   # 임시 리플레이가 보관 폴더로 옮겨져 2) 단계 경로가 사라짐
 Write-Host "== challenge ($Map, ${Seconds}s) ==" -ForegroundColor Cyan
 if (-not (Invoke-Game $CArgs)) { Write-Host 'TIMEOUT' -ForegroundColor Red; exit 2 }
 if (-not (Test-Path $ChlReport)) { Write-Host 'no report - see Saved/Logs/FPGChallengeTest.log' -ForegroundColor Red; exit 2 }

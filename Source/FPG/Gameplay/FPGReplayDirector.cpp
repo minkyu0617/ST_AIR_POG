@@ -49,6 +49,7 @@ bool AFPGReplayDirector::StartReplay(AFPGAircraftPawn* LocalPawn, const FString&
 	Local = LocalPawn;
 	bTestMode = bTest;
 	if (bTestMode) { SpeedIndex = NumSpeeds - 1; }
+	LocalPawn->SetReplayPlaybackSpeed(GetSpeed());
 	Puppets.SetNum(Replay.Actors.Num());
 	Shown.Init(false, Replay.Actors.Num());
 	LastTracer.Init(-100.f, Replay.Actors.Num());
@@ -85,6 +86,7 @@ void AFPGReplayDirector::Seek(float DeltaSec)
 void AFPGReplayDirector::StepSpeed(int32 Dir)
 {
 	SpeedIndex = FMath::Clamp(SpeedIndex + Dir, 0, NumSpeeds - 1);
+	if (AFPGAircraftPawn* P = Local.Get()) { P->SetReplayPlaybackSpeed(GetSpeed()); }
 }
 
 void AFPGReplayDirector::Restart()

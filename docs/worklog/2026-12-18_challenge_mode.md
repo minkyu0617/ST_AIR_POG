@@ -33,4 +33,33 @@
 
 ## 로컬 확인
 
-(PC 빌드·테스트 뒤 채움)
+2026-12-18 PC (D:\UE_5.8, 1600×900 창 모드).
+
+| 무엇 | 결과 |
+|---|---|
+| 빌드 `FPGEditor Win64 Development` | ✅ 클라우드 코드 그대로 첫 빌드 통과 (컴파일 오류 없음) |
+| 데이터 검사 `validate_data.py` | ✅ 27/27 표, 전 규칙 통과 (V3·V4·V7 은 원래 보류) |
+| 자동화 테스트 `run_tests.ps1` | ✅ **51개 전부 통과** (기존 47 + 새 `FPG.Gameplay.Challenge.Period/Rank/Threat/Replay` 4) |
+| `run_challenge.ps1` 챌린지 | ✅ `결과: PASS` — 서울·Falcon, 22.8초 생존·격추 3 (자동 비행이 60초 전에 격추됨 — 의도대로 끝남), 리플레이 저장·다시 읽기 일치, 주/월/년/전체 순위 줄 |
+| `run_challenge.ps1` 리플레이 4배속 | ✅ `결과: PASS` — 23.8초 · 프레임 218 · 기체 5 · 격추 3/3 · 사진 3장 |
+| `-Commit` 3판 (순위표 채움) | ✅ 1위/1 → 2위/2 → 3위/3, 3번째 결과 화면에 `개인 최고 0:36.8`·`3개 기록 중`·[리플레이 보기] |
+| 홈 촬영 `-FPGMenuShot` | ✅ 19 `solo_challenge`(주간)·20 `solo_challenge_alltime`(전체) — 탭 [시나리오 \| 챌린지 · 명예의 전당], 왼쪽 규칙·개인 최고·최근 기록, 오른쪽 Top 10 · 15 `scenario` 는 탭 아래 예전 시나리오 페이지 그대로 |
+
+### 고친 것
+
+1. **챌린지 HUD 판이 방위 테이프를 덮음** — 네 줄(머리글·시간·격추·최고) 판이 아래로 길어 방위 숫자(N·03·06)가 판 안에 비쳤음. 머리글 `CHALLENGE · 생존` 을 시간 옆에 붙여 세 줄로 줄이고 글자·여백을 조금 줄임 (`UFPGChallengeHudWidget::BuildTree`).
+2. **리플레이에서 내 기체가 점처럼 멀어짐 + 심한 흐림** — 추적 카메라 지연(`CameraLagSpeed` 8)은 실시간 기준이라, 4배속으로 순간 이동하면 지연 거리도 4배(약 130 m). `AFPGAircraftPawn::SetReplayPlaybackSpeed` 를 새로 두어 지연 속도를 배속만큼 올리고 모션 블러를 배속만큼 줄임. 재생 시작·배속 바꿀 때 `AFPGReplayDirector` 가 부름. 실시간 비행은 그대로.
+3. **명예의 전당 줄에서 기체·위협 글자가 생존 칸을 덮음** — 고정 칸(순위 70·생존 130·격추 70)을 50·100·60 으로 줄여 조종사 칸을 넓히고, 조종사 칸은 넘치면 잘리게 + 오른쪽 여백 8.
+4. **최근 기록 줄 글자 높이 어긋남** — `격추 N · 날짜` 를 시간 숫자와 같은 가운데 정렬로.
+5. 결과 화면 명예의 전당 안내 줄 위 여백 8 → 14.
+6. 개발용 `-FPGChallengeCommit`(`run_challenge.ps1 -Commit`) — 자동 테스트 판도 이 PC 순위표에 남겨 명예의 전당 화면을 채워 찍을 때. **보상은 주지 않음**(프로필 세이브 해시 그대로 확인), 출시 빌드에는 없음. 확인 뒤 `FPGChallenge.sav` 는 원래대로 되돌림.
+
+### 사진 — `SourceArt/Challenge/`
+
+`challenge_hud.png`(HUD) · `challenge_result.png`(첫 기록 — 네 기간 1위·명예의 전당) · `challenge_result_rank.png`(세 번째 판 3위·개인 최고·리플레이 보기) · `replay_kill.png`(리플레이 격추 장면) · `replay_chase.png`(리플레이 추적) · `menu_challenge_weekly.png`(개인 모드 챌린지 탭·주간 Top 3) · `menu_hall_of_fame_alltime.png`(전체 기간) · `menu_scenario_tab.png`(시나리오 탭)
+
+### 아직
+
+- 직접 조작해 본 난이도 (자동 비행은 20~40초에 격추됨 — 사람 기준은 직접 해 봐야 앎)
+- 결과 화면의 "자동 테스트 — 보상·기록을 저장하지 않습니다" 문구는 `-Commit` 때도 같게 나옴 (개발용이라 그대로 둠)
+- 서버 연결(`ServerUrl`) 상태의 화면 — 서버가 없어 미확인

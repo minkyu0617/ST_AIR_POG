@@ -147,6 +147,8 @@ public:
 
 	/** 화면 흔들림 (D-54) — 강한 무기 발사. 0~1, 내 조종석 카메라만. 판정과 무관. */
 	void AddCameraKick(float Strength);
+	/** 리플레이 재생 배속 (D-74) — 추적 카메라 지연·모션 블러를 배속에 맞춰, 4배속에서도 실시간과 같은 거리로 따라갑니다. */
+	void SetReplayPlaybackSpeed(float PlaybackSpeed);
 	void TeleportAircraft(const FVector& Location, const FRotator& Rotation);
 	/** 부활 — 위치·HP·아이템 초기화 (크레딧 유지). */
 	void RespawnAt(const FVector& Location, const FRotator& Rotation);
