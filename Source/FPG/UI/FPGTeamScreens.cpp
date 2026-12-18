@@ -814,7 +814,7 @@ UWidget* UFPGTeamResultsWidget::BuildSummary(AFPGTeamMatchDirector* D)
 					FText::AsNumber(SA), FText::AsNumber(FMath::RoundToInt(SDmg))), Font(20.f, "Medium"), InkSub()));
 				V->AddChildToVerticalBox(H)->SetPadding(FMargin(0.f, 8.f, 0.f, 6.f));
 			}
-			for (int32 i = 0; i < D->GetMembers().NumText(); ++i)
+			for (int32 i = 0; i < D->GetMembers().Num(); ++i)
 			{
 				const AFPGTeamMatchDirector::FMember& M = D->GetMembers()[i];
 				if (M.Team != Team) { continue; }
