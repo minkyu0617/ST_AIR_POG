@@ -10,7 +10,9 @@
 #include "Flight/FPGAircraftPawn.h"
 #include "Gameplay/FPGAllyView.h"
 #include "Gameplay/FPGItemRules.h"
+#include "Gameplay/FPGKillTally.h"
 #include "Gameplay/FPGMatchFlow.h"
+#include "Gameplay/FPGMatchStats.h"
 #include "Gameplay/FPGTeamMatchDirector.h"
 #include "Items/FPGItemVisuals.h"
 #include "Modes/FPGFrontEndGameMode.h"
@@ -86,7 +88,7 @@ namespace
 		case FPGTeamBattle::EStat::Damage:   return LOCTEXT("H_Dmg", "상대에게 준 피해");
 		case FPGTeamBattle::EStat::Evades:   return LOCTEXT("H_Evade", "락온·조준 경고를 맞지 않고 벗어난 횟수");
 		case FPGTeamBattle::EStat::Defense:  return LOCTEXT("H_Def", "차폐로 막은 피해 + 우리 거점 근처 처치 ×100");
-		case FPGTeamBattle::EStat::Assists:  return LOCTEXT("H_Assist", "아군 처치 10초 전 안에 피해를 준 횟수");
+		case FPGTeamBattle::EStat::Assists:  return LOCTEXT("H_Assist", "격추되기 10초 전 안에 그 상대가 받은 피해의 25% 이상을 준 횟수 (격추한 사람 제외)");
 		case FPGTeamBattle::EStat::Kills:    return LOCTEXT("H_Kill", "직접 격추한 수");
 		default: return FText::GetEmpty();
 		}
@@ -738,33 +740,131 @@ UWidget* UFPGTeamResultsWidget::BuildSummary(AFPGTeamMatchDirector* D)
 			FMargin(18.f, 10.f), Hex(TEXT("FFC23D"), 0.12f), 10.f, Select(), 1.5f))->SetPadding(FMargin(0.f, 0.f, 0.f, 14.f));
 	}
 
-	// 팀별 표
+	// 팀별 전적표 (D-72) — 팀마다 머리줄(처치/격추당함/도움 합 · 피해 합) + 한 사람 한 줄:
+	//   역할 · 조종사(이름 · 콜사인 · 기체) · 처치/격추당함/도움 · KDA · 피해(막대) · 골인 · 최고 연속 격추
+	//   경기 중 스코어보드(Tab, UFPGCombatFeedWidget)와 같은 값·같은 순서(K / D / A).
 	{
-		UHorizontalBox* Teams = T->ConstructWidget<UHorizontalBox>();
-		for (int32 Team = 0; Team < FPGTeamBattle::NumTeams; ++Team)
+		const UFPGDataRegistry* Reg = FPGItems::Registry(this);
+		const UFPGMatchStats* MS = UFPGMatchStats::Get(this);
+		float MaxDmg = 1.f;
+		for (const AFPGTeamMatchDirector::FMember& M : D->GetMembers()) { MaxDmg = FMath::Max(MaxDmg, M.Stats.Damage); }
+
+		auto NumText = [&](const FText& Text, const FSlateFontInfo& F, const FLinearColor& C, ETextJustify::Type J)
 		{
-			UVerticalBox* Col = T->ConstructWidget<UVerticalBox>();
+			UTextBlock* B = MakeText(T, Text, F, C);
+			B->SetJustification(J);
+			return B;
+		};
+		auto AddCell = [](UHorizontalBox* H, UWidget* Wd)
+		{
+			UHorizontalBoxSlot* Sl = H->AddChildToHorizontalBox(Wd);
+			Sl->SetVerticalAlignment(VAlign_Center);
+			return Sl;
+		};
+		auto FillGap = [&](UHorizontalBox* H) { AddCell(H, T->ConstructWidget<USpacer>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); };
+		/** 처치(흰) / 격추당함(빨강) / 도움(민트) — 가운데 맞춤 */
+		auto KdaBox = [&](int32 K, int32 Dd, int32 A)
+		{
+			UHorizontalBox* H = T->ConstructWidget<UHorizontalBox>();
+			FillGap(H);
+			AddCell(H, MakeText(T, FText::AsNumber(K), Font(22.f, "Bold"), Ink()));
+			AddCell(H, MakeText(T, FText::FromString(TEXT(" / ")), Font(20.f), InkSub()));
+			AddCell(H, MakeText(T, FText::AsNumber(Dd), Font(22.f, "Bold"), Hex(TEXT("FF6A5C"))));
+			AddCell(H, MakeText(T, FText::FromString(TEXT(" / ")), Font(20.f), InkSub()));
+			AddCell(H, MakeText(T, FText::AsNumber(A), Font(22.f, "Bold"), HpHealthy()));
+			FillGap(H);
+			return H;
+		};
+		// 열 너비 (px) — 역할 · K/D/A · KDA · 피해 · 골인 · 연속
+		constexpr float WRole = 96.f, WKda = 170.f, WRatio = 110.f, WDmg = 230.f, WCap = 70.f, WBadge = 100.f;
+
+		// 열 이름 (한 번)
+		{
+			UHorizontalBox* H = T->ConstructWidget<UHorizontalBox>();
+			AddCell(H, Sized(T, MakeText(T, LOCTEXT("C_Role", "역할"), Font(18.f), InkSub()), WRole, 0.f));
+			AddCell(H, MakeText(T, LOCTEXT("C_Pilot", "조종사 · 콜사인 · 기체"), Font(18.f), InkSub()))->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+			AddCell(H, Sized(T, NumText(LOCTEXT("C_KDA", "K / D / A"), Font(18.f), InkSub(), ETextJustify::Center), WKda + 30.f, 0.f));
+			AddCell(H, Sized(T, NumText(LOCTEXT("C_Ratio", "KDA"), Font(18.f), InkSub(), ETextJustify::Center), WRatio - 30.f, 0.f));
+			AddCell(H, Sized(T, NumText(LOCTEXT("C_Dmg", "피해"), Font(18.f), InkSub(), ETextJustify::Right), WDmg, 0.f));
+			AddCell(H, Sized(T, NumText(LOCTEXT("C_Cap", "골인"), Font(18.f), InkSub(), ETextJustify::Center), WCap, 0.f));
+			AddCell(H, Sized(T, NumText(LOCTEXT("C_Badge", "최고 연속"), Font(18.f), InkSub(), ETextJustify::Center), WBadge, 0.f));
+			V->AddChildToVerticalBox(H)->SetPadding(FMargin(14.f, 0.f, 14.f, 4.f));
+		}
+
+		// 내 편 먼저 (관전자는 이긴 편 먼저)
+		const int32 First = bSpec ? FMath::Max(W, 0) : Mine;
+		for (const int32 Team : { First, 1 - First })
+		{
 			const FLinearColor C = D->GetTeamColor(Team);
-			Col->AddChildToVerticalBox(MakeText(T, FText::Format(LOCTEXT("TeamHead", "{0}{1}"), D->GetTeamName(Team),
-				Team == W ? LOCTEXT("TeamWon", "  · 승리") : FText::GetEmpty()), Font(24.f, "Bold"), C))->SetPadding(FMargin(4.f, 0.f, 0.f, 6.f));
+			int32 SK = 0, SD = 0, SA = 0; float SDmg = 0.f;
 			for (const AFPGTeamMatchDirector::FMember& M : D->GetMembers())
 			{
+				if (M.Team == Team) { SK += M.Stats.Kills; SD += M.Stats.Deaths; SA += M.Stats.Assists; SDmg += M.Stats.Damage; }
+			}
+			// 머리줄 — 팀 색 띠 · 이름 · 승리 · 합계
+			{
+				UHorizontalBox* H = T->ConstructWidget<UHorizontalBox>();
+				UImage* Bar = T->ConstructWidget<UImage>();
+				Bar->SetBrush(RoundedBrush(C, 2.f));
+				AddCell(H, Sized(T, Bar, 6.f, 30.f))->SetPadding(FMargin(0.f, 0.f, 12.f, 0.f));
+				AddCell(H, MakeText(T, FText::Format(LOCTEXT("TeamHead", "{0}{1}"), D->GetTeamName(Team),
+					Team == W ? LOCTEXT("TeamWon", "  · 승리") : FText::GetEmpty()), Font(26.f, "Bold"), C));
+				FillGap(H);
+				AddCell(H, MakeText(T, FText::Format(LOCTEXT("TeamSum", "처치 {0}  ·  격추당함 {1}  ·  도움 {2}  ·  피해 {3}"), FText::AsNumber(SK), FText::AsNumber(SD),
+					FText::AsNumber(SA), FText::AsNumber(FMath::RoundToInt(SDmg))), Font(20.f, "Medium"), InkSub()));
+				V->AddChildToVerticalBox(H)->SetPadding(FMargin(0.f, 8.f, 0.f, 6.f));
+			}
+			for (int32 i = 0; i < D->GetMembers().NumText(); ++i)
+			{
+				const AFPGTeamMatchDirector::FMember& M = D->GetMembers()[i];
 				if (M.Team != Team) { continue; }
 				UHorizontalBox* Row = T->ConstructWidget<UHorizontalBox>();
-				Row->AddChildToHorizontalBox(MakeText(T, FText::FromString(M.Name), Font(20.f, M.bPlayer ? "Bold" : "Medium"), M.bPlayer ? Select() : Ink()))
-					->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-				Row->AddChildToHorizontalBox(Sized(T, MakeText(T, AircraftName(M.AircraftId), Font(18.f), InkSub()), 150.f, 0.f));
-				Row->AddChildToHorizontalBox(Sized(T, MakeText(T, FText::Format(LOCTEXT("KA", "{0} / {1} / {2}"), FText::AsNumber(M.Stats.Kills),
-					FText::AsNumber(M.Stats.Assists), FText::AsNumber(M.Stats.Deaths)), Font(20.f, "Bold"), Ink()), 120.f, 0.f));
-				Col->AddChildToVerticalBox(MakePlate(T, Row, FMargin(14.f, 6.f), M.bPlayer ? Hex(TEXT("FFC23D"), 0.12f) : FLinearColor(C.R, C.G, C.B, 0.14f), 8.f,
+				// 역할 칩
+				const FFPGTeamRoleRow* Role = (Reg && !M.RoleId.IsNone()) ? Reg->FindTeamRole(M.RoleId) : nullptr;
+				{
+					const FLinearColor RC = Role && !Role->Color.IsEmpty() ? Hex(*Role->Color) : InkSub();
+					UTextBlock* RT = MakeText(T, Role ? FText::FromString(Role->Short) : FText::FromString(TEXT("—")), Font(20.f, "Bold"), RC);
+					RT->SetJustification(ETextJustify::Center);
+					AddCell(Row, Sized(T, MakePlate(T, RT, FMargin(6.f, 2.f), FLinearColor(RC.R, RC.G, RC.B, 0.14f), 6.f, FLinearColor(RC.R, RC.G, RC.B, 0.6f), 1.f), WRole - 14.f, 0.f))
+						->SetPadding(FMargin(0.f, 0.f, 14.f, 0.f));
+				}
+				// 조종사 — 이름 (굵게) · 콜사인 · 기체 · MVP
+				{
+					UHorizontalBox* NB = T->ConstructWidget<UHorizontalBox>();
+					AddCell(NB, MakeText(T, FText::FromString(M.Name), Font(22.f, "Bold"), M.bPlayer ? Select() : Ink()));
+					AddCell(NB, MakeText(T, FText::Format(LOCTEXT("PilotAir", "   {0} · {1}"), PilotCallsign(this, M.PilotId), AircraftName(M.AircraftId)), Font(20.f), InkSub()));
+					if (i == Mvp)
+					{
+						AddCell(NB, MakePlate(T, MakeText(T, LOCTEXT("MvpTag", "MVP"), Font(18.f, "Bold"), Hex(TEXT("061222"))), FMargin(8.f, 0.f), Select(), 4.f))
+							->SetPadding(FMargin(12.f, 0.f, 0.f, 0.f));
+					}
+					AddCell(Row, NB)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+				}
+				AddCell(Row, Sized(T, KdaBox(M.Stats.Kills, M.Stats.Deaths, M.Stats.Assists), WKda, 0.f))->SetPadding(FMargin(15.f, 0.f));
+				{
+					FNumberFormattingOptions O; O.MinimumFractionalDigits = 1; O.MaximumFractionalDigits = 1;
+					AddCell(Row, Sized(T, NumText(FText::Format(LOCTEXT("Ratio", "{0}"), FText::AsNumber(FPGKillTally::KdaRatio(M.Stats.Kills, M.Stats.Deaths, M.Stats.Assists), &O)),
+						Font(20.f, "Medium"), InkSub(), ETextJustify::Center), WRatio - 30.f, 0.f));
+				}
+				// 피해 — 숫자 + 막대 (전체 최고 대비)
+				{
+					UVerticalBox* DB = T->ConstructWidget<UVerticalBox>();
+					DB->AddChildToVerticalBox(NumText(FText::AsNumber(FMath::RoundToInt(M.Stats.Damage)), Font(20.f, "Bold"), Ink(), ETextJustify::Right));
+					const float Frac = M.Stats.Damage / MaxDmg;
+					DB->AddChildToVerticalBox(MakeDynBar([Frac]() { return Frac; }, Hex(TEXT("FF8A1F")), 5.f))->SetPadding(FMargin(60.f, 3.f, 0.f, 0.f));
+					AddCell(Row, Sized(T, DB, WDmg, 0.f));
+				}
+				AddCell(Row, Sized(T, NumText(FText::AsNumber(M.Stats.Captures), Font(20.f, "Bold"), M.Stats.Captures > 0 ? Select() : Ink(), ETextJustify::Center), WCap, 0.f));
+				{
+					const FText Badge = MS ? FPGKillTally::BadgeName(MS->GetTally(M.Pawn.Get()).BestMulti) : FText::GetEmpty();
+					AddCell(Row, Sized(T, NumText(Badge.IsEmpty() ? FText::FromString(TEXT("—")) : Badge, Font(20.f, "Bold"), Badge.IsEmpty() ? InkSub() : Select(), ETextJustify::Center), WBadge, 0.f));
+				}
+				V->AddChildToVerticalBox(MakePlate(T, Row, FMargin(14.f, 5.f), M.bPlayer ? Hex(TEXT("FFC23D"), 0.12f) : FLinearColor(C.R, C.G, C.B, 0.12f), 8.f,
 					M.bPlayer ? Select() : Hex(TEXT("FFFFFF"), 0.08f)))->SetPadding(FMargin(0.f, 0.f, 0.f, 4.f));
 			}
-			Col->AddChildToVerticalBox(MakeText(T, LOCTEXT("KADLegend", "처치 / 도움 / 격추당함"), Font(16.f), InkSub()))->SetHorizontalAlignment(HAlign_Right);
-			UHorizontalBoxSlot* Sl = Teams->AddChildToHorizontalBox(Col);
-			Sl->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-			Sl->SetPadding(FMargin(Team == 0 ? 0.f : 12.f, 0.f, Team == 0 ? 12.f : 0.f, 0.f));
 		}
-		V->AddChildToVerticalBox(Teams);
+		V->AddChildToVerticalBox(MakeText(T, LOCTEXT("KdaLegend", "K 처치 · D 격추당함 · A 도움   ·   KDA = (처치 + 도움) ÷ 격추당함   ·   피해 = 상대에게 준 피해"), Font(16.f), InkSub()))
+			->SetHorizontalAlignment(HAlign_Right);
 	}
 
 	// 보상

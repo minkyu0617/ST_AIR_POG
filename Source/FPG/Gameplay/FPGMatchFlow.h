@@ -24,6 +24,15 @@ struct FFPGResultRow
 	FName AircraftId;
 	int32 Kills = 0;
 	int32 Deaths = 0;
+	/** 도움 · 상대에게 준 피해 · 최고 연속 격추 단계 (D-72, UFPGMatchStats 집계). */
+	int32 Assists = 0;
+	float Damage = 0.f;
+	int32 BestMulti = 0;
+	/** 팀전만 — 팀(0 RED · 1 BLUE, 개인전 −1) · 조종사 · 역할 · 본부 골인. */
+	int32 Team = -1;
+	FName PilotId;
+	FName RoleId;
+	int32 Captures = 0;
 	int32 LivesLeft = 0;
 	int32 Credits = 0;
 	bool bEliminated = false;

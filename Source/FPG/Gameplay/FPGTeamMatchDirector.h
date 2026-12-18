@@ -14,6 +14,7 @@
 //             격추됐으면 화면 전체. 같은 키·0 = 창 닫기.
 //
 // 스탯(스탯보기 화면): 주행거리 · 딜 · 회피 · 방어 · 도움 · 처치 — FPGTeamBattle::FPlayerStats.
+//             처치·도움·피해는 경기 기록(UFPGMatchStats, D-72)의 사건에서 셉니다 — 킬 피드·스코어보드(Tab)와 같은 값.
 // 🔴 P3 — 승패·스탯은 여기서만 정합니다. 화면(UFPGTeamHudWidget 등)은 읽기만 합니다.
 // 🔴 P5 — 수치는 DT_Mode(BattleTeam) · DT_CombatTuning(TEAM_*).
 
@@ -75,8 +76,7 @@ public:
 		FVector LastLocation = FVector::ZeroVector;
 		float WarnSince = -1.f;
 		bool bHitDuringWarn = false;
-		/** 이번 판에 나를 때린 상대 → 마지막 시각 (도움 판정). */
-		TMap<int32, float> RecentAttackers;
+		// 도움 판정은 UFPGMatchStats 가 합니다 (D-72) — Assist 사건을 ProcessStatEvents 가 읽음
 	};
 
 	// ── 화면용 조회 ──
@@ -215,6 +215,10 @@ private:
 	float SpecShotAt = 0.f;
 	/** 아군 시점 창 테스트 (D-63) — 창을 연 시각 */
 	float AllyTestAt = 0.f;
+	/** 킬 피드 촬영 (D-72) — 첫 격추 뒤 찍을 시각 */
+	float KillShotAt = 0.f;
+	/** 스코어보드 촬영 (D-72) — FPG.ShowScoreboard 를 켠 시각 */
+	float BoardShotAt = 0.f;
 	FText RoundBanner;
 	FString MapId;
 	int32 SeenEvents = 0;

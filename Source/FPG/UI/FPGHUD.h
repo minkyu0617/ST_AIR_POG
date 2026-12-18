@@ -19,6 +19,7 @@ class UFPGTeamHudWidget;
 class UFPGTutorialWidget;
 class UFPGScenarioHudWidget;
 class UFPGFullMapWidget;
+class UFPGCombatFeedWidget;
 enum class EFPGSignal : uint8;
 
 UCLASS()
@@ -104,6 +105,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UFPGTutorialWidget> TutorialWidget;
 	UPROPERTY(Transient) TObjectPtr<UFPGScenarioHudWidget> ScenarioHudWidget;
 	UPROPERTY(Transient) TObjectPtr<UFPGFullMapWidget> FullMapWidget;
+	/** 전투 알림 (D-72) — 피해 숫자 · 내 격추/도움 · 킬 피드 · 연속 격추 알림 · 스코어보드(Tab). */
+	UPROPERTY(Transient) TObjectPtr<UFPGCombatFeedWidget> CombatFeedWidget;
 
 	/** 비행 중 신호 지점 — 조준선 근처의 보이는 적이면 그 적, 아니면 전방 일정 거리. 지원 요청은 내 기체. */
 	void SignalAtAim(EFPGSignal Kind);

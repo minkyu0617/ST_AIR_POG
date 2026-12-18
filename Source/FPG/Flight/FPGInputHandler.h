@@ -55,6 +55,9 @@ struct FFPGKeyBindings
 	/** 팀 신호 휠 (D-50). 홀드 → 마우스로 방향 → 놓기. 짧게 누르면 기본 핑. */
 	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey Signal = EKeys::G;
 
+	/** 스코어보드 — 누르고 있는 동안 팀별 처치/격추당함/도움·피해 표 (D-72, 롤·FPS 관례의 Tab 홀드). */
+	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey Scoreboard = EKeys::Tab;
+
 	/** 시점 전환 — 추적(3인칭) ↔ 조종석(1인칭). (D-57) */
 	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey ToggleView = EKeys::V;
 
@@ -66,6 +69,8 @@ struct FFPGKeyBindings
 	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey PadFire   = EKeys::Gamepad_RightShoulder;
 	/** docs/03 §3.4 — View/Select = 전체 지도. D-패드 = 신호 (위 공격 · 오른쪽 이동 · 아래 지원 · 왼쪽 위험). */
 	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey PadFullMap = EKeys::Gamepad_Special_Left;
+	/** 스코어보드 홀드 (D-72) — 비행 중 비어 있는 B. 메뉴에서는 B 가 뒤로 가기지만 비행 중에는 쓰지 않습니다. */
+	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey PadScoreboard = EKeys::Gamepad_FaceButton_Right;
 	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey PadToggleView = EKeys::Gamepad_LeftThumbstick;   // 왼쪽 스틱 누르기 — 오른쪽 스틱 누르기는 조준경(D-54)이 씀
 };
 

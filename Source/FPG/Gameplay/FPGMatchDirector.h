@@ -43,6 +43,12 @@ public:
 	/** 개발용 — 지금 상태로 경기를 끝냅니다 (결과 화면 촬영 `-FPGFlowShot`). */
 	void DevEndMatch() { EndMatch(TEXT("개발용 종료")); }
 
+	/**
+	 * 지금 순위표 (D-72) — 경기 중 스코어보드(Tab)와 결과 화면이 같은 줄을 씁니다.
+	 * 순위: 생존 > 남은 목숨 > 격추. 도움·피해·최고 연속은 UFPGMatchStats 집계에서.
+	 */
+	TArray<struct FFPGResultRow> BuildScoreRows() const;
+
 	/** 카운트다운이 끝나 경기가 진행 중인가. */
 	bool IsRunning() const { return bRunning; }
 	const FString& GetBanner() const { return Banner; }

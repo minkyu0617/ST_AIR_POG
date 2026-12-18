@@ -118,6 +118,8 @@
 - **어시스트**: 격추 10초 이내 데미지 25% 이상 기여 시. 크레딧 40% 지급.
 - 최종 결과 화면에 격추/어시스트/피해량/비행 거리/최고 속도 표기.
 
+> **반영 (2026-12-18, D-72)** — 킬 피드는 8초·최대 5줄로, 무기는 아직 이름 글자. 어시스트 규칙은 위 그대로(10초·25%, `DT_CombatTuning` `ASSIST_WINDOW_SEC` · `ASSIST_MIN_SHARE`), 크레딧은 `DT_Economy CREDIT_PER_ASSIST` 16(=격추 40의 40%). 모든 모드가 경기 기록(`UFPGMatchStats`) 한곳에서 집계. 추가: 맞힌 기체 위 피해 숫자, 내 격추/도움 알림, **연속 격추 알림**(직전 격추 15초 안 `MULTIKILL_WINDOW_SEC` — FIRST SPLASH · DOUBLE/TRIPLE/QUAD SPLASH · ACE · LEGEND), **Tab(패드 B) 스코어보드**, 결과 화면 K/D/A·피해·최고 연속. → [작업 정리](worklog/2026-12-18_kill_feed_scoreboard.md)
+
 ## 6.7 밸런싱 원칙
 
 1. **어떤 아이템도 회피 불가능하지 않다.** 전설 등급 레일건조차 발사 전 0.4초의 경고음/조준선이 상대에게 보입니다.

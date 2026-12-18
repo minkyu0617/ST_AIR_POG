@@ -6,6 +6,7 @@
 #include "Core/Services/FPGDataRegistry.h"
 #include "Core/Services/FPGProfileSubsystem.h"
 #include "Flight/FPGInputHandler.h"
+#include "Gameplay/FPGKillTally.h"
 #include "Gameplay/FPGMatchFlow.h"
 #include "Modes/FPGFrontEndGameMode.h"
 #include "Core/FPGActorIterator.h"
@@ -422,10 +423,14 @@ void UFPGResultsWidget::BuildTree()
 			UHorizontalBox* H = T->ConstructWidget<UHorizontalBox>();
 			Cell(H, LOCTEXT("H_Rank", "순위"), 90.f, InkSub(), false);
 			Cell(H, LOCTEXT("H_Name", "조종사"), 0.f, InkSub(), false);
-			Cell(H, LOCTEXT("H_Air", "기체"), 160.f, InkSub(), false);
-			Cell(H, LOCTEXT("H_Kills", "격추"), 100.f, InkSub(), true);
-			Cell(H, LOCTEXT("H_Deaths", "격추당함"), 130.f, InkSub(), true);
-			Cell(H, LOCTEXT("H_Lives", "남은 목숨"), 130.f, InkSub(), true);
+			Cell(H, LOCTEXT("H_Air", "기체"), 140.f, InkSub(), false);
+			// D-72 — 경기 중 스코어보드(Tab)와 같은 순서: 처치 · 격추당함 · 도움 · 피해
+			Cell(H, LOCTEXT("H_Kills", "처치"), 80.f, InkSub(), true);
+			Cell(H, LOCTEXT("H_Deaths", "격추당함"), 120.f, InkSub(), true);
+			Cell(H, LOCTEXT("H_Assists", "도움"), 80.f, InkSub(), true);
+			Cell(H, LOCTEXT("H_Damage", "피해"), 110.f, InkSub(), true);
+			Cell(H, LOCTEXT("H_Best", "최고 연속"), 120.f, InkSub(), true);
+			Cell(H, LOCTEXT("H_Lives", "남은 목숨"), 120.f, InkSub(), true);
 			Table->AddChildToVerticalBox(H)->SetPadding(FMargin(20.f, 0.f, 20.f, 6.f));
 		}
 		for (int32 i = 0; i < R.Rows.Num(); ++i)
@@ -440,10 +445,16 @@ void UFPGResultsWidget::BuildTree()
 			FText Name = FText::FromString(Row.Name);
 			if (Row.bEliminated) { Name = FText::Format(LOCTEXT("Eliminated", "{0}  (탈락)"), Name); }
 			Cell(H, Name, 0.f, Row.bIsPlayer ? Select() : Ink(), false, Row.bIsPlayer ? "Bold" : "Medium");
-			Cell(H, AircraftName(Row.AircraftId), 160.f, InkSub(), false);
-			Cell(H, FText::AsNumber(Row.Kills), 100.f, Ink(), true, "Bold");
-			Cell(H, FText::AsNumber(Row.Deaths), 130.f, Ink(), true);
-			Cell(H, FText::AsNumber(Row.LivesLeft), 130.f, Ink(), true);
+			Cell(H, AircraftName(Row.AircraftId), 140.f, InkSub(), false);
+			Cell(H, FText::AsNumber(Row.Kills), 80.f, Ink(), true, "Bold");
+			Cell(H, FText::AsNumber(Row.Deaths), 120.f, Hex(TEXT("FF6A5C")), true, "Bold");
+			Cell(H, FText::AsNumber(Row.Assists), 80.f, HpHealthy(), true, "Bold");
+			Cell(H, FText::AsNumber(FMath::RoundToInt(Row.Damage)), 110.f, Ink(), true);
+			{
+				const FText Badge = FPGKillTally::BadgeName(Row.BestMulti);
+				Cell(H, Badge.IsEmpty() ? FText::FromString(TEXT("—")) : Badge, 120.f, Badge.IsEmpty() ? InkSub() : Select(), true, "Bold");
+			}
+			Cell(H, FText::AsNumber(Row.LivesLeft), 120.f, Ink(), true);
 			const FLinearColor Fill = Row.bIsPlayer ? Hex(TEXT("FFC23D"), 0.14f) : Hex(TEXT("0A1A2E"), 0.40f);
 			const FLinearColor Edge = Row.bIsPlayer ? Select() : Hex(TEXT("FFFFFF"), 0.08f);
 			Table->AddChildToVerticalBox(MakePlate(T, H, FMargin(20.f, 8.f), Fill, 10.f, Edge, Row.bIsPlayer ? 1.5f : 1.f))
