@@ -195,7 +195,7 @@ ITEM_RANK_STEAL,RaceOnly,Epic,/Game/Effects/BP_RankSwap.BP_RankSwap_C,0,1,0,0,0,
 
 > **록온 · 조준경 (2026-12-09, D-54)** — `DT_CombatTuning`: `LOCK_ACQUIRE_SEC` 0.8(같은 대상을 시커 원 안에 이만큼 두면 록온 완료) · `LOCK_GRACE_SEC` 0.3(대상이 원 밖으로 잠깐 나가도 진행 유지) · `GUN_AIM_SPREAD_MULT` 0.6(조준경 중 기총 탄퍼짐 배수) · `AIM_FOV_DEG` 60(조준경 시야각) · `HUD_ENEMY_MARKER_RANGE_M` 3000(적 표지를 그리는 거리). 모두 감으로 정한 첫 값 — 플레이테스트로 재검토. 상세 [06 §6.10](06_combat_items.md).
 
-> **도움 · 연속 격추 (2026-12-18, D-72)** — `DT_CombatTuning`: `ASSIST_WINDOW_SEC` 10(옛 `TEAM_ASSIST_WINDOW_SEC` 을 모든 모드 공통으로 바꿈 — 격추 전 이 초 안의 피해만 봄) · `ASSIST_MIN_SHARE` 0.25(그 안의 피해 중 이 비율 이상 준 상대만 도움, 0 이면 조금이라도) · `MULTIKILL_WINDOW_SEC` 15(직전 격추에서 이 초 안에 또 격추하면 연속). `DT_Economy CREDIT_PER_ASSIST` 16 은 이제 아이템전에서 실제로 지급. 상세 [06 §6.6](06_combat_items.md).
+> **도움 · 연속 격추 (2026-12-18, D-73)** — `DT_CombatTuning`: `ASSIST_WINDOW_SEC` 10(옛 `TEAM_ASSIST_WINDOW_SEC` 을 모든 모드 공통으로 바꿈 — 격추 전 이 초 안의 피해만 봄) · `ASSIST_MIN_SHARE` 0.25(그 안의 피해 중 이 비율 이상 준 상대만 도움, 0 이면 조금이라도) · `MULTIKILL_WINDOW_SEC` 15(직전 격추에서 이 초 안에 또 격추하면 연속). `DT_Economy CREDIT_PER_ASSIST` 16 은 이제 아이템전에서 실제로 지급. 상세 [06 §6.6](06_combat_items.md).
 ---
 
 ## 17.5 DT_Module — 부품

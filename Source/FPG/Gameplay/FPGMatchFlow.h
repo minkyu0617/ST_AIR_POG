@@ -24,7 +24,7 @@ struct FFPGResultRow
 	FName AircraftId;
 	int32 Kills = 0;
 	int32 Deaths = 0;
-	/** 도움 · 상대에게 준 피해 · 최고 연속 격추 단계 (D-72, UFPGMatchStats 집계). */
+	/** 도움 · 상대에게 준 피해 · 최고 연속 격추 단계 (D-73, UFPGMatchStats 집계). */
 	int32 Assists = 0;
 	float Damage = 0.f;
 	int32 BestMulti = 0;

@@ -31,7 +31,7 @@ using namespace FPGHudPaint;
 namespace
 {
 	TAutoConsoleVariable<int32> CVarShowScoreboard(TEXT("FPG.ShowScoreboard"), 0,
-		TEXT("1 = 스코어보드를 계속 펼쳐 둠 (자동 촬영·디버그, D-72). 0 = Tab 홀드일 때만."));
+		TEXT("1 = 스코어보드를 계속 펼쳐 둠 (자동 촬영·디버그, D-73). 0 = Tab 홀드일 때만."));
 
 	// 표시 시간 (UX 상수 — 밸런스 수치 아님)
 	constexpr float FeedLife = 8.f;          // 킬 피드 한 줄

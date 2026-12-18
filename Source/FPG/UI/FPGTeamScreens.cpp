@@ -740,7 +740,7 @@ UWidget* UFPGTeamResultsWidget::BuildSummary(AFPGTeamMatchDirector* D)
 			FMargin(18.f, 10.f), Hex(TEXT("FFC23D"), 0.12f), 10.f, Select(), 1.5f))->SetPadding(FMargin(0.f, 0.f, 0.f, 14.f));
 	}
 
-	// 팀별 전적표 (D-72) — 팀마다 머리줄(처치/격추당함/도움 합 · 피해 합) + 한 사람 한 줄:
+	// 팀별 전적표 (D-73) — 팀마다 머리줄(처치/격추당함/도움 합 · 피해 합) + 한 사람 한 줄:
 	//   역할 · 조종사(이름 · 콜사인 · 기체) · 처치/격추당함/도움 · KDA · 피해(막대) · 골인 · 최고 연속 격추
 	//   경기 중 스코어보드(Tab, UFPGCombatFeedWidget)와 같은 값·같은 순서(K / D / A).
 	{

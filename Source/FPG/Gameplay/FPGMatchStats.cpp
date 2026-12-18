@@ -42,7 +42,7 @@ void UFPGMatchStats::Record(EFPGMatchEvent Kind, AActor* Subject, AActor* Other,
 		UE_LOG(LogFPGMatch, Display, TEXT("[%6.1f] %s"), E.Time, *Text);
 	}
 
-	// ── 전투 집계 (D-72) ──
+	// ── 전투 집계 (D-73) ──
 	if (Kind == EFPGMatchEvent::Damage)
 	{
 		// 상대에게 준 피해만 — 자기 자신·아군(헤일스톰 광역 피해)은 빼고
@@ -151,7 +151,7 @@ TArray<FString> UFPGMatchStats::RecentFor(const AActor* Pawn, double Seconds, in
 		const FFPGMatchEventRecord& E = Events[i];
 		if (Now - E.Time > Seconds) { break; }
 		if (E.Kind == EFPGMatchEvent::Damage || E.Text.IsEmpty()) { continue; }
-		// 격추·도움은 화면 위 가운데 알림과 킬 피드가 따로 보여 줍니다 (D-72)
+		// 격추·도움은 화면 위 가운데 알림과 킬 피드가 따로 보여 줍니다 (D-73)
 		if (E.Kind == EFPGMatchEvent::Kill || E.Kind == EFPGMatchEvent::Assist) { continue; }
 		if (E.Subject.Get() == Pawn || (E.Other.Get() == Pawn && E.Kind != EFPGMatchEvent::Kill))
 		{
@@ -216,7 +216,7 @@ FString UFPGMatchStats::WriteReport(const FString& MapId, const FString& Extra) 
 	R += TEXT("\n가한 피해 합계\n");
 	for (const TPair<FString, float>& P : DamageBy) { R += FString::Printf(TEXT("  %-10s %.0f\n"), *P.Key, P.Value); }
 
-	// 전투 집계 (D-72) — 처치 / 격추당함 / 도움 · 피해 · 최고 연승 · 최고 연속 격추
+	// 전투 집계 (D-73) — 처치 / 격추당함 / 도움 · 피해 · 최고 연승 · 최고 연속 격추
 	R += TEXT("\n전투 집계 (처치/격추당함/도움 · 피해 · 최고 연승 · 최고 연속 격추)\n");
 	for (const TPair<TWeakObjectPtr<AActor>, FFPGCombatTally>& P : Tallies)
 	{

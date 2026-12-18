@@ -601,7 +601,7 @@ void AFPGTeamMatchDirector::HandleDeath(int32 VictimIndex, AActor* Killer)
 			if (FVector::Dist2D(KP->GetActorLocation(), Bases[KM.Team].Center) <= R) { KM.Stats.DefenseKills++; }
 		}
 	}
-	// 도움 — 경기 기록(UFPGMatchStats)이 격추 사건을 받으며 정하고 Assist 사건으로 남깁니다 (D-72, ASSIST_WINDOW_SEC).
+	// 도움 — 경기 기록(UFPGMatchStats)이 격추 사건을 받으며 정하고 Assist 사건으로 남깁니다 (D-73, ASSIST_WINDOW_SEC).
 	//        ProcessStatEvents 가 그 사건을 읽어 Stats.Assists 에 더합니다 — 킬 피드·스코어보드와 같은 값.
 	if (bTestMode && KillShotAt <= 0.f && Members.IsValidIndex(K)) { KillShotAt = Now + 0.6f; }   // 자동 촬영 — 첫 격추 직후 킬 피드
 
@@ -810,7 +810,7 @@ void AFPGTeamMatchDirector::ProcessStatEvents()
 		}
 		else if (E.Kind == EFPGMatchEvent::Assist)
 		{
-			// 도움 (D-72) — 판정은 UFPGMatchStats::TallyKill (아군·격추자 제외, ASSIST_WINDOW_SEC 안)
+			// 도움 (D-73) — 판정은 UFPGMatchStats::TallyKill (아군·격추자 제외, ASSIST_WINDOW_SEC 안)
 			const int32 A = IndexOf(E.Subject.Get());
 			if (Members.IsValidIndex(A)) { Members[A].Stats.Assists++; }
 		}
@@ -1154,9 +1154,9 @@ void AFPGTeamMatchDirector::TestTick(float Now)
 		}
 		Once(8, SpecShotAt > 0.f && Now >= SpecShotAt, TEXT("SPECTATOR_OTHER_TEAM"), true);
 	}
-	// 킬 피드 · 연속 격추 알림 (D-72) — 첫 격추 0.6초 뒤
+	// 킬 피드 · 연속 격추 알림 (D-73) — 첫 격추 0.6초 뒤
 	Once(10, KillShotAt > 0.f && Now >= KillShotAt, TEXT("KILLFEED"), true);
-	// 스코어보드 (D-72, Tab) — 판 시작 16초 뒤 펼치고 1.2초 뒤 한 장, 0.8초 더 두었다 닫음 (판이 먼저 끝나면 다음 판에 다시)
+	// 스코어보드 (D-73, Tab) — 판 시작 16초 뒤 펼치고 1.2초 뒤 한 장, 0.8초 더 두었다 닫음 (판이 먼저 끝나면 다음 판에 다시)
 	if (!bSpectator)
 	{
 		static IConsoleVariable* Board = IConsoleManager::Get().FindConsoleVariable(TEXT("FPG.ShowScoreboard"));

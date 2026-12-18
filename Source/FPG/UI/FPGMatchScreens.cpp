@@ -424,7 +424,7 @@ void UFPGResultsWidget::BuildTree()
 			Cell(H, LOCTEXT("H_Rank", "순위"), 90.f, InkSub(), false);
 			Cell(H, LOCTEXT("H_Name", "조종사"), 0.f, InkSub(), false);
 			Cell(H, LOCTEXT("H_Air", "기체"), 140.f, InkSub(), false);
-			// D-72 — 경기 중 스코어보드(Tab)와 같은 순서: 처치 · 격추당함 · 도움 · 피해
+			// D-73 — 경기 중 스코어보드(Tab)와 같은 순서: 처치 · 격추당함 · 도움 · 피해
 			Cell(H, LOCTEXT("H_Kills", "처치"), 80.f, InkSub(), true);
 			Cell(H, LOCTEXT("H_Deaths", "격추당함"), 120.f, InkSub(), true);
 			Cell(H, LOCTEXT("H_Assists", "도움"), 80.f, InkSub(), true);

@@ -211,7 +211,7 @@ void AFPGMatchDirector::HandleDeath(AFPGAircraftPawn* Victim, AActor* Killer)
 		Stats->Record(EFPGMatchEvent::Kill, KillerPawn, Victim, Weapon, 0.f,
 			KillerPawn ? FString::Printf(TEXT("%s ▸ %s  [%s]"), *UFPGMatchStats::NameOf(KillerPawn), *UFPGMatchStats::NameOf(Victim), *WeaponName)
 			           : FString::Printf(TEXT("%s 추락"), *UFPGMatchStats::NameOf(Victim)));
-		// 도움 크레딧 (docs/06 §6.6 · D-72) — 도움 판정은 경기 기록(TallyKill)이 격추 사건에 붙여 둠
+		// 도움 크레딧 (docs/06 §6.6 · D-73) — 도움 판정은 경기 기록(TallyKill)이 격추 사건에 붙여 둠
 		if (Stats->GetEvents().IsValidIndex(KillIndex))
 		{
 			const int32 AssistCredit = FMath::RoundToInt(FPGItems::Economy(this, TEXT("CREDIT_PER_ASSIST"), 16.f));

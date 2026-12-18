@@ -68,7 +68,7 @@ void AFPGHUD::BeginPlay()
 			CockpitFrame->AddToViewport(-1);
 		}
 
-		// 전투 알림 (D-72) — 팀전 판 정보(5) 위, 카운트다운(20)·전체 지도(30) 아래
+		// 전투 알림 (D-73) — 팀전 판 정보(5) 위, 카운트다운(20)·전체 지도(30) 아래
 		CombatFeedWidget = CreateWidget<UFPGCombatFeedWidget>(PC, UFPGCombatFeedWidget::StaticClass(), TEXT("FPGCombatFeed"));
 		if (CombatFeedWidget)
 		{

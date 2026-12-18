@@ -1,10 +1,10 @@
 // FPG — 경기 기록 (서버). 획득·구매·아이템 사용·피해·격추를 한곳에 모읍니다.
 //
 // 쓰임새
-//   - HUD: 내 기체 관련 최근 알림(토스트), 킬 피드 · 연속 격추 알림 · 스코어보드 (D-72)
+//   - HUD: 내 기체 관련 최근 알림(토스트), 킬 피드 · 연속 격추 알림 · 스코어보드 (D-73)
 //   - 자동 테스트: 경기 끝에 보고서(Saved/Logs/FPGMatchReport_<맵>.txt)로 씀
 //
-// 전투 집계 (D-72, FPGKillTally.h) — 격추(Kill)·피해(Damage) 사건이 들어오면 여기서 바로 집계합니다.
+// 전투 집계 (D-73, FPGKillTally.h) — 격추(Kill)·피해(Damage) 사건이 들어오면 여기서 바로 집계합니다.
 //   사람마다 처치·격추당함·도움·피해·연승·연속 격추 단계를 기록하고, 격추 사건에 도움 명단·연속 단계를 붙이며,
 //   도움마다 Assist 사건을 하나씩 더 남깁니다. 모든 모드(아이템전·팀전·시나리오)가 같은 규칙을 씁니다.
 //
@@ -21,7 +21,7 @@ UENUM()
 enum class EFPGMatchEvent : uint8
 {
 	Coin, Box, BoxFullCredit, Purchase, Repair, ItemUse, ItemEffect, Damage, Kill, Death, Respawn, Eliminated, Info, AircraftSwap, AircraftOffer,
-	/** 도움 (D-72) — Subject = 도운 사람, Other = 격추된 기체. 격추 사건 바로 뒤에 붙습니다. */
+	/** 도움 (D-73) — Subject = 도운 사람, Other = 격추된 기체. 격추 사건 바로 뒤에 붙습니다. */
 	Assist
 };
 
@@ -35,7 +35,7 @@ struct FFPGMatchEventRecord
 	float Amount = 0.f;
 	FString Text;                     // 화면·보고서용 한 줄
 
-	// ── 격추 사건에만 (D-72, Record 가 채움) ──
+	// ── 격추 사건에만 (D-73, Record 가 채움) ──
 	/** 도움 — 격추 전 ASSIST_WINDOW_SEC 안에 피해를 준 다른 상대. */
 	TArray<TWeakObjectPtr<AActor>> Assisters;
 	/** 격추한 사람의 연속 격추 단계 (1 = 한 번). 격추자 없음·아군 격추면 0. */
@@ -68,7 +68,7 @@ public:
 	/** 아이템별 사용 횟수. */
 	TMap<FName, int32> ItemUseCounts() const;
 
-	/** 전투 기록 (D-72) — 처치·격추당함·도움·피해·연속. 기록이 없으면 nullptr. */
+	/** 전투 기록 (D-73) — 처치·격추당함·도움·피해·연속. 기록이 없으면 nullptr. */
 	const FFPGCombatTally* FindTally(const AActor* Actor) const;
 	/** FindTally 의 값 복사 (없으면 0). */
 	FFPGCombatTally GetTally(const AActor* Actor) const;
@@ -82,7 +82,7 @@ public:
 private:
 	TArray<FFPGMatchEventRecord> Events;
 
-	/** 전투 집계 (D-72). 키는 기체 — 아이템전 부활은 같은 기체를 다시 쓰므로 기록이 이어집니다. */
+	/** 전투 집계 (D-73). 키는 기체 — 아이템전 부활은 같은 기체를 다시 쓰므로 기록이 이어집니다. */
 	TMap<TWeakObjectPtr<AActor>, FFPGCombatTally> Tallies;
 	/** 이 경기의 처치 수 (선제 격추 판정). */
 	int32 TotalKills = 0;

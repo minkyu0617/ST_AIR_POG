@@ -1391,7 +1391,7 @@ void UFPGHudWidget::UpdateItemHud()
 		ToastText->SetText(FText::FromString(FString::Join(Mine, TEXT("\n"))));
 		ToastPlate->SetVisibility(Mine.Num() > 0 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 
-		// 킬 피드는 전투 알림 화면(UFPGCombatFeedWidget, D-72)이 팀 색·무기·도움과 함께 그립니다 — 옛 글자 판은 숨김
+		// 킬 피드는 전투 알림 화면(UFPGCombatFeedWidget, D-73)이 팀 색·무기·도움과 함께 그립니다 — 옛 글자 판은 숨김
 		KillPlate->SetVisibility(ESlateVisibility::Collapsed);
 	}
 
