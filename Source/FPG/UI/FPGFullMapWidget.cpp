@@ -1161,7 +1161,11 @@ void UFPGFullMapWidget::PaintGuide(const FGeometry& Geo, FSlateWindowElementList
 			if (OrbitPx > 20.f) { Circle(Out, Layer + 1, Geo, To, OrbitPx, FLinearColor(C.R, C.G, C.B, 0.45f), 2.f, 64); }
 		}
 	}
-	Pill(Out, Layer + 3, Geo, G->GetLabel(), To + FVector2f(0.f, -38.f), Font(18.f, "Bold"), Dark, C);
+	// 이름판 — 지명보다 먼저 자리를 잡아 겹치지 않게 (지명은 이 뒤에 그려짐)
+	const FVector2f LabelC = To + FVector2f(0.f, -38.f);
+	const FVector2f LabelSz = Pill(Out, Layer + 3, Geo, G->GetLabel(), LabelC, Font(18.f, "Bold"), Dark, C);
+	Claim(LabelC, LabelSz * 0.5f + FVector2f(4.f, 2.f), true);
+	Claim(To, FVector2f(26.f, 26.f), true);
 }
 
 void UFPGFullMapWidget::PaintPanels(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const

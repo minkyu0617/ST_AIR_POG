@@ -179,8 +179,25 @@ bool UFPGFlightGuideComponent::ApplyToFlags(uint8& InOutFlags, float DeltaSecond
 		const float Dist = FVector::Dist(Loc, Slot);
 		if (Dist > Tune(TEXT("GUIDE_CATCHUP_M"), 900.f) * M)
 		{
-			// 따라잡기 — 대상이 갈 곳을 내다보고 최고 속도, 멀면 부스트
-			const float Lead = FMath::Clamp(Dist / FMath::Max(MaxSpeed, 1.f), 0.f, 3.f);
+			// 따라잡기 — 가로채기 지점(내 최고 속도로 만날 수 있는 곳)을 겨눔. 대상이 돌면 안쪽으로 질러 갑니다.
+			// 같은 방향·같은 속도라 만날 수 없으면 3초 앞을 겨눔 (그때는 부스트만이 거리를 줄임 — 성능 보정은 P2W 라 하지 않음)
+			const FVector R = Slot - Loc;
+			const double A = TV.SizeSquared() - double(MaxSpeed) * MaxSpeed;
+			const double B = 2.0 * FVector::DotProduct(R, TV);
+			const double Cq = R.SizeSquared();
+			double Lead = -1.0;
+			if (FMath::Abs(A) < 1e-3) { if (B < 0.0) { Lead = -Cq / B; } }
+			else
+			{
+				const double Disc = B * B - 4.0 * A * Cq;
+				if (Disc >= 0.0)
+				{
+					const double Sq = FMath::Sqrt(Disc);
+					const double T1 = (-B - Sq) / (2.0 * A), T2 = (-B + Sq) / (2.0 * A);
+					Lead = (T1 > 0.0 && (T1 < T2 || T2 <= 0.0)) ? T1 : (T2 > 0.0 ? T2 : -1.0);
+				}
+			}
+			Lead = (Lead > 0.0) ? FMath::Min(Lead, double(Tune(TEXT("GUIDE_INTERCEPT_MAX_SEC"), 20.f))) : 3.0;
 			Aim = Slot + TV * Lead;
 			bBoost = Dist > BoostDist;
 		}

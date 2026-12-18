@@ -1732,6 +1732,7 @@ void UFPGHudWidget::PaintGuide(const FGeometry& Geo, FSlateWindowElementList& Ou
 	const FVector2f Size = FVector2f(Geo.GetLocalSize());
 	const FVector2f C = Size * 0.5f;
 	static const FSlateBrush Plate_ = RoundedBrush(Hex(TEXT("061222"), 0.82f), 10.f, Hex(TEXT("FFFFFF"), 0.14f), 1.f);
+	auto Halo = [](FSlateFontInfo F) { F.OutlineSettings = FFontOutlineSettings(2, Hex(TEXT("000814"), 0.85f)); return F; };
 	auto Banner = [&](const FString& Str, const FLinearColor& Ink_, float Y)
 	{
 		const FSlateFontInfo F = Font(20.f, "Bold");
@@ -1747,8 +1748,9 @@ void UFPGHudWidget::PaintGuide(const FGeometry& Geo, FSlateWindowElementList& Ou
 		if (!GuideView.Notice.IsEmpty()) { Banner(GuideView.Notice, InkSub(), BannerY); }
 		return;
 	}
-	Banner(GuideView.Line + TEXT("   ·   조종 키로 해제"), GuideView.Color, BannerY);
-	if (!GuideView.Notice.IsEmpty()) { Banner(GuideView.Notice, InkSub(), BannerY + 40.f); }
+	// 알림(도착·놓침)이 있으면 2.5초 동안 그 줄로 바꿔 보여 줌 — 두 줄로 쌓으면 자세계 위를 덮음
+	if (!GuideView.Notice.IsEmpty()) { Banner(GuideView.Notice, GuideView.Color, BannerY); }
+	else { Banner(GuideView.Line + TEXT("   ·   조종 키로 해제"), GuideView.Color, BannerY); }
 
 	const FLinearColor Col = GuideView.Color;
 	const FLinearColor Dark = Hex(TEXT("061222"), 0.6f);
@@ -1761,8 +1763,13 @@ void UFPGHudWidget::PaintGuide(const FGeometry& Geo, FSlateWindowElementList& Ou
 		const TArray<FVector2f> Dia = { P + FVector2f(0.f, -R), P + FVector2f(R, 0.f), P + FVector2f(0.f, R), P + FVector2f(-R, 0.f), P + FVector2f(0.f, -R) };
 		Poly(Out, Layer, Geo, Dia, Dark, 6.f);
 		Poly(Out, Layer + 1, Geo, Dia, Col, 3.f);
-		Text(Out, Layer + 1, Geo, GuideView.Label, P + FVector2f(0.f, R + 8.f), Font(18.f, "Bold"), Col, 0.5f, 0.f);
-		Text(Out, Layer + 1, Geo, Dist, P + FVector2f(0.f, R + 30.f), Numeric(18.f), FLinearColor(1.f, 1.f, 1.f, 0.85f), 0.5f, 0.f);
+		// 화면 가운데(조준선·내 기체) 가까이면 글자를 오른쪽 옆으로 — 조준선 위에 겹치지 않게
+		const bool bNearCenter = FMath::Abs(P.X - C.X) < 180.f && FMath::Abs(P.Y - C.Y) < 200.f;
+		const FVector2f L0 = bNearCenter ? P + FVector2f(R + 14.f, -12.f) : P + FVector2f(0.f, R + 8.f);
+		const FVector2f L1 = bNearCenter ? P + FVector2f(R + 14.f, 12.f) : P + FVector2f(0.f, R + 30.f);
+		const float Ax = bNearCenter ? 0.f : 0.5f, Ay = bNearCenter ? 0.5f : 0.f;
+		Text(Out, Layer + 1, Geo, GuideView.Label, L0, Halo(Font(18.f, "Bold")), Col, Ax, Ay);
+		Text(Out, Layer + 1, Geo, Dist, L1, Halo(Numeric(18.f)), FLinearColor(1.f, 1.f, 1.f, 0.9f), Ax, Ay);
 	}
 	else
 	{
@@ -1776,7 +1783,7 @@ void UFPGHudWidget::PaintGuide(const FGeometry& Geo, FSlateWindowElementList& Ou
 		const TArray<FVector2f> Arrow = { Tip, P + Side * 12.f, P - Side * 12.f, Tip };
 		Poly(Out, Layer, Geo, Arrow, Dark, 6.f);
 		Poly(Out, Layer + 1, Geo, Arrow, Col, 3.f);
-		Text(Out, Layer + 1, Geo, Dist, P - D * 26.f, Numeric(18.f), FLinearColor(1.f, 1.f, 1.f, 0.85f), 0.5f, 0.5f);
+		Text(Out, Layer + 1, Geo, Dist, P - D * 26.f, Halo(Numeric(18.f)), FLinearColor(1.f, 1.f, 1.f, 0.9f), 0.5f, 0.5f);
 	}
 }
 
