@@ -43,7 +43,7 @@ namespace
 	constexpr float NumberLife = 1.0f;       // 피해 숫자
 	constexpr float NumberMerge = 0.4f;      // 이 안의 연타는 한 숫자로 합침
 	constexpr float EdgeMargin = 48.f;
-	constexpr float CalloutY = 262.f;        // 방위 테이프(y≈196) 아래
+	constexpr float CalloutY = 292.f;        // 방위 테이프·방위 숫자 칸(y≈200) 아래 — 알림 판 윗변 y≈240
 
 	FLinearColor WithA(FLinearColor C, float A) { C.A *= A; return C; }
 	/** 어두운 판 위에서 팀 색 글자가 잘 보이게 조금 밝힘 (BLUE 2F7BE0 이 어두움). */
@@ -181,6 +181,8 @@ void UFPGCombatFeedWidget::ConsumeEvents(const AActor* Me)
 		if (E.Kind == EFPGMatchEvent::Damage)
 		{
 			if (!Me || Subject != Me || !Other || Other == Me || E.Amount <= 0.f) { continue; }
+			// 이미 "격추" 로 바뀐 숫자가 떠 있는 기체 — 추락 중 맞은 탄은 새 숫자를 겹쳐 띄우지 않음
+			if (Numbers.ContainsByPredicate([Other](const FDamageNumber& X) { return X.Target.Get() == Other && X.bLethal; })) { continue; }
 			FDamageNumber* N = Numbers.FindByPredicate([this, Other](const FDamageNumber& X) { return X.Target.Get() == Other && Time - X.LastAddAt < NumberMerge && !X.bLethal; });
 			if (!N)
 			{
@@ -227,7 +229,7 @@ void UFPGCombatFeedWidget::ConsumeEvents(const AActor* Me)
 			if (Me && bHasKiller && Subject == Me && !E.bTeamKill)
 			{
 				for (FDamageNumber& N : Numbers) { if (N.Target.Get() == Other) { N.bLethal = true; N.At = Time; } }
-				Banners.Add({ FString::Printf(TEXT("격추  ▸  %s  ·  %s"), *UFPGMatchStats::NameOf(Other), *WeaponLabel(E, true)), Hex(TEXT("FF6A5C")), Time, true });
+				Banners.Add({ FString::Printf(TEXT("격추   %s  ·  %s"), *UFPGMatchStats::NameOf(Other), *WeaponLabel(E, true)), Hex(TEXT("FF6A5C")), Time, true });
 				while (Banners.Num() > BannerMax) { Banners.RemoveAt(0); }
 				FPGSounds::Play2D(this, EFPGSfx::UI_Scan_Laser, 0.7f);
 			}
@@ -257,8 +259,8 @@ void UFPGCombatFeedWidget::ConsumeEvents(const AActor* Me)
 				}
 			}
 			Banners.Add({ KillerName.IsEmpty()
-				? FString::Printf(TEXT("도움  ▸  %s"), *UFPGMatchStats::NameOf(Other))
-				: FString::Printf(TEXT("도움  ▸  %s   (격추 %s)"), *UFPGMatchStats::NameOf(Other), *KillerName), HpHealthy(), Time, false });
+				? FString::Printf(TEXT("도움   %s"), *UFPGMatchStats::NameOf(Other))
+				: FString::Printf(TEXT("도움   %s   (격추 %s)"), *UFPGMatchStats::NameOf(Other), *KillerName), HpHealthy(), Time, false });
 			while (Banners.Num() > BannerMax) { Banners.RemoveAt(0); }
 			FPGSounds::Play2D(this, EFPGSfx::UI_Toggle, 0.55f);
 		}
@@ -469,7 +471,7 @@ void UFPGCombatFeedWidget::PaintKillFeed(const FGeometry& Geo, FSlateWindowEleme
 		const float AssistW = AssistStr.IsEmpty() ? 0.f : MeasureText(AssistStr, SubF).X;
 		const float WeaponW = MeasureText(L.Weapon, SubF).X + 22.f;
 		const float VictimW = MeasureText(L.Victim, NameF).X;
-		float W = 28.f + VictimW + WeaponW;
+		float W = 28.f + VictimW + WeaponW + Gap;   // 좌우 여백 14 + 무기 칩 뒤 간격
 		if (BadgeW > 0.f) { W += BadgeW + Gap; }
 		if (KillerW > 0.f) { W += KillerW + Gap; }
 		if (AssistW > 0.f) { W += AssistW + Gap; }
@@ -563,12 +565,13 @@ void UFPGCombatFeedWidget::PaintBoard(const FGeometry& Geo, FSlateWindowElementL
 			Text(Out, Layer + 3, Geo, BoardTeamName[Team], FVector2f(s == 0 ? BX : BX + BW, Y + 14.f), Font(28.f, "Bold"), TC, s == 0 ? 0.f : 1.f, 0.f);
 			Text(Out, Layer + 3, Geo, FString::Printf(TEXT("%s  ·  %d승"), s == 0 ? TEXT("우리 편") : TEXT("상대 편"), BoardTeamWins[Team]),
 				FVector2f(s == 0 ? BX : BX + BW, Y + 54.f), HeadF, InkSub(), s == 0 ? 0.f : 1.f, 0.f);
-			const float KX = s == 0 ? BX + BW - 60.f : BX + 60.f;
-			Text(Out, Layer + 3, Geo, FString::FromInt(BoardTeamKills[Team]), FVector2f(KX, Y + 40.f), Numeric(52.f), Ink(), s == 0 ? 1.f : 0.f, 0.5f);
-			Text(Out, Layer + 3, Geo, TEXT("처치"), FVector2f(s == 0 ? KX + 10.f : KX - 10.f, Y + 52.f), HeadF, InkSub(), s == 0 ? 0.f : 1.f, 0.5f);
+			// 팀 처치 합 — 가운데 판·시계 글자(폭 약 110)와 겹치지 않게 안쪽 끝에서 90 띄우고, "처치" 는 숫자 위에
+			const float KX = s == 0 ? BX + BW - 90.f : BX + 90.f;
+			Text(Out, Layer + 3, Geo, TEXT("팀 처치"), FVector2f(KX, Y + 12.f), Font(18.f, "Medium"), InkSub(), s == 0 ? 1.f : 0.f, 0.f);
+			Text(Out, Layer + 3, Geo, FString::FromInt(BoardTeamKills[Team]), FVector2f(KX, Y + 58.f), Numeric(48.f), Ink(), s == 0 ? 1.f : 0.f, 0.5f);
 			Y += HeadH;
 			// 열 이름
-			const float XName = BX + 52.f, XKda = BX + 340.f, XDmg = BX + 420.f, DmgW = 110.f, XCap = BX + 565.f, XItem = BX + 590.f;
+			const float XName = BX + 52.f, XKda = BX + 330.f, XDmg = BX + 400.f, DmgW = 110.f, XCap = BX + 560.f, XItem = BX + 606.f;
 			Text(Out, Layer + 3, Geo, TEXT("조종사 · 기체"), FVector2f(XName, Y + ColH * 0.5f), HeadF, InkSub(), 0.f, 0.5f);
 			Text(Out, Layer + 3, Geo, TEXT("K / D / A"), FVector2f(XKda, Y + ColH * 0.5f), HeadF, InkSub(), 0.5f, 0.5f);
 			Text(Out, Layer + 3, Geo, TEXT("피해"), FVector2f(XDmg + DmgW, Y + ColH * 0.5f), HeadF, InkSub(), 1.f, 0.5f);
