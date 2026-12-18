@@ -237,6 +237,9 @@ namespace FPGAircraftBody
 		if (UStaticMesh** Found = Cache.Find(AircraftId)) { return *Found; }
 		// Blender 모델이 있으면 그것을, 없으면 절차적 곡면 기체를 씁니다
 		UStaticMesh* Mesh = LoadModel(AircraftId);
+		// 캐시가 원시 포인터를 들고 있으므로 불러온 Blender 모델도 루트에 묶습니다 — 기체 교체로 마지막 컴포넌트가
+		// 사라지면 GC 가 메시를 거둬 다음 교체 때 해제된 메모리를 읽었습니다 (아이템전 기체 랜덤박스 수락 중 충돌, 12-18)
+		if (Mesh) { Mesh->AddToRoot(); }
 		if (!Mesh) { Mesh = BuildMesh(AircraftId); }
 		Cache.Add(AircraftId, Mesh);
 		return Mesh;
