@@ -1766,9 +1766,11 @@ void UFPGHudWidget::PaintGuide(const FGeometry& Geo, FSlateWindowElementList& Ou
 		// 자세계 원(조준선·수평선 막대·내 기체) 안이면 글자를 원 바깥 오른쪽에 두고 가는 선으로 잇기 — 계기 위에 겹치지 않게
 		const bool bNearCenter = (P - C).Size() < RollArcRadius + 10.f;
 		const float OutX = C.X + RollArcRadius + 24.f;
-		if (bNearCenter) { Line(Out, Layer, Geo, P + FVector2f(R + 2.f, 0.f), FVector2f(OutX - 6.f, P.Y), FLinearColor(Col.R, Col.G, Col.B, 0.5f), 1.5f); }
-		const FVector2f L0 = bNearCenter ? FVector2f(OutX, P.Y - 12.f) : P + FVector2f(0.f, R + 8.f);
-		const FVector2f L1 = bNearCenter ? FVector2f(OutX, P.Y + 12.f) : P + FVector2f(0.f, R + 30.f);
+		// 수평선 막대(화면 세로 가운데) 높이면 글자를 막대 아래로 비켜 놓음
+		const float LabelY = (bNearCenter && FMath::Abs(P.Y - C.Y) < 34.f) ? C.Y + 34.f : P.Y;
+		const FVector2f L0 = bNearCenter ? FVector2f(OutX, LabelY - 12.f) : P + FVector2f(0.f, R + 8.f);
+		const FVector2f L1 = bNearCenter ? FVector2f(OutX, LabelY + 12.f) : P + FVector2f(0.f, R + 30.f);
+		if (bNearCenter) { Line(Out, Layer, Geo, P + FVector2f(R + 2.f, 0.f), FVector2f(OutX - 6.f, LabelY), FLinearColor(Col.R, Col.G, Col.B, 0.5f), 1.5f); }
 		const float Ax = bNearCenter ? 0.f : 0.5f, Ay = bNearCenter ? 0.5f : 0.f;
 		Text(Out, Layer + 1, Geo, GuideView.Label, L0, Halo(Font(18.f, "Bold")), Col, Ax, Ay);
 		Text(Out, Layer + 1, Geo, Dist, L1, Halo(Numeric(18.f)), FLinearColor(1.f, 1.f, 1.f, 0.9f), Ax, Ay);
