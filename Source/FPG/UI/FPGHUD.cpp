@@ -3,6 +3,7 @@
 #include "Blueprint/UserWidget.h"
 #include "GameFramework/PlayerController.h"
 #include "UI/FPGHudWidget.h"
+#include "UI/FPGCombatFeed.h"
 #include "UI/FPGFullMapWidget.h"
 #include "Gameplay/FPGSignals.h"
 #include "Gameplay/FPGLoadoutComponent.h"
@@ -67,6 +68,15 @@ void AFPGHUD::BeginPlay()
 			CockpitFrame->SetHudWidget(HudWidget);
 			CockpitFrame->SetVisibility(ESlateVisibility::HitTestInvisible);
 			CockpitFrame->AddToViewport(-1);
+		}
+
+		// 전투 알림 (D-73) — 팀전 판 정보(5) 위, 카운트다운(20)·전체 지도(30) 아래
+		CombatFeedWidget = CreateWidget<UFPGCombatFeedWidget>(PC, UFPGCombatFeedWidget::StaticClass(), TEXT("FPGCombatFeed"));
+		if (CombatFeedWidget)
+		{
+			CombatFeedWidget->SetHudWidget(HudWidget);
+			CombatFeedWidget->SetVisibility(ESlateVisibility::HitTestInvisible);
+			CombatFeedWidget->AddToViewport(8);
 		}
 
 		// 홈 화면 환경 설정 → 조작 → 미니맵 방향 (docs/05 §5.3)
@@ -293,6 +303,7 @@ void AFPGHUD::FPGHome()
 void AFPGHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	if (FullMapWidget) { FullMapWidget->RemoveFromParent(); FullMapWidget = nullptr; }
+	if (CombatFeedWidget) { CombatFeedWidget->RemoveFromParent(); CombatFeedWidget = nullptr; }
 	if (CockpitFrame)
 	{
 		CockpitFrame->RemoveFromParent();

@@ -207,9 +207,20 @@ void AFPGMatchDirector::HandleDeath(AFPGAircraftPawn* Victim, AActor* Killer)
 	if (Stats)
 	{
 		const FString WeaponName = Weapon.IsNone() ? FString(TEXT("충돌")) : FPGItemVisuals::GetDisplayName(Weapon).ToString();
+		const int32 KillIndex = Stats->GetEvents().Num();
 		Stats->Record(EFPGMatchEvent::Kill, KillerPawn, Victim, Weapon, 0.f,
 			KillerPawn ? FString::Printf(TEXT("%s ▸ %s  [%s]"), *UFPGMatchStats::NameOf(KillerPawn), *UFPGMatchStats::NameOf(Victim), *WeaponName)
 			           : FString::Printf(TEXT("%s 추락"), *UFPGMatchStats::NameOf(Victim)));
+		// 도움 크레딧 (docs/06 §6.6 · D-73) — 도움 판정은 경기 기록(TallyKill)이 격추 사건에 붙여 둠
+		if (Stats->GetEvents().IsValidIndex(KillIndex))
+		{
+			const int32 AssistCredit = FMath::RoundToInt(FPGItems::Economy(this, TEXT("CREDIT_PER_ASSIST"), 16.f));
+			for (const TWeakObjectPtr<AActor>& A : Stats->GetEvents()[KillIndex].Assisters)
+			{
+				const AFPGAircraftPawn* AP = Cast<AFPGAircraftPawn>(A.Get());
+				if (UFPGLoadoutComponent* AL = AP ? AP->GetLoadout() : nullptr) { AL->AddCredits(AssistCredit); }
+			}
+		}
 	}
 
 	// 격추 연출(블록아웃) — 섬광 후 기체를 숨깁니다. docs/06 §6.5 의 스핀·이젝션은 M2.
@@ -355,6 +366,45 @@ void AFPGMatchDirector::EndMatch(const FString& Reason)
 	}
 }
 
+TArray<FFPGResultRow> AFPGMatchDirector::BuildScoreRows() const
+{
+	// 순위: 생존 > 남은 목숨 > 격추 (EndMatch 와 같은 규칙)
+	TArray<FEntry> Sorted = Entries.FilterByPredicate([this](const FEntry& E) { return E.Pawn.IsValid() && E.Pawn.Get() != Dummy.Get(); });
+	Sorted.StableSort([](const FEntry& A, const FEntry& B)
+	{
+		if (A.bEliminated != B.bEliminated) { return !A.bEliminated; }
+		if (A.Lives != B.Lives) { return A.Lives > B.Lives; }
+		return A.Kills > B.Kills;
+	});
+	const UFPGProfileSubsystem* Profiles = UFPGProfileSubsystem::Get(this);
+	const FString Callsign = Profiles ? Profiles->GetProfile()->PilotName : FString();
+	const UFPGMatchStats* Stats = UFPGMatchStats::Get(this);
+	TArray<FFPGResultRow> Out;
+	for (const FEntry& E : Sorted)
+	{
+		const AFPGAircraftPawn* P = E.Pawn.Get();
+		FFPGResultRow Row;
+		Row.bIsPlayer = P && P == Player.Get();
+		Row.Name = (Row.bIsPlayer && !Callsign.IsEmpty()) ? Callsign : UFPGMatchStats::NameOf(P);
+		Row.AircraftId = P ? P->GetAircraftId() : NAME_None;
+		Row.Kills = E.Kills;
+		Row.Deaths = E.Deaths;
+		if (Stats)
+		{
+			const FFPGCombatTally T = Stats->GetTally(P);
+			Row.Assists = T.Assists;
+			Row.Damage = T.Damage;
+			Row.BestMulti = T.BestMulti;
+		}
+		Row.LivesLeft = FMath::Max(E.Lives, 0);
+		Row.Credits = (P && P->GetLoadout()) ? P->GetLoadout()->GetCredits() : 0;
+		Row.bEliminated = E.bEliminated;
+		Row.Color = E.Color;
+		Out.Add(MoveTemp(Row));
+	}
+	return Out;
+}
+
 void AFPGMatchDirector::PublishResult(const FString& Reason, const TArray<FEntry>& Sorted)
 {
 	FFPGMatchResult R;
@@ -363,26 +413,13 @@ void AFPGMatchDirector::PublishResult(const FString& Reason, const TArray<FEntry
 	R.MapId = FName(*MapId);
 	R.ModeId = TEXT("BattleFFA");
 
-	const UFPGProfileSubsystem* Profiles = UFPGProfileSubsystem::Get(this);
-	const FString Callsign = Profiles ? Profiles->GetProfile()->PilotName : FString();
 	int32 PlayerKills = 0;
-	for (int32 i = 0; i < Sorted.Num(); ++i)
+	TArray<FFPGResultRow> Rows = BuildScoreRows();
+	for (int32 i = 0; i < Rows.Num(); ++i)
 	{
-		const FEntry& E = Sorted[i];
-		const AFPGAircraftPawn* P = E.Pawn.Get();
-		FFPGResultRow Row;
-		Row.bIsPlayer = P && P == Player.Get();
-		Row.Name = (Row.bIsPlayer && !Callsign.IsEmpty()) ? Callsign : UFPGMatchStats::NameOf(P);
-		Row.AircraftId = P ? P->GetAircraftId() : NAME_None;
-		Row.Kills = E.Kills;
-		Row.Deaths = E.Deaths;
-		Row.LivesLeft = FMath::Max(E.Lives, 0);
-		Row.Credits = (P && P->GetLoadout()) ? P->GetLoadout()->GetCredits() : 0;
-		Row.bEliminated = E.bEliminated;
-		Row.Color = E.Color;
-		if (Row.bIsPlayer) { R.PlayerRank = i + 1; PlayerKills = E.Kills; }
-		R.Rows.Add(MoveTemp(Row));
+		if (Rows[i].bIsPlayer) { R.PlayerRank = i + 1; PlayerKills = Rows[i].Kills; }
 	}
+	R.Rows = MoveTemp(Rows);
 
 	// 보상 (docs/07 §7.4~7.5) — 서버가 결과를 보고 지급합니다 (P3). 자동 테스트는 세이브를 건드리지 않습니다.
 	if (!bTestMode && R.PlayerRank > 0)

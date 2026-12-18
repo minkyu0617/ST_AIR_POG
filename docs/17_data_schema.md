@@ -196,6 +196,8 @@ ITEM_RANK_STEAL,RaceOnly,Epic,/Game/Effects/BP_RankSwap.BP_RankSwap_C,0,1,0,0,0,
 > **지도 추적 비행 (2026-12-18, D-72)** — `DT_CombatTuning`: `GUIDE_MIN_ALTITUDE_M` 300(지점 목표 최저 고도) · `GUIDE_ARRIVE_RADIUS_M` 300(도착 판정 가로 거리) · `GUIDE_ORBIT_RADIUS_M` 700(도착 뒤 선회 반경) · `GUIDE_ORBIT_SPEED_RATIO` 0.6(선회 속도 = 최고 속도 ×) · `GUIDE_BOOST_DIST_M` 1500(이보다 멀면 부스트) · `GUIDE_FOLLOW_DIST_M` 220 · `GUIDE_FOLLOW_UP_M` 20(따라갈 때 대상 뒤·위 거리) · `GUIDE_CATCHUP_M` 900(이보다 멀면 따라잡기) · `GUIDE_FOLLOW_GAIN` 0.8(자리와 어긋난 거리 m 당 속도 보정 m/s) · `GUIDE_LOST_SEC` 3(적이 레이더에서 사라진 뒤 마지막 위치로 바꾸기까지) · `GUIDE_INTERCEPT_MAX_SEC` 20(따라잡을 때 가로채기 지점을 최대 몇 초 앞까지) · `GUIDE_ALLY_WAIT_SPEED_RATIO` 0.7(따라오는 사람을 기다리는 아군 봇 속도 = 최고 속도 ×). 모두 감으로 정한 첫 값 — 플레이테스트로 재검토. 상세 [작업 정리](worklog/2026-12-18_map_guided_flight.md).
 
 > **록온 · 조준경 (2026-12-09, D-54)** — `DT_CombatTuning`: `LOCK_ACQUIRE_SEC` 0.8(같은 대상을 시커 원 안에 이만큼 두면 록온 완료) · `LOCK_GRACE_SEC` 0.3(대상이 원 밖으로 잠깐 나가도 진행 유지) · `GUN_AIM_SPREAD_MULT` 0.6(조준경 중 기총 탄퍼짐 배수) · `AIM_FOV_DEG` 60(조준경 시야각) · `HUD_ENEMY_MARKER_RANGE_M` 3000(적 표지를 그리는 거리). 모두 감으로 정한 첫 값 — 플레이테스트로 재검토. 상세 [06 §6.10](06_combat_items.md).
+
+> **도움 · 연속 격추 (2026-12-18, D-73)** — `DT_CombatTuning`: `ASSIST_WINDOW_SEC` 10(옛 `TEAM_ASSIST_WINDOW_SEC` 을 모든 모드 공통으로 바꿈 — 격추 전 이 초 안의 피해만 봄) · `ASSIST_MIN_SHARE` 0.25(그 안의 피해 중 이 비율 이상 준 상대만 도움, 0 이면 조금이라도) · `MULTIKILL_WINDOW_SEC` 15(직전 격추에서 이 초 안에 또 격추하면 연속). `DT_Economy CREDIT_PER_ASSIST` 16 은 이제 아이템전에서 실제로 지급. 상세 [06 §6.6](06_combat_items.md).
 ---
 
 ## 17.5 DT_Module — 부품

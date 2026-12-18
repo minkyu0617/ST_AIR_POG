@@ -30,6 +30,7 @@
 #include "InputCoreTypes.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -501,7 +502,6 @@ void AFPGTeamMatchDirector::BeginRound()
 		Mb.bAlive = true;
 		Mb.LastLocation = Loc;
 		Mb.WarnSince = -1.f;
-		Mb.RecentAttackers.Reset();
 		ApplyItems(Mb);
 		if (UFPGBotPilotComponent* Bot = P->GetBotPilot())
 		{
@@ -601,12 +601,9 @@ void AFPGTeamMatchDirector::HandleDeath(int32 VictimIndex, AActor* Killer)
 			if (FVector::Dist2D(KP->GetActorLocation(), Bases[KM.Team].Center) <= R) { KM.Stats.DefenseKills++; }
 		}
 	}
-	// 도움 — 처치 전 TEAM_ASSIST_WINDOW_SEC 안에 피해를 준 다른 상대
-	const float Window = Tune(this, TEXT("TEAM_ASSIST_WINDOW_SEC"), 10.f);
-	for (const TPair<int32, float>& A : V.RecentAttackers)
-	{
-		if (A.Key != K && Members.IsValidIndex(A.Key) && Members[A.Key].Team != V.Team && Now - A.Value <= Window) { Members[A.Key].Stats.Assists++; }
-	}
+	// 도움 — 경기 기록(UFPGMatchStats)이 격추 사건을 받으며 정하고 Assist 사건으로 남깁니다 (D-73, ASSIST_WINDOW_SEC).
+	//        ProcessStatEvents 가 그 사건을 읽어 Stats.Assists 에 더합니다 — 킬 피드·스코어보드와 같은 값.
+	if (bTestMode && KillShotAt <= 0.f && Members.IsValidIndex(K)) { KillShotAt = Now + 0.6f; }   // 자동 촬영 — 첫 격추 직후 킬 피드
 
 	if (UFPGMatchStats* S = UFPGMatchStats::Get(this))
 	{
@@ -704,7 +701,7 @@ void AFPGTeamMatchDirector::HandleSpectatorInput()
 	auto Any = [PC](std::initializer_list<FKey> Keys) { for (const FKey& K : Keys) { if (PC->WasInputKeyJustPressed(K)) { return true; } } return false; };
 	if (Any({ EKeys::Right, EKeys::D, EKeys::Gamepad_RightShoulder, EKeys::Gamepad_DPad_Right, EKeys::LeftMouseButton })) { CycleSpectate(+1); }
 	else if (Any({ EKeys::Left, EKeys::A, EKeys::Gamepad_LeftShoulder, EKeys::Gamepad_DPad_Left, EKeys::RightMouseButton })) { CycleSpectate(-1); }
-	else if (Any({ EKeys::Up, EKeys::Down, EKeys::W, EKeys::S, EKeys::Tab, EKeys::Gamepad_DPad_Up, EKeys::Gamepad_DPad_Down, EKeys::Gamepad_FaceButton_Top })) { CycleSpectate(+1, /*bSwitchTeam=*/true); }
+	else if (Any({ EKeys::Up, EKeys::Down, EKeys::W, EKeys::S, EKeys::Gamepad_DPad_Up, EKeys::Gamepad_DPad_Down, EKeys::Gamepad_FaceButton_Top })) { CycleSpectate(+1, /*bSwitchTeam=*/true); }
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -808,9 +805,14 @@ void AFPGTeamMatchDirector::ProcessStatEvents()
 			if (Members.IsValidIndex(A) && Members.IsValidIndex(V) && Members[A].Team != Members[V].Team)
 			{
 				Members[A].Stats.Damage += E.Amount;
-				Members[V].RecentAttackers.Add(A, float(E.Time));
 			}
 			if (Members.IsValidIndex(V) && Members[V].WarnSince >= 0.f) { Members[V].bHitDuringWarn = true; }
+		}
+		else if (E.Kind == EFPGMatchEvent::Assist)
+		{
+			// 도움 (D-73) — 판정은 UFPGMatchStats::TallyKill (아군·격추자 제외, ASSIST_WINDOW_SEC 안)
+			const int32 A = IndexOf(E.Subject.Get());
+			if (Members.IsValidIndex(A)) { Members[A].Stats.Assists++; }
 		}
 		else if (E.Kind == EFPGMatchEvent::ItemEffect && E.ItemId == TEXT("ITEM_SHIELD_FIELD"))
 		{
@@ -1082,6 +1084,13 @@ void AFPGTeamMatchDirector::PublishResult()
 		Row.AircraftId = Mb.AircraftId;
 		Row.Kills = Mb.Stats.Kills;
 		Row.Deaths = Mb.Stats.Deaths;
+		Row.Assists = Mb.Stats.Assists;
+		Row.Damage = Mb.Stats.Damage;
+		Row.Captures = Mb.Stats.Captures;
+		Row.Team = Mb.Team;
+		Row.PilotId = Mb.PilotId;
+		Row.RoleId = Mb.RoleId;
+		if (const UFPGMatchStats* St = UFPGMatchStats::Get(this)) { Row.BestMulti = St->GetTally(Mb.Pawn.Get()).BestMulti; }
 		Row.bIsPlayer = Mb.bPlayer;
 		Row.Color = GetTeamColor(Mb.Team);
 		if (Mb.bPlayer) { R.PlayerRank = k + 1; }
@@ -1144,6 +1153,24 @@ void AFPGTeamMatchDirector::TestTick(float Now)
 			if (SpecShotAt <= 0.f && Members.IsValidIndex(Before) && Members.IsValidIndex(After) && Members[Before].Team != Members[After].Team) { SpecShotAt = Now + 1.5f; }
 		}
 		Once(8, SpecShotAt > 0.f && Now >= SpecShotAt, TEXT("SPECTATOR_OTHER_TEAM"), true);
+	}
+	// 킬 피드 · 연속 격추 알림 (D-73) — 첫 격추 0.6초 뒤
+	Once(10, KillShotAt > 0.f && Now >= KillShotAt, TEXT("KILLFEED"), true);
+	// 스코어보드 (D-73, Tab) — 판 시작 16초 뒤 펼치고 1.2초 뒤 한 장, 0.8초 더 두었다 닫음 (판이 먼저 끝나면 다음 판에 다시)
+	if (!bSpectator)
+	{
+		static IConsoleVariable* Board = IConsoleManager::Get().FindConsoleVariable(TEXT("FPG.ShowScoreboard"));
+		const bool bBoardDone = (TestShots & (1u << 11)) != 0;
+		if (!bBoardDone && Phase == EPhase::Round && Now - PhaseStart > 16.f)
+		{
+			if (Board && BoardShotAt <= 0.f) { Board->Set(1); BoardShotAt = Now; }
+			Once(11, BoardShotAt > 0.f && Now - BoardShotAt > 1.2f, TEXT("SCOREBOARD"), true);
+		}
+		if (BoardShotAt > 0.f && (Now - BoardShotAt > 2.0f || Phase != EPhase::Round))
+		{
+			if (Board) { Board->Set(0); }
+			BoardShotAt = (TestShots & (1u << 11)) ? -1.f : 0.f;
+		}
 	}
 	Once(2, Phase == EPhase::Intermission && Now - PhaseStart > 1.f && !Series.IsOver(), TEXT("INTERMISSION"), true);
 	Once(3, Phase == EPhase::Ceremony && Now - CeremonyStart > 4.6f, TEXT("VICTORY_FIREWORKS"), false);
