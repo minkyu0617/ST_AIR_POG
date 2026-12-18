@@ -662,7 +662,7 @@ void UFPGHudWidget::PaintCombat(const FGeometry& Geo, FSlateWindowElementList& O
 		Shadowed(Out, Layer + 6, Geo, Label, LabelAt, LF, WithA(Cc, Blink), 0.5f, 0.5f);
 	}
 	// 미사일 접근 막대 — 경고 판(아래 가운데 HP 위) 바로 위. 가까울수록 차고 깜빡임이 빨라짐
-	if (V.MissileApproach >= 0.f)
+	if (V.MissileApproach >= 0.f && (V.ThreatKind == EFPGThreatKind::None || V.ThreatBannerAlpha <= 0.01f))   // 경보 판(D-75)이 떠 있으면 그 안에 그림
 	{
 		const float W = 440.f, H = 12.f;
 		const FVector2f Pos(Center.X - W * 0.5f, Size.Y - 214.f);
@@ -672,7 +672,7 @@ void UFPGHudWidget::PaintCombat(const FGeometry& Geo, FSlateWindowElementList& O
 		Box(Out, Layer + 8, Geo, Pos, FVector2f(W * FMath::Max(V.MissileApproach, 0.03f), H), HpCritical());
 	}
 
-	// ── 긴급 경보 문구 (D-75) — 위쪽 가운데, 조준점·가운데 화면은 가리지 않음 ──
+	// ── 긴급 경보 문구 (D-75) — 아래 가운데, 조준점·가운데 화면은 가리지 않음 ──
 	PaintThreatBanner(Geo, Out, Layer + 7);
 
 	// ── 아이템 발현 띠 — 조준점 아래 0.9 초 (등급 색 밑줄) ──
@@ -713,36 +713,39 @@ void UFPGHudWidget::PaintThreatBanner(const FGeometry& Geo, FSlateWindowElementL
 	const float A = FMath::Clamp(V.ThreatBannerAlpha, 0.f, 1.f);
 	if (V.ThreatKind == EFPGThreatKind::None || A <= 0.01f) { return; }
 
+	// 자리: 아래 가운데 — 위쪽은 비행 거리 판·방위 테이프·롤 아크로 꽉 차 있고(로컬 촬영 2026-12-18 겹침),
+	// 가운데 타원(가장자리 필터가 투명한 곳)은 비워야 하므로. 경보 중엔 아래 경고 판(WarnPlate)·미사일 접근 막대를 이 판이 대신합니다.
 	const FVector2f Size = FVector2f(Geo.GetLocalSize());
 	const float Cx = Size.X * 0.5f;
-	const float Y = FMath::Max(Size.Y * 0.2f, 190.f);   // 위쪽 방위 테이프 아래, 조준점(가운데)과는 충분히 떨어지게
+	const bool bMissileBar = V.ThreatKind == EFPGThreatKind::MissileIncoming && V.MissileApproach >= 0.f;
+	const float PlateH = bMissileBar ? 164.f : 142.f;
+	const float Top = Size.Y - 140.f - PlateH;
 	const float Pulse = FMath::Clamp(V.ThreatPulse, 0.f, 1.f);
 	const FLinearColor Red = HpCritical();
 	const FLinearColor Hot = FMath::Lerp(Hex(TEXT("B3202E")), Hex(TEXT("FF4A5A")), Pulse);
 
-	// 판
-	const FSlateFontInfo BigF = Font(54.f, "Bold");
-	const FSlateFontInfo MidF = Font(26.f, "Bold");
+	const FSlateFontInfo BigF = Font(48.f, "Bold");
+	const FSlateFontInfo MidF = Font(24.f, "Bold");
 	const FSlateFontInfo SubF = Font(18.f, "Regular");
 	const FString Big = TEXT("WARNING");
 	const FString Mid = FFPGThreatAlert::CalloutText(V.ThreatKind);
-	const FString Sub = FFPGThreatAlert::CalloutSubtext(V.ThreatKind);
+	const FString Sub = bMissileBar ? FString::Printf(TEXT("미사일 접근 %s — 플레어로 회피"), *DistText(V.NearestMissileM)) : FString(FFPGThreatAlert::CalloutSubtext(V.ThreatKind));
 	const FVector2f BigS = MeasureText(Big, BigF);
-	const float PlateW = FMath::Max(BigS.X + 260.f, MeasureText(Mid, MidF).X + 120.f);
-	const float PlateH = 148.f;
-	const FVector2f PlatePos(Cx - PlateW * 0.5f, Y - 52.f);
+	const float PlateW = FMath::Max3(BigS.X + 240.f, MeasureText(Mid, MidF).X + 100.f, 480.f);
+	const FVector2f PlatePos(Cx - PlateW * 0.5f, Top);
 	RoundBox(Out, Layer, Geo, PlatePos, FVector2f(PlateW, PlateH),
-		RoundedBrush(Hex(TEXT("1A0408"), 0.55f * A), 6.f, WithA(Red, (0.45f + 0.55f * Pulse) * A), 2.f));
+		RoundedBrush(Hex(TEXT("1A0408"), 0.62f * A), 6.f, WithA(Red, (0.45f + 0.55f * Pulse) * A), 2.f));
 
-	// WARNING — 양옆 경고 띠(빗금)
-	Shadowed(Out, Layer + 1, Geo, Big, FVector2f(Cx, Y), BigF, WithA(Hot, A), 0.5f, 0.5f);
+	// WARNING — 양옆 경고 빗금, 글자 밝기도 음성에 맞춰
+	const float BigY = Top + 38.f;
+	Shadowed(Out, Layer + 1, Geo, Big, FVector2f(Cx, BigY), BigF, WithA(Hot, A), 0.5f, 0.5f);
 	for (int32 Side = -1; Side <= 1; Side += 2)
 	{
-		const float X0 = Cx + Side * (BigS.X * 0.5f + 24.f);
+		const float X0 = Cx + Side * (BigS.X * 0.5f + 22.f);
 		for (int32 k = 0; k < 4; ++k)
 		{
-			const float X = X0 + Side * (k * 22.f);
-			Line(Out, Layer + 1, Geo, FVector2f(X, Y + 16.f), FVector2f(X + Side * 14.f, Y - 16.f), WithA(Hot, A * (1.f - k * 0.18f)), 6.f);
+			const float X = X0 + Side * (k * 20.f);
+			Line(Out, Layer + 1, Geo, FVector2f(X, BigY + 14.f), FVector2f(X + Side * 13.f, BigY - 14.f), WithA(Hot, A * (1.f - k * 0.18f)), 5.f);
 		}
 	}
 
@@ -755,11 +758,20 @@ void UFPGHudWidget::PaintThreatBanner(const FGeometry& Geo, FSlateWindowElementL
 		for (int32 i = 0; i < Count; ++i)
 		{
 			const bool bOn = i < V.ThreatWarnings;
-			Box(Out, Layer + 1, Geo, FVector2f(X0 + i * (Cell + Gap), Y + 36.f), FVector2f(Cell, 5.f), WithA(bOn ? Hot : Hex(TEXT("FFFFFF"), 0.25f), A));
+			Box(Out, Layer + 1, Geo, FVector2f(X0 + i * (Cell + Gap), Top + 68.f), FVector2f(Cell, 5.f), WithA(bOn ? Hot : Hex(TEXT("FFFFFF"), 0.25f), A));
 		}
 	}
 
 	// 위협 종류 (영어) + 한국어 부제
-	Shadowed(Out, Layer + 1, Geo, Mid, FVector2f(Cx, Y + 62.f), MidF, WithA(Ink(), A), 0.5f, 0.5f);
-	Shadowed(Out, Layer + 1, Geo, Sub, FVector2f(Cx, Y + 88.f), SubF, WithA(FMath::Lerp(InkSub(), Hot, 0.35f), A), 0.5f, 0.5f);
+	Shadowed(Out, Layer + 1, Geo, Mid, FVector2f(Cx, Top + 94.f), MidF, WithA(Ink(), A), 0.5f, 0.5f);
+	Shadowed(Out, Layer + 1, Geo, Sub, FVector2f(Cx, Top + 120.f), SubF, WithA(FMath::Lerp(InkSub(), Hot, 0.35f), A), 0.5f, 0.5f);
+
+	// 미사일 접근 막대 — 가까울수록 참 (원래 아래 따로 있던 막대를 판 안으로)
+	if (bMissileBar)
+	{
+		const float W = PlateW - 80.f, H = 10.f;
+		const FVector2f Pos(Cx - W * 0.5f, Top + PlateH - 22.f);
+		Box(Out, Layer + 1, Geo, Pos, FVector2f(W, H), Hex(TEXT("FFFFFF"), 0.2f * A));
+		Box(Out, Layer + 2, Geo, Pos, FVector2f(W * FMath::Max(V.MissileApproach, 0.03f), H), WithA(Red, A));
+	}
 }

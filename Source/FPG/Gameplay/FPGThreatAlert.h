@@ -1,7 +1,7 @@
 // FPG — 긴급 위협 경보 (D-75). 영화 속 조종석처럼 "Warning, Warning, Warning — Missile incoming".
 //
 //   위협 판정 (Sense)  미사일 접근 > 록온·조준 당함 > 적기 접근 — 가장 높은 한 가지만
-//   경보 순서 (FFPGThreatAlert)  "Warning" × N(기본 3) → 위협 종류 한 마디
+//   경보 순서 (FFPGThreatAlert)  "Warning" × N(기본 3, 0.8초 간격) → 0.7초 뒤 위협 종류 한 마디 (합 2.3초)
 //     · 경고 중 더 높은 위협이 생기면 마지막 한 마디가 그 위협으로 바뀝니다 (처음부터 다시 세지 않음)
 //     · 위협이 0.6 초 넘게 사라지면 남은 말은 하지 않습니다 (피한 미사일을 뒤늦게 외치지 않게)
 //     · 같은 위협은 다시 사라졌다 돌아와야(THREAT_REARM_SEC) 또 외칩니다 + 종류별 최소 간격
@@ -34,8 +34,8 @@ enum class EFPGThreatVoice : uint8 { Warning, Callout };
 struct FPG_API FFPGThreatAlertTuning
 {
 	int32 WarningCount = 3;            // THREAT_WARNING_COUNT
-	float WarningGapSec = 1.0f;        // THREAT_WARNING_GAP_SEC — "Warning" 사이 간격 (천천히)
-	float CalloutGapSec = 1.0f;        // THREAT_CALLOUT_GAP_SEC — 마지막 "Warning" 뒤 종류를 말하기까지
+	float WarningGapSec = 0.8f;        // THREAT_WARNING_GAP_SEC — "Warning" 사이 간격 (유도탄 비행 1~2초 안에 종류까지 말하도록)
+	float CalloutGapSec = 0.7f;        // THREAT_CALLOUT_GAP_SEC — 마지막 "Warning" 뒤 종류를 말하기까지
 	float CalloutHoldSec = 1.8f;       // THREAT_CALLOUT_HOLD_SEC — 종류 한 마디의 화면 펄스 길이
 	float AbortGraceSec = 0.6f;        // THREAT_ABORT_GRACE_SEC — 위협이 이만큼 사라지면 남은 말 취소
 	float RearmSec = 3.0f;             // THREAT_REARM_SEC — 위협이 이만큼 사라져야 다시 외침

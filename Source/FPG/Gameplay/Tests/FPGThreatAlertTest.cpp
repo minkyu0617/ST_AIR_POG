@@ -1,6 +1,6 @@
 // FPG — 긴급 경보 순서 테스트 (D-75). 소리를 듣지 않고 "언제 무엇을 말하는가"만 봅니다.
 //
-//   Sequence   "Warning" × 3 (1 초 간격) → 1 초 뒤 종류 한 마디. 위협이 계속돼도 다시 외치지 않음
+//   Sequence   "Warning" × 3 (WarningGapSec 간격) → CalloutGapSec 뒤 종류 한 마디. 위협이 계속돼도 다시 외치지 않음
 //   Escalate   접근 경고 중 미사일 → 마지막 한 마디만 "Missile incoming" (Warning 을 다시 세지 않음)
 //   Abort      위협이 0.6 초 넘게 사라지면 남은 말 취소 · 화면은 서서히 꺼짐
 //   Rearm      위협이 3 초 사라졌다 돌아오면 다시 외침 · 종류별 최소 간격 · 미사일 직후 록온은 따로 안 외침
@@ -39,17 +39,18 @@ bool FFPGThreatAlertSequenceTest::RunTest(const FString&)
 {
 	FFPGThreatAlert A;
 	A.SetTuning(Defaults());
+	const float G = Defaults().WarningGapSec, C = Defaults().CalloutGapSec;
 	TArray<FSpoken> S = Run(A, 10.f, 20.f, EFPGThreatKind::MissileIncoming);
 	if (!TestEqual(TEXT("말 4번 (Warning 3 + 종류 1)"), S.Num(), 4)) { return true; }
 	for (int32 i = 0; i < 3; ++i)
 	{
 		TestEqual(*FString::Printf(TEXT("%d번째는 Warning"), i + 1), (int32)S[i].Cue.Voice, (int32)EFPGThreatVoice::Warning);
 		TestEqual(*FString::Printf(TEXT("%d번째 Warning 번호"), i + 1), S[i].Cue.Index, i);
-		TestTrue(*FString::Printf(TEXT("%d번째 시각 ≈ %d초"), i + 1, i), FMath::IsNearlyEqual(S[i].At, 10.f + i, 0.05f));
+		TestTrue(*FString::Printf(TEXT("%d번째 시각 ≈ %d × 간격"), i + 1, i), FMath::IsNearlyEqual(S[i].At, 10.f + i * G, 0.05f));
 	}
 	TestEqual(TEXT("4번째는 종류"), (int32)S[3].Cue.Voice, (int32)EFPGThreatVoice::Callout);
 	TestEqual(TEXT("종류 = 미사일"), (int32)S[3].Cue.Kind, (int32)EFPGThreatKind::MissileIncoming);
-	TestTrue(TEXT("종류는 마지막 Warning 1초 뒤"), FMath::IsNearlyEqual(S[3].At, 13.f, 0.05f));
+	TestTrue(TEXT("종류는 마지막 Warning CalloutGapSec 뒤"), FMath::IsNearlyEqual(S[3].At, 10.f + 2.f * G + C, 0.05f));
 
 	// 화면 — 위협이 남아 있으면 계속 표시(숨쉬기), 펄스는 말한 직후가 가장 셈
 	TestEqual(TEXT("위협 지속 중 화면 표시"), (int32)A.GetShownKind(19.9f), (int32)EFPGThreatKind::MissileIncoming);
@@ -58,7 +59,7 @@ bool FFPGThreatAlertSequenceTest::RunTest(const FString&)
 	TArray<FCue> Tmp;
 	B.Update(0.f, EFPGThreatKind::EnemyLock, Tmp);
 	TestTrue(TEXT("말 직후 펄스 차오름"), B.GetPulse(0.18f) > 0.95f);
-	TestTrue(TEXT("다음 말 직전엔 옅어짐"), B.GetPulse(0.95f) < 0.2f);
+	TestTrue(TEXT("다음 말 직전엔 옅어짐"), B.GetPulse(Defaults().WarningGapSec * 0.97f) < 0.2f);
 	TestTrue(TEXT("말하는 중"), B.IsSpeaking(0.5f));
 	TestTrue(TEXT("문구 보임"), B.GetBannerAlpha(0.5f) > 0.7f);
 	return true;
@@ -75,7 +76,7 @@ bool FFPGThreatAlertEscalateTest::RunTest(const FString&)
 	S.Append(Run(A, 1.5f, 8.f, EFPGThreatKind::MissileIncoming));
 	if (!TestEqual(TEXT("말 4번 — 처음부터 다시 세지 않음"), S.Num(), 4)) { return true; }
 	TestEqual(TEXT("마지막 한 마디 = 미사일"), (int32)S[3].Cue.Kind, (int32)EFPGThreatKind::MissileIncoming);
-	TestTrue(TEXT("격상해도 시간표는 그대로 (3초)"), FMath::IsNearlyEqual(S[3].At, 3.f, 0.05f));
+	TestTrue(TEXT("격상해도 시간표는 그대로"), FMath::IsNearlyEqual(S[3].At, 2.f * Defaults().WarningGapSec + Defaults().CalloutGapSec, 0.05f));
 
 	// 종류까지 말한 뒤 더 급한 위협 → 새 순서
 	FFPGThreatAlert B;
@@ -94,8 +95,8 @@ bool FFPGThreatAlertAbortTest::RunTest(const FString&)
 {
 	FFPGThreatAlert A;
 	A.SetTuning(Defaults());
-	TArray<FSpoken> S = Run(A, 0.f, 1.2f, EFPGThreatKind::MissileIncoming);   // Warning 2번
-	S.Append(Run(A, 1.2f, 6.f, EFPGThreatKind::None));
+	TArray<FSpoken> S = Run(A, 0.f, 0.9f, EFPGThreatKind::MissileIncoming);   // Warning 2번 (0 · 0.8초)
+	S.Append(Run(A, 0.9f, 6.f, EFPGThreatKind::None));                         // 1.5초에 취소 → 1.6초 세 번째 없음
 	TestEqual(TEXT("피한 뒤엔 남은 말 없음 (Warning 2번만)"), S.Num(), 2);
 	TestFalse(TEXT("말 끝"), A.IsSpeaking(6.f));
 	TestEqual(TEXT("화면 꺼짐"), (int32)A.GetShownKind(6.f), (int32)EFPGThreatKind::None);

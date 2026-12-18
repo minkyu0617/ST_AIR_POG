@@ -1422,6 +1422,8 @@ void UFPGHudWidget::UpdateItemHud()
 		else if (L->IsSealed())                      { Text = TEXT("EMP 봉인 — 부스트·아이템 사용 불가"); Color = Hex(TEXT("B57BFF")); }
 		else if (Pawn->GetHealth() && Pawn->GetHealth()->IsShielded()) { Text = TEXT("차폐 필드 — 공격 불가"); Color = Boost(); }
 		else if (L->IsBlinded())                     { Text = TEXT("연막 — 락온 불가"); Color = InkSub(); }
+		// 긴급 경보 판(D-75)이 떠 있으면 같은 자리의 록온·조준 문구는 그 판이 대신 (겹치지 않게)
+		if (Combat.ThreatKind != EFPGThreatKind::None && Combat.ThreatBannerAlpha > 0.01f && EnumHasAnyFlags(W, EFPGWarn::Aim | EFPGWarn::Lock)) { Text.Reset(); }
 		WarnText->SetText(FText::FromString(Text));
 		WarnText->SetColorAndOpacity(FSlateColor(Color));
 		WarnPlate->SetVisibility(Text.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
