@@ -141,9 +141,48 @@ SCENARIO = [
          face=dict(cheek_full=0.6, jaw_width=-0.3, chin_width=-0.15, chin_length=-0.15),
          grooms=dict(Hair="Hair_M_BobMessy", Beard=None, Mustache=None), suit=(0.07, 0.04, 0.08)),
 ]
+# D-72 v5 (2026-12-18 대장 "메타휴먼을 사용해서 내가 추구하는 캐릭터에 어울리게 디자인을 변경해서 다시 보여줘"):
+# 시안 얼굴 복제(v4 좌표 맞추기·직접 심은 머리)를 그만두고, 메타휴먼 프리셋 섞기·윤곽 깎기·내장 헤어로 "캐릭터에 어울리는" 후보를 만듦.
+# 잭 = 25세 미국인 주인공, 자신감 있고 따뜻한 미소, 짙은 갈색 짧은 머리(옆 짧고 위 볼륨), 옅은 수염, 마른 근육형.
+# 제인 = 27세 교관, 차분하고 강한 인상, 금발 묶음 머리, 미소. 실존 인물을 닮게 하지 않음. 후보마다 얼굴형·머리 모양을 다르게.
+_JACK_BODY = dict(across_shoulder=48, chest=104,   # 1차: 108 은 티셔츠 목 아래로 피부가 뚫고 나옴
+                   waist=80, hip=94, bicep=36, neck=39, muscularity=0.9, fat=-1.0)
+_JANE_BODY = dict(across_shoulder=37, chest=88, waist=64, hip=92, high_hip=82, thigh=52)
+_JACK = dict(hair_color=(0.95, 0.08), height=180, body=_JACK_BODY, suit=(0.045, 0.055, 0.03))   # 올리브 티셔츠
+_JANE = dict(hair_color=(0.38, 0.42), height=170, feminine=True, body=_JANE_BODY, suit=(0.045, 0.055, 0.03))
+V5 = [
+    # A: 갸름하고 각진 턱 · 단정한 옆가르마 짧은 머리 (첫 촬영 SideSweptFringe 는 앞머리가 이마로 처졌음) · 청회색 눈
+    dict(_JACK, cs="LANCER_A", base="Orlando", mix=("Victor", 0.3), eyes_from="Walter", skin=(0.38, 0.5),
+         face=dict(jaw_width=0.3, jaw_angle=0.4, chin_length=0.3, cheekbone=0.4, cheek_full=-0.75),   # 첫 촬영: 볼이 둥글었음
+         grooms=dict(Hair="Hair_S_Clean", Eyebrows="Eyebrows_M_FlatThick", Beard="Beard_S_Stubble", Mustache="Mustache_S_Stubble")),
+    # B: 넓은 턱·강한 턱끝(전형적인 영웅형) · 숱 많은 짧은 머리 · 갈색 눈 (1차 SweptUp 은 이마가 넓어 보였음)
+    dict(_JACK, cs="LANCER_B", base="Victor", mix=("Isaiah", 0.2), skin=(0.36, 0.5),
+         face=dict(jaw_width=0.5, chin_width=0.25, chin_fwd=0.2, cheekbone=0.25, cheek_full=-0.3),
+         grooms=dict(Hair="Hair_S_Messy", Eyebrows="Eyebrows_M_Thick", Beard="Beard_S_Stubble", Mustache="Mustache_S_Stubble")),
+    # C: 다부진 얼굴·굵은 콧날 · 자연스럽게 흐트러진 짧은 머리 · 청회색 눈 (1차 Orlando 바탕은 A 와 너무 닮아 Bruce+Orlando 로)
+    dict(_JACK, cs="LANCER_C", base="Bruce", mix=("Orlando", 0.55), eyes_from="Walter", skin=(0.4, 0.5),
+         face=dict(jaw_width=0.3, cheekbone=0.35, cheek_full=-0.7, chin_length=0.15),
+         grooms=dict(Hair="Hair_S_Casual", Eyebrows="Eyebrows_M_Natural", Beard="Beard_S_Stubble", Mustache=None)),
+    # 제인 A: 갸름한 얼굴 · 낮은 포니테일 · 푸른 눈
+    dict(_JANE, cs="HALO_A", base="Vivian", mix=("Jelena", 0.3), eyes_from="Walter", skin=(0.18, 0.42),
+         face=dict(jaw_width=-0.3, chin_width=-0.2, cheekbone=0.45, cheek_full=-0.25),
+         grooms=dict(Hair="Hair_S_LowPonytail", Eyebrows="Eyebrows_M_Full", Beard=None, Mustache=None)),
+    # 제인 B: 또렷한 광대·강한 턱선 · 단정한 올림머리 · 회녹색 눈(바탕 그대로)
+    dict(_JANE, cs="HALO_B", base="Jelena", mix=("Celeste", 0.3), skin=(0.2, 0.42),
+         face=dict(jaw_width=-0.1, chin_length=0.1, cheekbone=0.6, cheek_full=-0.35),
+         grooms=dict(Hair="Hair_S_Updo", Eyebrows="Eyebrows_M_SlightArch", Beard=None, Mustache=None)),
+    # 제인 C: 부드럽고 둥근 얼굴선 · 뒤로 묶은 쪽머리 · 푸른 눈 (1차: 피부·눈썹이 하얗게 바래고 PulledBack 은 옆을 민 머리처럼 보였음)
+    dict(_JANE, cs="HALO_C", base="Celeste", mix=("Vivian", 0.3), eyes_from="Walter", skin=(0.28, 0.42),
+         hair_color=(0.5, 0.4), brow_color=(0.75, 0.3),
+         face=dict(jaw_width=-0.2, chin_width=-0.1, cheekbone=0.35),
+         grooms=dict(Hair="Hair_S_UpdoBuns", Eyebrows="Eyebrows_M_Natural", Beard=None, Mustache=None)),
+]
 SET = os.environ.get("FPG_MH_SET", "").strip().lower()
 if SET == "scenario":
     ROOT, PILOTS = SCENARIO_ROOT, SCENARIO
+    BUILD = f"{ROOT}/Built"
+elif SET == "v5":
+    ROOT, PILOTS = f"{SCENARIO_ROOT}/V5", V5
     BUILD = f"{ROOT}/Built"
 
 SUB = unreal.get_editor_subsystem(unreal.MetaHumanCharacterEditorSubsystem)
@@ -381,6 +420,13 @@ def set_hair_color(ch, p):
     SUB.assemble_for_preview(character=ch)
     for s in inst.get_slot_selection_data():
         sel = s.selection
+        if str(sel.slot_name) == "Eyebrows" and p.get("brow_color"):   # D-72 v5: 금발 인물 눈썹이 하얗게 바래 보여 따로 짙게
+            for prm in inst.get_instance_parameters(item_path=unreal.MetaHumanPaletteItemPath(item_key=sel.selected_item)):
+                if str(prm.name) == "Melanin":
+                    prm.set_float(value=p["brow_color"][0])
+                elif str(prm.name) == "Redness":
+                    prm.set_float(value=p["brow_color"][1])
+            continue
         if str(sel.slot_name) not in ("Hair", "Beard", "Mustache"):
             continue
         for prm in inst.get_instance_parameters(item_path=unreal.MetaHumanPaletteItemPath(item_key=sel.selected_item)):
@@ -459,7 +505,8 @@ def main():
             if not skip_cloud:
                 try:
                     cloud(ch, p)
-                    build(ch, p)
+                    if os.environ.get("FPG_MH_NO_BUILD") != "1":   # v5 후보: 촬영은 편집 미리보기 액터로 하므로 빌드 생략
+                        build(ch, p)
                 except Exception as e:
                     unreal.log_error(f"FPG MH: {p['cs']} 리깅/텍스처/빌드 실패 (Epic 로그인?): {e}")
         EAL.save_asset(f"{ROOT}/MHC_{p['cs']}", only_if_is_dirty=False)

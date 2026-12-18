@@ -876,6 +876,12 @@ class Runner:
                               (name, "studio_side_r", mid, 345, 22, 1200, 2000, -90.0, 3.0),
                               (name, "studio_side_l", mid, 345, 22, 1200, 2000, 90.0, 3.0),
                               (name, "studio_back", mid, 345, 22, 1200, 2000, 180.0, 3.0)]
+            elif SHOTS_KIND == "portrait":   # D-72 v5 후보 비교: 가슴 위 상반신 정면·3/4 + 얼굴
+                pc = unreal.Vector(head.x, head.y, head.z - 13)   # 1차: 머리가 위로 몰리고 셔츠가 많았음
+                fc = unreal.Vector(head.x, head.y, head.z - 2)
+                self.shots = [(name, "v5_front", pc, 150, 22, 1200, 1500, 0.0, 2.0),
+                              (name, "v5_q34", pc, 150, 22, 1200, 1500, 30.0, 2.0),
+                              (name, "v5_face", fc, 100, 22, 1200, 1200, 0.0, 2.0)]
             elif SHOTS_KIND == "heads":   # 머리 모양 비교용
                 fc = unreal.Vector(head.x, head.y, head.z + 2)
                 self.shots = [(name, "head_front", fc, 110, 22, 900, 900, 0.0, 2.0),
