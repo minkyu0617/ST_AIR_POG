@@ -1763,10 +1763,12 @@ void UFPGHudWidget::PaintGuide(const FGeometry& Geo, FSlateWindowElementList& Ou
 		const TArray<FVector2f> Dia = { P + FVector2f(0.f, -R), P + FVector2f(R, 0.f), P + FVector2f(0.f, R), P + FVector2f(-R, 0.f), P + FVector2f(0.f, -R) };
 		Poly(Out, Layer, Geo, Dia, Dark, 6.f);
 		Poly(Out, Layer + 1, Geo, Dia, Col, 3.f);
-		// 화면 가운데(조준선·내 기체) 가까이면 글자를 오른쪽 옆으로 — 조준선 위에 겹치지 않게
-		const bool bNearCenter = FMath::Abs(P.X - C.X) < 180.f && FMath::Abs(P.Y - C.Y) < 200.f;
-		const FVector2f L0 = bNearCenter ? P + FVector2f(R + 14.f, -12.f) : P + FVector2f(0.f, R + 8.f);
-		const FVector2f L1 = bNearCenter ? P + FVector2f(R + 14.f, 12.f) : P + FVector2f(0.f, R + 30.f);
+		// 자세계 원(조준선·수평선 막대·내 기체) 안이면 글자를 원 바깥 오른쪽에 두고 가는 선으로 잇기 — 계기 위에 겹치지 않게
+		const bool bNearCenter = (P - C).Size() < RollArcRadius + 10.f;
+		const float OutX = C.X + RollArcRadius + 24.f;
+		if (bNearCenter) { Line(Out, Layer, Geo, P + FVector2f(R + 2.f, 0.f), FVector2f(OutX - 6.f, P.Y), FLinearColor(Col.R, Col.G, Col.B, 0.5f), 1.5f); }
+		const FVector2f L0 = bNearCenter ? FVector2f(OutX, P.Y - 12.f) : P + FVector2f(0.f, R + 8.f);
+		const FVector2f L1 = bNearCenter ? FVector2f(OutX, P.Y + 12.f) : P + FVector2f(0.f, R + 30.f);
 		const float Ax = bNearCenter ? 0.f : 0.5f, Ay = bNearCenter ? 0.5f : 0.f;
 		Text(Out, Layer + 1, Geo, GuideView.Label, L0, Halo(Font(18.f, "Bold")), Col, Ax, Ay);
 		Text(Out, Layer + 1, Geo, Dist, L1, Halo(Numeric(18.f)), FLinearColor(1.f, 1.f, 1.f, 0.9f), Ax, Ay);
