@@ -168,3 +168,7 @@ DT_Economy 에 추가된 행: `CREDIT_PER_COIN`, `COIN_*`, `BOX_*` — 코인·�
 `CHL_*` — 챌린지 모드 (D-74, docs/23 §2): 위협 곡선(동시 적 `CHL_START_ALIVE`→`CHL_MAX_ALIVE`, `CHL_RAMP_SEC` 마다 +1 ·
 적 체력 `CHL_START_HP_PCT`+`CHL_HP_PCT_PER_MIN`/분, 상한 `CHL_MAX_HP_PCT` · 생성 간격 `CHL_START_GAP_SEC`−`CHL_GAP_CUT_PER_MIN`/분, 하한 `CHL_MIN_GAP_SEC`)
 · 에이스 `CHL_ACE_EVERY_SEC`·`CHL_ACE_HP_MULT` · 보급 `CHL_ITEM_EVERY_KILLS` · 리플레이 표본 `CHL_REPLAY_HZ` · 순위 기간 기준 시간대 `CHL_PERIOD_UTC_OFFSET_H`(9 = 한국 시간).
+
+`THREAT_*` — 긴급 경보 (D-75, docs/18 §18.7): 음성 순서("Warning" `THREAT_WARNING_COUNT`번, 간격 `THREAT_WARNING_GAP_SEC` → `THREAT_CALLOUT_GAP_SEC` 뒤 종류 한 마디, 화면 펄스 `THREAT_CALLOUT_HOLD_SEC`)
+· 위협이 `THREAT_ABORT_GRACE_SEC` 넘게 사라지면 남은 말 취소 · `THREAT_REARM_SEC` 사라졌다 돌아와야 다시 외침 · 종류별 최소 간격 `THREAT_COOLDOWN_{MISSILE,LOCK,APPROACH}_SEC`
+· 가장자리 빨간 필터 최대 불투명도 `THREAT_EDGE_MAX_ALPHA` · 적기 접근 판정 `THREAT_APPROACH_RANGE_M`·`THREAT_APPROACH_CLOSING_MPS`·`THREAT_APPROACH_CONE_DEG`(적 기수가 나를 향하는 각도).

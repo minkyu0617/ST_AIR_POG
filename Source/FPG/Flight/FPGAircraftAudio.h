@@ -3,6 +3,7 @@
 // 내 기체(로컬 플레이어가 조종)  — Cockpit 스테레오 2D
 //   엔진 3단 루프(아이들·순항·애프터버너) + 애프터버너 점화 · 기관포 3단(버스트→연사 루프→스핀다운)
 //   미사일·플레어 · 록온 톤 · 미사일 경보 · 실속 경고 · 피격(원인별 4종)
+//   긴급 경보 음성 (D-75) — "Warning" × 3 → 위협 종류. 같은 상태를 HUD 가 읽어 화면 경보를 그립니다.
 // 다른 기체 — World 모노 3D
 //   원거리 제트 루프 · 근접 통과(플라이바이, 애프터버너 중이면 소닉붐) · 기관포(근거리/원거리) · 미사일·플레어
 // 모든 기체 — 격추 폭발(근거리/원거리 크로스페이드)
@@ -14,6 +15,7 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "Core/Audio/FPGSounds.h"
+#include "Gameplay/FPGThreatAlert.h"
 #include "FPGAircraftAudio.generated.h"
 
 class AFPGAircraftPawn;
@@ -41,6 +43,9 @@ public:
 	/** 내 기체(조종석 소리)인지. */
 	bool IsCockpit() const;
 
+	/** 긴급 경보 상태 (D-75) — 조종석일 때만 움직입니다. HUD 가 화면 경보를 그릴 때 읽습니다. */
+	const FFPGThreatAlert& GetThreatAlert() const { return ThreatAlert; }
+
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 protected:
@@ -58,6 +63,7 @@ private:
 	void TickGun(bool bCockpit);
 	void TickWarnings(bool bCockpit, bool bAlive);
 	void TickFlyby(bool bCockpit, bool bAlive);
+	void TickThreatAlert(bool bCockpit, bool bAlive);
 
 	UPROPERTY(Transient)
 	TMap<uint8, TObjectPtr<UAudioComponent>> Loops;
@@ -73,4 +79,9 @@ private:
 	bool bWasCockpit = false;
 	float NextFlyby = 0.f;
 	float LastHitSound[4] = { -100.f, -100.f, -100.f, -100.f };
+
+	FFPGThreatAlert ThreatAlert;
+	bool bThreatTuned = false;
+	/** 지금 나오는 경보 음성 — 더 급한 경보가 끼어들면 끊습니다. */
+	TWeakObjectPtr<UAudioComponent> ThreatVoice;
 };

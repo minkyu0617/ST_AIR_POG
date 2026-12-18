@@ -21,6 +21,7 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "Gameplay/FPGSignals.h"
+#include "Gameplay/FPGThreatAlert.h"
 #include "FPGHudWidget.generated.h"
 
 class UBorder;
@@ -222,6 +223,9 @@ private:
 	/** 전투 표시 (D-54, FPGHudCombat.cpp) — 조준점·적기 표시·록온 단계·내 미사일·피격 방향·조준경·발현 띠 */
 	void TickCombat(float DeltaTime);
 	void PaintCombat(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+	/** 긴급 경보 (D-75, FPGHudCombat.cpp) — 가장자리 빨간 필터(가운데는 투명) + 위쪽 WARNING 문구. 음성에 맞춰 천천히 깜빡임 */
+	void PaintThreatEdge(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+	void PaintThreatBanner(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
 	void PaintMinimap(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
 	/** D-51 계기 테이프 — 속도(왼쪽)·고도(오른쪽)·방위(위), 부스트 막대. */
 	void PaintGaugeTapes(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
@@ -406,6 +410,14 @@ private:
 		bool bNitro = false;
 		bool bShield = false;
 		bool bHealing = false;
+		// 긴급 경보 (D-75) — UFPGAircraftAudioComponent 의 경보 상태를 옮겨 적은 것
+		EFPGThreatKind ThreatKind = EFPGThreatKind::None;
+		float ThreatPulse = 0.f;          // 0..1 — 가장자리 빨간 필터 세기
+		float ThreatEdgeMaxAlpha = 0.55f;
+		float ThreatBannerAlpha = 0.f;
+		int32 ThreatWarnings = 0;         // 이번 순서에서 말한 "Warning" 수
+		int32 ThreatWarningCount = 3;
+		bool bThreatSpeaking = false;
 	};
 	FCombatView Combat;
 	float NextLockBeep = 0.f;

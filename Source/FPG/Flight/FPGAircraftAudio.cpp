@@ -187,6 +187,7 @@ void UFPGAircraftAudioComponent::TickComponent(float DeltaTime, ELevelTick TickT
 
 	TickEngine(DeltaTime, bCockpit, bAlive);
 	TickGun(bCockpit);
+	TickThreatAlert(bCockpit, bAlive);
 	TickWarnings(bCockpit, bAlive);
 	TickFlyby(bCockpit, bAlive);
 }
@@ -264,9 +265,45 @@ void UFPGAircraftAudioComponent::TickWarnings(bool bCockpit, bool bAlive)
 	const bool bThreat = bAlive && L && EnumHasAnyFlags(L->GetWarnings(), EFPGWarn::Lock | EFPGWarn::Aim);
 	const bool bStall = bAlive && M && M->GetStateSnapshot().State == EFlightState::Stall;
 	// 경고 > 자기 엔진 > 무기 (docs/11 §11.5 믹싱 우선순위) — 경보가 울리면 록온 톤은 낮춥니다.
-	SetLoop(EFPGSfx::Missile_Warning_Loop, false, bThreat, 1.f);
+	// 경보 음성(D-75)이 말하는 동안은 경보음을 낮춰 목소리가 묻히지 않게.
+	SetLoop(EFPGSfx::Missile_Warning_Loop, false, bThreat, ThreatAlert.IsSpeaking(Now()) ? 0.4f : 1.f);
 	SetLoop(EFPGSfx::Stall_Warning_Loop, false, bStall, 0.9f);
 	SetLoop(EFPGSfx::Lockon_Tone_Loop, false, bLock, bThreat ? 0.35f : 0.7f);
+}
+
+void UFPGAircraftAudioComponent::TickThreatAlert(bool bCockpit, bool bAlive)
+{
+	AFPGAircraftPawn* P = Pawn();
+	if (!bCockpit || !bAlive || !P)
+	{
+		// 격추·관전·기체 교체 — 말도 화면도 끔
+		ThreatAlert.Reset();
+		if (UAudioComponent* V = ThreatVoice.Get()) { if (V->IsPlaying()) { V->FadeOut(0.15f, 0.f); } }
+		ThreatVoice.Reset();
+		return;
+	}
+	if (!bThreatTuned)
+	{
+		ThreatAlert.SetTuning(FFPGThreatAlertTuning::FromData(this));
+		bThreatTuned = true;
+	}
+	TArray<FFPGThreatAlert::FCue> Cues;
+	ThreatAlert.Update(Now(), FPGThreat::Sense(P, ThreatAlert.GetTuning()), Cues);
+	for (const FFPGThreatAlert::FCue& Cue : Cues)
+	{
+		EFPGSfx Sfx = EFPGSfx::VO_Warning;
+		if (Cue.Voice == EFPGThreatVoice::Callout)
+		{
+			switch (Cue.Kind)
+			{
+			case EFPGThreatKind::MissileIncoming: Sfx = EFPGSfx::VO_Missile_Incoming; break;
+			case EFPGThreatKind::EnemyLock:       Sfx = EFPGSfx::VO_Enemy_Lock; break;
+			default:                              Sfx = EFPGSfx::VO_Enemy_Approaching; break;
+			}
+		}
+		if (UAudioComponent* Prev = ThreatVoice.Get()) { if (Prev->IsPlaying()) { Prev->FadeOut(0.05f, 0.f); } }
+		ThreatVoice = FPGSounds::Play2D(this, Sfx, 1.f);
+	}
 }
 
 void UFPGAircraftAudioComponent::TickFlyby(bool bCockpit, bool bAlive)

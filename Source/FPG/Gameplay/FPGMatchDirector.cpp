@@ -789,6 +789,8 @@ void AFPGMatchDirector::BeginHudShot()
 	Step(0.45f, [this]() { Shot(TEXT("HUD_07_LOCKED_ON_ME"), true); });
 	Step(0.7f, [this, Fire]() { Fire(Dummy.Get()); });
 	Step(0.45f, [this]() { Shot(TEXT("HUD_08_INCOMING"), true); });
+	// 긴급 경보 (D-75) — 세 번째 "Warning" 직후: 가장자리 빨간 필터가 가장 진하고 칸 3개가 켜짐
+	Step(0.5f, [this]() { Shot(TEXT("HUD_08B_THREAT_WARNING"), true); });
 
 	// 9. 아이템 발현 — 레일건 (등급 색 문구 · 칸 튀어오름 · 빔)
 	Step(1.6f, [this, Reset]()

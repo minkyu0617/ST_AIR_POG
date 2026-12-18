@@ -1,6 +1,6 @@
 // FPG — 효과음 테스트 (docs/18). 귀로 듣지 않고 확인할 수 있는 것만 봅니다.
 //   SfxCatalog  코드 목록(FPG_SFX_LIST) ↔ SourceArt 원본 WAV 가 1:1 (빠진 것·남는 것 없음)
-//   SfxAssets   44개 전부 Unreal 에셋으로 임포트됨 · 루프 설정 · World=모노 / 나머지=스테레오
+//   SfxAssets   48개 전부 Unreal 에셋으로 임포트됨 · 루프 설정 · World=모노 / 나머지=스테레오
 //   SfxMix      근거리/원거리 크로스페이드 · 엔진 3단 믹스 · 피격음 원인 분기 (docs/18 §18.3)
 
 #include "Misc/AutomationTest.h"
@@ -19,7 +19,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFPGSfxCatalogTest, "FPG.Audio.SfxCatalog",
 
 bool FFPGSfxCatalogTest::RunTest(const FString&)
 {
-	TestEqual(TEXT("1차 세트 44개 (docs/18)"), FPGSounds::Count, 44);
+	TestEqual(TEXT("1차 세트 44개 + 경보 음성 4개 (docs/18, D-75)"), FPGSounds::Count, 48);
 
 	const FString Root = FPaths::ProjectDir() / TEXT("SourceArt/Audio/SFX");
 	TSet<FString> Listed;

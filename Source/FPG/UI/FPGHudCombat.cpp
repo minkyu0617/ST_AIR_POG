@@ -2,6 +2,7 @@
 //
 // 조준점 · 적기 표시 · 유도 무기 탐색 원 · 카트라이더 식 록온 단계(탐색 → 추적 → 록온 → 발사 후 → 놓침)
 // · 내 미사일 · 나를 노리는 적/미사일 방향 · 피격 방향 · 조준경(우클릭) · 아이템 발현 띠 · 버프 테두리.
+// · 긴급 경보 (D-75) — 가장자리 빨간 필터 + WARNING 문구, 경보 음성에 맞춰 천천히.
 //
 // 🔴 P3 — 여기서는 읽기만 합니다. 록온·피해·탄수는 UFPGLoadoutComponent 가 정합니다.
 // 색은 D-51 계기 민트(FPGHud::Gauge) 하나를 바탕으로, 경고만 06 §6.8 의 W1 주황 · W2 빨강 · W3 보라.
@@ -15,6 +16,7 @@
 #include "Core/FPGActorIterator.h"
 #include "Core/Services/FPGDataRegistry.h"
 #include "Combat/FPGHealthComponent.h"
+#include "Flight/FPGAircraftAudio.h"
 #include "Flight/FPGAircraftPawn.h"
 #include "Flight/FlightMovementComponent.h"
 #include "Gameplay/FPGCombatActors.h"
@@ -26,7 +28,9 @@
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/SizeBox.h"
+#include "Engine/Texture2D.h"
 #include "GameFramework/PlayerController.h"
+#include "UObject/StrongObjectPtr.h"
 
 using namespace FPGHud;
 using namespace FPGHudPaint;
@@ -106,6 +110,55 @@ namespace
 			Poly(Out, Layer, Geo, { Tip, Back + Side * Len * 0.45f * S, Back + D * (Len * 0.25f * (1.f - S)), Back - Side * Len * 0.45f * S, Tip }, Color, 3.f);
 		}
 		return P;
+	}
+
+	/**
+	 * 긴급 경보 가장자리 필터 (D-75) — 흰색 + 알파 그라데이션 텍스처 하나를 화면 전체에 늘려 빨갛게 칠합니다.
+	 * 가운데(가로·세로 반지름의 42% 안)는 완전히 투명, 가장자리로 갈수록 진해지고 모서리가 가장 진함.
+	 * 화면 비율대로 늘어나므로 타원형이 됩니다. 런타임에 한 번 만들어 둡니다 (에셋 없음).
+	 */
+	const FSlateBrush* ThreatEdgeBrush()
+	{
+		static TStrongObjectPtr<UTexture2D> Tex;
+		static FSlateBrush Brush;
+		if (!Tex.IsValid())
+		{
+			constexpr int32 N = 256;
+			constexpr float Inner = 0.42f;   // 이 안은 투명
+			constexpr float Outer = 1.30f;   // 모서리(√2≈1.41) 가까이에서 최대
+			TArray<FColor> Px;
+			Px.SetNumUninitialized(N * N);
+			for (int32 y = 0; y < N; ++y)
+			{
+				for (int32 x = 0; x < N; ++x)
+				{
+					const float Nx = (x + 0.5f) / N * 2.f - 1.f;
+					const float Ny = (y + 0.5f) / N * 2.f - 1.f;
+					const float T = FMath::Clamp((FMath::Sqrt(Nx * Nx + Ny * Ny) - Inner) / (Outer - Inner), 0.f, 1.f);
+					const float A = FMath::Pow(T * T * (3.f - 2.f * T), 1.3f);
+					Px[y * N + x] = FColor(255, 255, 255, uint8(FMath::RoundToInt(255.f * A)));
+				}
+			}
+			UTexture2D* T2 = UTexture2D::CreateTransient(N, N, PF_B8G8R8A8, TEXT("T_FPG_ThreatEdge"));
+			if (!T2) { return nullptr; }
+			T2->SRGB = false;
+			T2->Filter = TF_Bilinear;
+			T2->LODGroup = TEXTUREGROUP_UI;
+			if (FTexturePlatformData* PD = T2->GetPlatformData())
+			{
+				FTexture2DMipMap& Mip = PD->Mips[0];
+				void* Data = Mip.BulkData.Lock(LOCK_READ_WRITE);
+				FMemory::Memcpy(Data, Px.GetData(), Px.Num() * sizeof(FColor));
+				Mip.BulkData.Unlock();
+			}
+			T2->UpdateResource();
+			Tex.Reset(T2);
+			Brush = FSlateBrush();
+			Brush.DrawAs = ESlateBrushDrawType::Image;
+			Brush.ImageSize = FVector2D(N, N);
+			Brush.SetResourceObject(T2);
+		}
+		return &Brush;
 	}
 
 	FString DistText(float M)
@@ -331,6 +384,22 @@ void UFPGHudWidget::TickCombat(float DeltaTime)
 		SlotBoxes[i]->SetRenderScale(FVector2D(Pop));
 	}
 
+	// ── 긴급 경보 (D-75) — 판정·음성은 기체 소리 컴포넌트가, 여기선 읽어서 그리기만 ──
+	V.ThreatKind = EFPGThreatKind::None;
+	V.ThreatPulse = 0.f;
+	V.ThreatBannerAlpha = 0.f;
+	if (const UFPGAircraftAudioComponent* Au = UFPGAircraftAudioComponent::Of(Me))
+	{
+		const FFPGThreatAlert& TA = Au->GetThreatAlert();
+		V.ThreatKind = TA.GetShownKind(Now);
+		V.ThreatPulse = TA.GetPulse(Now);
+		V.ThreatBannerAlpha = TA.GetBannerAlpha(Now);
+		V.ThreatEdgeMaxAlpha = TA.GetTuning().EdgeMaxAlpha;
+		V.ThreatWarnings = TA.GetWarningsSpoken();
+		V.ThreatWarningCount = TA.GetTuning().WarningCount;
+		V.bThreatSpeaking = TA.IsSpeaking(Now);
+	}
+
 	// ── 버프 테두리 ──
 	const FFPGFlightModifiers Buff = L->GetBuffModifiers();
 	V.bNitro = L->GetBuffRemaining() > 0.f && (Buff.MaxSpeedMult > 1.01f || Buff.AccelMult > 1.01f);
@@ -353,6 +422,9 @@ void UFPGHudWidget::PaintCombat(const FGeometry& Geo, FSlateWindowElementList& O
 	}
 	const FVector2f B = V.Boresight;
 	const FLinearColor G = Gauge();
+
+	// ── 긴급 경보 가장자리 필터 (D-75) — 가장 아래 층, 가운데는 투명 ──
+	PaintThreatEdge(Geo, Out, Layer);
 
 	// ── 버프 테두리 (가장 아래 층) — 니트로 바람선 · 차폐 청색 · 수리 초록 ──
 	auto EdgeTint = [&](const FLinearColor& C, float A)
@@ -600,6 +672,9 @@ void UFPGHudWidget::PaintCombat(const FGeometry& Geo, FSlateWindowElementList& O
 		Box(Out, Layer + 8, Geo, Pos, FVector2f(W * FMath::Max(V.MissileApproach, 0.03f), H), HpCritical());
 	}
 
+	// ── 긴급 경보 문구 (D-75) — 위쪽 가운데, 조준점·가운데 화면은 가리지 않음 ──
+	PaintThreatBanner(Geo, Out, Layer + 7);
+
 	// ── 아이템 발현 띠 — 조준점 아래 0.9 초 (등급 색 밑줄) ──
 	if (V.ActivationAge < 0.9f && !V.ActivationText.IsEmpty())
 	{
@@ -613,4 +688,78 @@ void UFPGHudWidget::PaintCombat(const FGeometry& Geo, FSlateWindowElementList& O
 		Box(Out, Layer + 7, Geo, Pos + FVector2f(0.f, Bs.Y - 5.f), FVector2f(Bs.X, 5.f), WithA(V.ActivationColor, A));
 		Text(Out, Layer + 7, Geo, V.ActivationText, FVector2f(Center.X, Pos.Y + Bs.Y * 0.5f - 2.f), F, WithA(Ink(), A), 0.5f, 0.5f);
 	}
+}
+
+// ─────────────────────────────────────────────────────────────
+// 긴급 경보 (D-75)
+// ─────────────────────────────────────────────────────────────
+
+void UFPGHudWidget::PaintThreatEdge(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const
+{
+	const FCombatView& V = Combat;
+	const float A = V.ThreatEdgeMaxAlpha * FMath::Clamp(V.ThreatPulse, 0.f, 1.f);
+	if (V.ThreatKind == EFPGThreatKind::None || A <= 0.003f) { return; }
+	const FSlateBrush* Brush = ThreatEdgeBrush();
+	if (!Brush) { return; }
+	// 미사일은 진한 빨강, 록온·접근은 살짝 주황 기운 — 그래도 모두 "빨간 필터"로 읽히게
+	const FLinearColor C = V.ThreatKind == EFPGThreatKind::MissileIncoming ? Hex(TEXT("FF1428"), A)
+		: (V.ThreatKind == EFPGThreatKind::EnemyLock ? Hex(TEXT("FF2A1E"), A * 0.9f) : Hex(TEXT("FF3A22"), A * 0.8f));
+	FSlateDrawElement::MakeBox(Out, Layer, Geo.ToPaintGeometry(), Brush, ESlateDrawEffect::None, C);
+}
+
+void UFPGHudWidget::PaintThreatBanner(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const
+{
+	const FCombatView& V = Combat;
+	const float A = FMath::Clamp(V.ThreatBannerAlpha, 0.f, 1.f);
+	if (V.ThreatKind == EFPGThreatKind::None || A <= 0.01f) { return; }
+
+	const FVector2f Size = FVector2f(Geo.GetLocalSize());
+	const float Cx = Size.X * 0.5f;
+	const float Y = FMath::Max(Size.Y * 0.2f, 190.f);   // 위쪽 방위 테이프 아래, 조준점(가운데)과는 충분히 떨어지게
+	const float Pulse = FMath::Clamp(V.ThreatPulse, 0.f, 1.f);
+	const FLinearColor Red = HpCritical();
+	const FLinearColor Hot = FMath::Lerp(Hex(TEXT("B3202E")), Hex(TEXT("FF4A5A")), Pulse);
+
+	// 판
+	const FSlateFontInfo BigF = Font(54.f, "Bold");
+	const FSlateFontInfo MidF = Font(26.f, "Bold");
+	const FSlateFontInfo SubF = Font(18.f, "Regular");
+	const FString Big = TEXT("WARNING");
+	const FString Mid = FFPGThreatAlert::CalloutText(V.ThreatKind);
+	const FString Sub = FFPGThreatAlert::CalloutSubtext(V.ThreatKind);
+	const FVector2f BigS = MeasureText(Big, BigF);
+	const float PlateW = FMath::Max(BigS.X + 260.f, MeasureText(Mid, MidF).X + 120.f);
+	const float PlateH = 148.f;
+	const FVector2f PlatePos(Cx - PlateW * 0.5f, Y - 52.f);
+	RoundBox(Out, Layer, Geo, PlatePos, FVector2f(PlateW, PlateH),
+		RoundedBrush(Hex(TEXT("1A0408"), 0.55f * A), 6.f, WithA(Red, (0.45f + 0.55f * Pulse) * A), 2.f));
+
+	// WARNING — 양옆 경고 띠(빗금)
+	Shadowed(Out, Layer + 1, Geo, Big, FVector2f(Cx, Y), BigF, WithA(Hot, A), 0.5f, 0.5f);
+	for (int32 Side = -1; Side <= 1; Side += 2)
+	{
+		const float X0 = Cx + Side * (BigS.X * 0.5f + 24.f);
+		for (int32 k = 0; k < 4; ++k)
+		{
+			const float X = X0 + Side * (k * 22.f);
+			Line(Out, Layer + 1, Geo, FVector2f(X, Y + 16.f), FVector2f(X + Side * 14.f, Y - 16.f), WithA(Hot, A * (1.f - k * 0.18f)), 6.f);
+		}
+	}
+
+	// "Warning" 몇 번 말했는지 — 작은 칸 (음성과 같이 하나씩 켜짐)
+	const int32 Count = FMath::Max(V.ThreatWarningCount, 0);
+	if (Count > 0)
+	{
+		const float Cell = 26.f, Gap = 10.f;
+		const float X0 = Cx - (Count * Cell + (Count - 1) * Gap) * 0.5f;
+		for (int32 i = 0; i < Count; ++i)
+		{
+			const bool bOn = i < V.ThreatWarnings;
+			Box(Out, Layer + 1, Geo, FVector2f(X0 + i * (Cell + Gap), Y + 36.f), FVector2f(Cell, 5.f), WithA(bOn ? Hot : Hex(TEXT("FFFFFF"), 0.25f), A));
+		}
+	}
+
+	// 위협 종류 (영어) + 한국어 부제
+	Shadowed(Out, Layer + 1, Geo, Mid, FVector2f(Cx, Y + 62.f), MidF, WithA(Ink(), A), 0.5f, 0.5f);
+	Shadowed(Out, Layer + 1, Geo, Sub, FVector2f(Cx, Y + 88.f), SubF, WithA(FMath::Lerp(InkSub(), Hot, 0.35f), A), 0.5f, 0.5f);
 }

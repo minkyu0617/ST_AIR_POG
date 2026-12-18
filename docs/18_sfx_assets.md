@@ -19,6 +19,7 @@ SourceArt/Audio/SFX/
 ├─ Cockpit/      # 자기 기체 기준 스테레오. 공간 처리 없이 2D 재생
 ├─ World/        # 모노. 위치·거리를 엔진이 계산하는 3D 재생
 ├─ UI/           # 메뉴·설정 화면 (스테레오)
+├─ Voice/        # 조종석 경보 음성 "Warning"·"Missile incoming" … (스테레오 2D, D-75 — 지금은 임시 TTS)
 └─ _Provisional/ # 임시 — 교체 예정
 ```
 
@@ -207,6 +208,7 @@ ElevenLabs는 최소 0.5초로 생성하므로 짧은 UI 소리는 잘라서 씁
 | **풍절음** (속도 비례) | ❌ 없음 | [11 §11.5](11_art_audio_direction.md) 우선순위 5 |
 | 기관포·미사일 외 **아이템 효과음** (아이템 16종) | ❌ 없음 | [06](06_combat_items.md) |
 | 카운트다운 비프 | ❌ 없음 (현재 코드 생성음일 수 있음 — 확인 필요) | [02](02_core_gameplay.md) |
+| 경보 음성 4개 (`Voice/S_FPG_VO_*`, D-75) | 🟡 **임시 TTS** — Piper LibriTTS(CC BY 4.0, 화자 372) + 무전 후처리. 최종 음성으로 같은 이름에 덮어쓰고 `Tools/import_sfx.ps1` | [14 D-75](14_open_questions.md) |
 | 조종사 음성 (호흡·고G·피격 반응) | 🟡 캐릭터 결정 후 제작. 지금은 `_Provisional/S_FPG_Pilot_G_Breath_Temp` 임시 | — |
 | UI 화면별 마우스 오버·슬라이더 배정 | 🟡 미결정 | 18.3 |
 | ElevenLabs 상업 이용 조건 | ⚠️ 외부 확인 | [FPG.md §9](../FPG.md) |
@@ -226,6 +228,7 @@ ElevenLabs는 최소 0.5초로 생성하므로 짧은 UI 소리는 잘라서 씁
 | 록온 중 | `Lockon_Tone_Loop` (경보가 울리면 0.35 로 낮춤 — 경고 우선) | — | 틱 |
 | 적이 나를 락온·조준 (`EFPGWarn::Lock·Aim`) | `Missile_Warning_Loop` | — | 틱 |
 | 실속 | `Stall_Warning_Loop` | — | 틱 |
+| 긴급 경보 음성 (D-75) | 위협(미사일 접근 > 록온·조준 당함 > 적기 접근)이 생기면 `VO_Warning` 3번(1초 간격) → `VO_Missile_Incoming` / `VO_Enemy_Lock` / `VO_Enemy_Approaching` 한 마디. 말하는 동안 `Missile_Warning_Loop` ×0.4. 순서 규칙·수치는 [14 D-75](14_open_questions.md) · `DT_CombatTuning THREAT_*` | — | 틱 (`TickThreatAlert`) |
 | 피격 | 18.3 표대로 분기: 기총·레일건·레이저·드론 → `Hit_Bullet` / 미사일·로켓·대형 탄두·기뢰 → `Hit_Missile_Proximity` / 이지스 근접 폭발탄 → `Hit_Flak` / 공격자 없음(지형·잔해) → `Hit_Collision`. 같은 소리 0.15초 안 반복 생략 | — | Health `OnDamaged` |
 | 근접 통과 | — | 250 m 안으로 다가오면 `Flyby_Jet` (기체별 4초 쿨다운), 그때 부스트 중이면 `Sonic_Boom` 도 (아케이드 해석 — 실제 음속 판정 없음) | 틱 |
 | 격추 | `Explosion_Air_Near`/`Far` 근/원거리 섞기 | 같음 | Health `OnDeath` |
@@ -234,4 +237,4 @@ ElevenLabs는 최소 0.5초로 생성하므로 짧은 UI 소리는 잘라서 씁
 
 **World 감쇠** (`FPGSounds::WorldAttenuation`, 18.3 출발점 그대로): 300 m 안 감쇠 없음 → 5 km 에서 −50 dB(NaturalSound), 로우패스 18 kHz(300 m) → 700 Hz(5 km). 근/원거리 크로스페이드 300 m ~ 2.5 km 등전력(cos/sin). 음속 지연·엔진 도플러는 안 씀.
 
-**자동 확인**: `FPG.Audio.SfxCatalog`(코드 목록 ↔ 원본 WAV 1:1) · `FPG.Audio.SfxAssets`(44개 임포트·루프·채널) · `FPG.Audio.SfxMix`(크로스페이드·엔진 믹스·피격 분기·감쇠 값). `run_match.ps1` 보고서 끝에 "효과음 (재생 요청 횟수)" — 엔진·기관포·다른 기체 제트·다른 기체 기관포·폭발이 한 번도 안 울리면 FAIL. 실전 첫 30초 마스터 출력 녹음 `Saved/Audio/FPGMatchAudio.wav`. 명령줄 `-FPGNoSfx` = 기체 효과음 끄기(문제 분리용).
+**자동 확인**: `FPG.Audio.SfxCatalog`(코드 목록 ↔ 원본 WAV 1:1) · `FPG.Audio.SfxAssets`(48개 임포트·루프·채널) · `FPG.Audio.SfxMix`(크로스페이드·엔진 믹스·피격 분기·감쇠 값). `run_match.ps1` 보고서 끝에 "효과음 (재생 요청 횟수)" — 엔진·기관포·다른 기체 제트·다른 기체 기관포·폭발이 한 번도 안 울리면 FAIL. 실전 첫 30초 마스터 출력 녹음 `Saved/Audio/FPGMatchAudio.wav`. 명령줄 `-FPGNoSfx` = 기체 효과음 끄기(문제 분리용).

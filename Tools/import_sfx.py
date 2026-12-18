@@ -1,6 +1,6 @@
 """FPG 효과음 임포트 — Tools/import_sfx.ps1 이 언리얼 에디터 커맨드릿으로 실행합니다.
 
-SourceArt/Audio/SFX/{Cockpit,World,UI,_Provisional}/S_FPG_*.wav (docs/18)
+SourceArt/Audio/SFX/{Cockpit,World,UI,Voice,_Provisional}/S_FPG_*.wav (docs/18)
   → /Game/FPG/Audio/SFX/<같은 폴더>/S_FPG_* (USoundWave)
 
 - 이름에 _Loop 가 있으면 (예: Cannon_Fire_Loop_World) 반복 재생(looping)을 켭니다.

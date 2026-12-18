@@ -4,6 +4,7 @@
 //   Cockpit/  자기 기체 — 스테레오 2D
 //   World/    다른 기체·폭발 — 모노 3D (거리 감쇠 + 로우패스 + 근거리/원거리 크로스페이드, docs/18 §18.3)
 //   UI/       메뉴 — 스테레오 2D, 일시정지 중에도 재생
+//   Voice/    조종석 경보 음성 (D-75 "Warning" × 3 → 위협 종류) — 스테레오 2D. 지금은 임시 TTS(docs/18 §18.7)
 //
 // 에셋이 없으면(임포트 전, 테스트 환경) 조용히 아무것도 재생하지 않습니다 (재질 라이브러리와 같은 규칙).
 // 효과음 볼륨 설정(FFPGUserSettings::SfxVolume)은 재생할 때마다 곱합니다 — 사운드 클래스는 M2.
@@ -65,7 +66,11 @@ struct FSoundAttenuationSettings;
 	X(UI_Slider_Tick_Detent,       UI) \
 	X(UI_Slider_Tick_Digital,      UI) \
 	X(UI_Toggle,                   UI) \
-	X(Pilot_G_Breath_Temp,         _Provisional)
+	X(Pilot_G_Breath_Temp,         _Provisional) \
+	X(VO_Warning,                  Voice) \
+	X(VO_Missile_Incoming,         Voice) \
+	X(VO_Enemy_Lock,               Voice) \
+	X(VO_Enemy_Approaching,        Voice)
 
 enum class EFPGSfx : uint8
 {
