@@ -28,6 +28,7 @@
 #include "Engine/DirectionalLight.h"
 #include "Components/TextRenderComponent.h"
 #include "Gameplay/FPGBotPilotComponent.h"
+#include "Gameplay/FPGFlightGuide.h"
 #include "Gameplay/FPGLoadoutComponent.h"
 #include "Gameplay/FPGPickupField.h"
 #include "Gameplay/FPGMatchDirector.h"
@@ -92,6 +93,7 @@ AFPGAircraftPawn::AFPGAircraftPawn()
 	Health = CreateDefaultSubobject<UFPGHealthComponent>(TEXT("Health"));
 	Loadout = CreateDefaultSubobject<UFPGLoadoutComponent>(TEXT("Loadout"));
 	BotPilot = CreateDefaultSubobject<UFPGBotPilotComponent>(TEXT("BotPilot"));
+	FlightGuide = CreateDefaultSubobject<UFPGFlightGuideComponent>(TEXT("FlightGuide"));
 
 	// 기체끼리는 서로 막지 않습니다 — 스윕이 막히면 지형 충돌로 판정돼 60 피해가 들어갑니다.
 	Hull->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
@@ -845,6 +847,8 @@ void AFPGAircraftPawn::Tick(float DeltaSeconds)
 	else if (const APlayerController* PC = Cast<APlayerController>(GetController()))
 	{
 		Move.InputFlags = UFPGInputHandler::BuildInputFlags(*PC, KeyBindings);
+		// 지도에서 골라 추적 비행 (D-72) — 켜져 있으면 조향 플래그로 바꿔 넣고, 조종 키를 새로 누르면 풀립니다.
+		if (FlightGuide) { FlightGuide->ApplyToFlags(Move.InputFlags, DeltaSeconds); }
 	}
 
 	// 격추된 기체는 아무것도 하지 않습니다 (부활은 매치 진행자가).
@@ -1163,6 +1167,7 @@ void AFPGAircraftPawn::RespawnAt(const FVector& Location, const FRotator& Rotati
 	FPGResetAircraft();
 	if (Loadout) { Loadout->ResetForRespawn(); }
 	if (BotPilot) { BotPilot->ResetForRespawn(); }
+	if (FlightGuide) { FlightGuide->Cancel(FString()); }
 }
 
 void AFPGAircraftPawn::FPGStartMatch(int32 Bots)

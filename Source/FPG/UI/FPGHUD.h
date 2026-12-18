@@ -115,6 +115,12 @@ private:
 	int32 MapShotStep = -1;
 	double MapShotWait = 0.0;
 	bool TickMapShot();
+	/** 개발용 `-FPGGuideShot` — 지도 추적 비행(D-72): 지점 이동 → 선회 → 아군 따라가기 → 적 따라가기 → 해제를 차례로 하며 촬영·로그. */
+	void StartGuideShot();
+	bool TickGuideShot();
+	int32 GuideShotStep = -1;
+	double GuideShotWait = 0.0;
+	double GuideShotStarted = 0.0;
 
 	void ShowCountdown();
 	void ShowResults();

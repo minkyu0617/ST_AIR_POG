@@ -9,6 +9,8 @@
 #include "Combat/FPGHealthComponent.h"
 #include "Core/FPGActorIterator.h"
 #include "Flight/FPGAircraftPawn.h"
+#include "Gameplay/FPGFlightGuide.h"
+#include "Gameplay/FPGItemRules.h"
 #include "Gameplay/FPGMatchDirector.h"
 #include "Gameplay/FPGScenarioDirector.h"
 #include "Gameplay/FPGTeamMatchDirector.h"
@@ -238,6 +240,7 @@ FReply UFPGFullMapWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, c
 	{
 		// 왼쪽 = 끌어서 이동. 사격 입력은 지도가 먹습니다 (docs/03 §3.3 MAP_OPEN 중 LMB 차단).
 		bDragging = InMap(Mouse);
+		bLmbDown = bDragging;
 		DragStartMouse = Mouse;
 		DragStartCenter = ViewCenter;
 		return FReply::Handled().CaptureMouse(TakeWidget());
@@ -258,6 +261,13 @@ FReply UFPGFullMapWidget::NativeOnMouseButtonUp(const FGeometry& InGeometry, con
 	if (Ev.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
 		bDragging = false;
+		// 끌지 않고 뗐으면 = 클릭 → 추적 비행 목표 (D-72). 손떨림으로 조금 움직인 보기는 되돌립니다.
+		if (bLmbDown && (Mouse - DragStartMouse).Size() < 6.f && !bWheelOpen)
+		{
+			ViewCenter = DragStartCenter;
+			GuideAt(DragStartMouse);
+		}
+		bLmbDown = false;
 		return FReply::Handled().ReleaseMouseCapture();
 	}
 	if (Ev.GetEffectingButton() == EKeys::RightMouseButton && bRmbDown)
@@ -341,29 +351,35 @@ void UFPGFullMapWidget::QuickSignal(EFPGSignal Kind)
 	SendAt(Kind, InMap(Mouse) ? Mouse : MapCenterPx());
 }
 
-AActor* UFPGFullMapWidget::PickActorAt(const FVector2f& P) const
+const FFPGMinimapMark* UFPGFullMapWidget::PickMarkAt(const FVector2f& P) const
 {
 	const UFPGHudWidget* H = Hud.Get();
 	if (!H) { return nullptr; }
-	AActor* Best = nullptr;
+	const FFPGMinimapMark* Best = nullptr;
 	float BestD = 22.f;
 	for (const FFPGMinimapMark& Mk : H->GetMinimapMarks())
 	{
 		if (Mk.Kind != FFPGMinimapMark::EKind::Ally && Mk.Kind != FFPGMinimapMark::EKind::Enemy) { continue; }
+		if (Mk.Role.bDead || !Mk.Actor.IsValid()) { continue; }
 		const float D = (ToMap(Mk.World) - P).Size();
-		if (D < BestD && Mk.Actor.IsValid()) { BestD = D; Best = Mk.Actor.Get(); }
+		if (D < BestD) { BestD = D; Best = &Mk; }
 	}
 	return Best;
 }
 
-void UFPGFullMapWidget::SendAt(EFPGSignal Kind, const FVector2f& P)
+AActor* UFPGFullMapWidget::PickActorAt(const FVector2f& P) const
 {
-	if (!OnRequestSignal || !InMap(P)) { return; }
-	AActor* Target = PickActorAt(P);
+	const FFPGMinimapMark* Mk = PickMarkAt(P);
+	return Mk ? Mk->Actor.Get() : nullptr;
+}
+
+FVector UFPGFullMapWidget::SnapPoint(const FVector2f& P, FString* OutLabel) const
+{
 	FVector W = ToWorld(P);
 	// 고도 (docs/05 §5.4) — 가까운 POI 가 있으면 그 고도로 스냅, 없으면 내 현재 고도
 	const APawn* Me = GetOwningPlayerPawn();
 	W.Z = Me ? Me->GetActorLocation().Z : 0.0;
+	if (OutLabel) { *OutLabel = HasCarto() ? FString::Printf(TEXT("%s 구역"), *SectorName(W)) : FString(TEXT("지정 지점")); }
 	if (const AFPGMapBlockout* Map = Blockout.Get())
 	{
 		TArray<AFPGMapBlockout::FPoiInfo> Pois;
@@ -372,10 +388,51 @@ void UFPGFullMapWidget::SendAt(EFPGSignal Kind, const FVector2f& P)
 		for (const AFPGMapBlockout::FPoiInfo& Pt : Pois)
 		{
 			const double D = FVector::Dist2D(Pt.Center, W);
-			if (D < BestD) { BestD = D; W = Pt.Center; }
+			if (D < BestD)
+			{
+				BestD = D;
+				W = Pt.Center;
+				if (OutLabel) { *OutLabel = PoiName(Pt); }
+			}
 		}
 	}
-	OnRequestSignal(Kind, W, Target);
+	return W;
+}
+
+void UFPGFullMapWidget::SendAt(EFPGSignal Kind, const FVector2f& P)
+{
+	if (!OnRequestSignal || !InMap(P)) { return; }
+	AActor* Target = PickActorAt(P);
+	OnRequestSignal(Kind, SnapPoint(P), Target);
+}
+
+void UFPGFullMapWidget::GuideAt(const FVector2f& P)
+{
+	if (!InMap(P)) { return; }
+	AFPGAircraftPawn* Me = Cast<AFPGAircraftPawn>(GetOwningPlayerPawn());
+	UFPGFlightGuideComponent* Guide = Me ? Me->GetFlightGuide() : nullptr;
+	if (!Guide || !Me->GetHealth() || Me->GetHealth()->IsDead()) { return; }
+	if (const AFPGTeamMatchDirector* D = AFPGTeamMatchDirector::Get(GetWorld())) { if (D->IsSpectator()) { return; } }
+
+	// 내 기체 표식 = 해제
+	if ((ToMap(Me->GetActorLocation()) - P).Size() < 18.f)
+	{
+		Guide->Cancel(Guide->IsActive() ? FString(TEXT("추적 비행 해제")) : FString());
+		return;
+	}
+	if (const FFPGMinimapMark* Mk = PickMarkAt(P))
+	{
+		AActor* Target = Mk->Actor.Get();
+		if (Target && Target != Me)
+		{
+			const bool bEnemy = Mk->Kind == FFPGMinimapMark::EKind::Enemy;
+			Guide->GuideFollow(Target, Mk->Label, bEnemy);
+			return;
+		}
+	}
+	FString Label;
+	const FVector W = SnapPoint(P, &Label);
+	Guide->GuideToPoint(W, Label);
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -719,6 +776,7 @@ int32 UFPGFullMapWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Ge
 	Layer += 4;
 	if (bCarto) { PaintPois(Geo, Out, Layer); Layer += 3; }
 	PaintMarks(Geo, Out, Layer);     Layer += 10;
+	PaintGuide(Geo, Out, Layer);     Layer += 4;   // 추적 비행 목표 (D-72) — 표식 위에
 	if (bCarto) { PaintLabels(Geo, Out, LabelLayer); PaintGridRuler(Geo, Out, LabelLayer + 3); }
 	Out.PopClip();
 	if (bCarto)
@@ -1040,6 +1098,72 @@ void UFPGFullMapWidget::PaintMarks(const FGeometry& Geo, FSlateWindowElementList
 	Text(Out, Layer + 5, Geo, TEXT("나"), C + FVector2f(0.f, 22.f), Font(20.f, "Bold"), Ink(), 0.5f, 0.f);
 }
 
+void UFPGFullMapWidget::PaintGuide(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const
+{
+	// 추적 비행 (D-72) — 내 기체에서 목표까지 점선 + 목표 표시 (지점 = 조준 십자 원 · 기체 = 도는 고리)
+	const AFPGAircraftPawn* Me = Cast<AFPGAircraftPawn>(GetOwningPlayerPawn());
+	const UFPGFlightGuideComponent* G = Me ? Me->GetFlightGuide() : nullptr;
+	if (!G || !G->IsActive()) { return; }
+
+	const FLinearColor C = G->IsFollowingEnemy() ? Lock() : Hex(TEXT("4FD8FF"));
+	const FLinearColor Dark = Hex(TEXT("061222"), 0.85f);
+	const FVector2f From = ToMap(Me->GetActorLocation());
+	const FVector2f To = ToMap(G->GetGoalLocation());
+
+	// 점선 — 14px 선 · 10px 빈칸, 시간에 따라 목표 쪽으로 흐름
+	const FVector2f D = To - From;
+	const float Len = D.Size();
+	if (Len > 30.f)
+	{
+		const FVector2f Dir = D / Len;
+		const float Offset = FMath::Fmod(Time * 40.f, 24.f);
+		for (float T = 16.f + Offset; T < Len - 16.f; T += 24.f)
+		{
+			const FVector2f A = From + Dir * T, B = From + Dir * FMath::Min(T + 14.f, Len - 16.f);
+			Line(Out, Layer, Geo, A, B, Dark, 5.f);
+			Line(Out, Layer + 1, Geo, A, B, C, 2.5f);
+		}
+	}
+
+	if (G->GetMode() == EFPGGuideMode::Follow)
+	{
+		// 따라가는 기체 둘레를 도는 고리 네 조각
+		const float R = 20.f;
+		const float Spin = Time * 2.f;
+		for (int32 i = 0; i < 4; ++i)
+		{
+			TArray<FVector2f> Arc;
+			const float A0 = Spin + i * HALF_PI;
+			for (int32 k = 0; k <= 6; ++k)
+			{
+				const float A = A0 + k * (HALF_PI * 0.6f / 6.f);
+				Arc.Add(To + FVector2f(FMath::Cos(A), FMath::Sin(A)) * R);
+			}
+			Poly(Out, Layer + 2, Geo, Arc, Dark, 6.f);
+			Poly(Out, Layer + 3, Geo, MoveTemp(Arc), C, 3.f);
+		}
+	}
+	else
+	{
+		// 지점 — 십자 원, 도착하면 선회 원(반경)을 옅게
+		const float Pulse = 1.f + 0.12f * FMath::Sin(Time * 5.f);
+		Circle(Out, Layer + 2, Geo, To, 14.f * Pulse, Dark, 6.f, 32);
+		Circle(Out, Layer + 3, Geo, To, 14.f * Pulse, C, 3.f, 32);
+		const FVector2f Ticks[] = { FVector2f(1, 0), FVector2f(-1, 0), FVector2f(0, 1), FVector2f(0, -1) };
+		for (const FVector2f& K : Ticks)
+		{
+			Line(Out, Layer + 2, Geo, To + K * 8.f, To + K * 24.f, Dark, 5.f);
+			Line(Out, Layer + 3, Geo, To + K * 8.f, To + K * 24.f, C, 2.5f);
+		}
+		if (G->HasArrived())
+		{
+			const float OrbitPx = float(FPGItems::Combat(this, TEXT("GUIDE_ORBIT_RADIUS_M"), 700.f) * M * PxPerCm);
+			if (OrbitPx > 20.f) { Circle(Out, Layer + 1, Geo, To, OrbitPx, FLinearColor(C.R, C.G, C.B, 0.45f), 2.f, 64); }
+		}
+	}
+	Pill(Out, Layer + 3, Geo, G->GetLabel(), To + FVector2f(0.f, -38.f), Font(18.f, "Bold"), Dark, C);
+}
+
 void UFPGFullMapWidget::PaintPanels(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const
 {
 	const UFPGHudWidget* H = Hud.Get();
@@ -1055,7 +1179,7 @@ void UFPGFullMapWidget::PaintPanels(const FGeometry& Geo, FSlateWindowElementLis
 		const FVector2f HelpC(Size.X * 0.5f, MapPos.Y + MapSize.Y + 34.f);
 		RoundBox(Out, Layer, Geo, HelpC - FVector2f(MapSize.X * 0.5f, 20.f), FVector2f(MapSize.X, 40.f), HelpPlate_);
 	}
-	Text(Out, Layer + 1, Geo, TEXT("우클릭  핑     우클릭 길게 · G 홀드  신호 휠     휠  확대     왼쪽 드래그  이동     M · Esc  닫기"),
+	Text(Out, Layer + 1, Geo, TEXT("클릭  추적 비행     우클릭  핑     우클릭 길게 · G 홀드  신호 휠     휠  확대     드래그  이동     M · Esc  닫기"),
 		FVector2f(Size.X * 0.5f, MapPos.Y + MapSize.Y + 34.f), Font(20.f), InkSub(), 0.5f, 0.5f);
 
 	// ── 축척 막대 (지도 좌하단) ──
@@ -1094,6 +1218,24 @@ void UFPGFullMapWidget::PaintPanels(const FGeometry& Geo, FSlateWindowElementLis
 		FLinearColor WarnC = Lock();
 		const FString Warn = H->GetWarningText(WarnC);
 		if (!Warn.IsEmpty()) { Pill(Out, Layer + 2, Geo, Warn, FVector2f(Size.X * 0.5f, MapPos.Y + 34.f), Font(26.f, "Bold"), Hex(TEXT("061222"), 0.94f), WarnC); }
+	}
+
+	// ── 추적 비행 상태 (D-72) — 경고 아래 ──
+	if (const AFPGAircraftPawn* Me = Cast<AFPGAircraftPawn>(GetOwningPlayerPawn()))
+	{
+		if (const UFPGFlightGuideComponent* G = Me->GetFlightGuide())
+		{
+			const FVector2f At(Size.X * 0.5f, MapPos.Y + 82.f);
+			if (G->IsActive())
+			{
+				const FLinearColor C = G->IsFollowingEnemy() ? Lock() : Hex(TEXT("4FD8FF"));
+				Pill(Out, Layer + 2, Geo, G->GetStatusLine() + TEXT("     조종 키 · 내 기체 클릭  해제"), At, Font(20.f, "Bold"), Hex(TEXT("061222"), 0.94f), C);
+			}
+			else if (!G->GetNotice().IsEmpty() && G->GetWorldTime() - G->GetNoticeTime() < 2.5f)
+			{
+				Pill(Out, Layer + 2, Geo, G->GetNotice(), At, Font(20.f, "Bold"), Hex(TEXT("061222"), 0.94f), InkSub());
+			}
+		}
 	}
 
 	// ── 커서 지점까지 거리 ──

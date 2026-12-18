@@ -17,6 +17,7 @@
   .\Tools\run_match.ps1 -Team -Map MAP_SEOUL -RoundTime 40 -RoundsToWin 2
   .\Tools\run_match.ps1 -Team -TeamSize 3 -TeamRole ROLE_VANGUARD -Map MAP_SEOUL   # home-screen bot team (D-68)
   .\Tools\run_match.ps1 -Team -Spectate -Map MAP_SEOUL     # spectator view (D-62): no own aircraft, cycles both teams
+  .\Tools\run_match.ps1 -Team -GuideShot -Map MAP_SEOUL -RoundTime 150 -RoundsToWin 1   # map-guided flight (D-72), log "FPGGuideShot"
 #>
 [CmdletBinding()]
 param(
@@ -27,6 +28,7 @@ param(
     [switch]$Team,
     [switch]$Spectate,
     [switch]$MapShot,   # D-50: send team signals + capture full map (FPG_MAP_*.png)
+    [switch]$GuideShot, # D-72: map-guided flight (point -> orbit -> follow ally -> follow enemy), team only (FPG_GUIDE_*.png)
     [switch]$FxShot,    # D-67: item-use / explosion effects only, side views, no HUD (FPG_MATCH_*_FX_*.png)
     [switch]$HudShot,   # D-54: weapon/lock-on HUD showcase only (FPG_MATCH_*_HUD_*.png), no lab/battle
     [switch]$ViewShot,  # D-57: chase/cockpit view showcase only (FPG_MATCH_*_VIEW_*.png), no lab/battle
@@ -59,6 +61,7 @@ if ($Team) {
     if ($TeamSize -gt 0) { $TArgs += "-FPGTeamSize=$TeamSize" }
     if ($TeamRole) { $TArgs += "-FPGTeamRole=$TeamRole" }
     if ($MapShot) { $TArgs += '-FPGMapShot' }
+    if ($GuideShot) { $TArgs += '-FPGGuideShot'; Get-ChildItem $ShotDir -Filter 'FPG_GUIDE_*' -ErrorAction SilentlyContinue | Remove-Item }
     $Proc = Start-Process -FilePath $Exe -ArgumentList $TArgs -PassThru
     if (-not $Proc.WaitForExit($TimeoutSec * 1000)) { $Proc.Kill(); Write-Host 'TIMEOUT' -ForegroundColor Red; exit 1 }
     $Shots = @(Get-ChildItem $ShotDir -Filter 'FPG_TEAM_*.png' -ErrorAction SilentlyContinue)

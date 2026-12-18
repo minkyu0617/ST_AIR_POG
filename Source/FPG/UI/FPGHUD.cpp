@@ -10,6 +10,8 @@
 #include "Core/Audio/FPGSounds.h"
 #include "Gameplay/FPGItemRules.h"
 #include "Gameplay/FPGBotPilotComponent.h"
+#include "Gameplay/FPGFlightGuide.h"
+#include "Combat/FPGHealthComponent.h"
 #include "Core/FPGActorIterator.h"
 #include "UI/FPGTeamScreens.h"
 #include "Gameplay/FPGTeamMatchDirector.h"
@@ -85,6 +87,7 @@ void AFPGHUD::BeginPlay()
 #if !UE_BUILD_SHIPPING
 	if (FParse::Param(FCommandLine::Get(), TEXT("FPGFlowShot"))) { FPGFlowShot(); }
 	if (FParse::Param(FCommandLine::Get(), TEXT("FPGMapShot"))) { StartMapShot(); }
+	if (FParse::Param(FCommandLine::Get(), TEXT("FPGGuideShot"))) { StartGuideShot(); }
 #endif
 }
 
@@ -522,6 +525,118 @@ void AFPGHUD::SendSignal(EFPGSignal Kind, const FVector& Location, AActor* Targe
 			FLinearColor(FColor::FromHex(TEXT("8A96A8"))), Kind);
 		FPGSounds::Play2D(this, EFPGSfx::UI_Error, 0.6f);
 	}
+}
+
+// ── 개발용 촬영: 지도 추적 비행 (`-FPGGuideShot`, D-72) ─────────────
+// 팀전 자동 테스트(-FPGTeamTest)에서 내 기체 자동 조종을 끄고, 추적 비행으로만 날게 합니다.
+// 로그 "FPGGuideShot[...]" 의 거리로 도착·따라붙기를 확인하고, FPG_GUIDE_*.png 를 남깁니다.
+
+void AFPGHUD::StartGuideShot()
+{
+	GuideShotStep = 0;
+	TWeakObjectPtr<AFPGHUD> WeakThis(this);
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([WeakThis](float)
+	{
+		return WeakThis.IsValid() && WeakThis->TickGuideShot();
+	}), 0.25f);
+}
+
+bool AFPGHUD::TickGuideShot()
+{
+	UWorld* World = GetWorld();
+	APlayerController* PC = GetOwningPlayerController();
+	if (!World || !PC || GuideShotStep < 0) { return false; }
+	const double Now = FPlatformTime::Seconds();
+	if (Now < GuideShotWait) { return true; }
+	auto Wait = [this, Now](double Sec) { GuideShotWait = Now + Sec; };
+	auto Shot = [](const TCHAR* Name)
+	{
+		const FString Path = FPaths::Combine(FPaths::ScreenShotDir(), FString::Printf(TEXT("FPG_GUIDE_%s.png"), Name));
+		FScreenshotRequest::RequestScreenshot(Path, /*bShowUI=*/true, /*bAddFilenameSuffix=*/false);
+		UE_LOG(LogTemp, Display, TEXT("FPGGuideShot: %s"), *Path);
+	};
+
+	AFPGAircraftPawn* Me = Cast<AFPGAircraftPawn>(PC->GetPawn());
+	UFPGFlightGuideComponent* G = Me ? Me->GetFlightGuide() : nullptr;
+	const AFPGTeamMatchDirector* T = AFPGTeamMatchDirector::Get(World);
+	const bool bLive = T && T->GetPhase() == AFPGTeamMatchDirector::EPhase::Round;
+	const bool bAlive = Me && Me->GetHealth() && !Me->GetHealth()->IsDead();
+	if (Me && Me->GetBotPilot() && Me->GetBotPilot()->IsEnabled()) { Me->SetAutopilot(false); }   // 자동 테스트의 자동 조종은 끔 — 추적 비행으로만
+
+	auto Log = [&](const TCHAR* When)
+	{
+		const float Dist = (Me && G && G->IsActive()) ? FVector::Dist(Me->GetActorLocation(), G->GetGoalLocation()) / 100.f : -1.f;
+		UE_LOG(LogTemp, Display, TEXT("FPGGuideShot[%s]: 모드 %d · 목표 %s · 거리 %.0f m · 도착 %d · 고도 %.0f m · 알림 \"%s\""),
+			When, G ? int32(G->GetMode()) : -1, G ? *G->GetLabel() : TEXT("-"), Dist, (G && G->HasArrived()) ? 1 : 0,
+			Me ? Me->GetActorLocation().Z / 100.f : 0.f, G ? *G->GetNotice() : TEXT(""));
+	};
+	auto Nearest = [&](bool bEnemy, FString& OutName) -> AFPGAircraftPawn*
+	{
+		AFPGAircraftPawn* Best = nullptr;
+		double BestD = TNumericLimits<double>::Max();
+		if (!T || !Me) { return nullptr; }
+		for (const AFPGTeamMatchDirector::FMember& Mb : T->GetMembers())
+		{
+			AFPGAircraftPawn* P = Mb.Pawn.Get();
+			if (!P || P == Me || !Mb.bAlive || (Mb.Team != Me->GetTeam()) != bEnemy) { continue; }
+			const double D = FVector::Dist(P->GetActorLocation(), Me->GetActorLocation());
+			if (D < BestD) { BestD = D; Best = P; OutName = Mb.Name; }
+		}
+		return Best;
+	};
+
+	switch (GuideShotStep)
+	{
+	case 0: if (bLive && bAlive && G) { Wait(3.0); ++GuideShotStep; } break;
+	case 1:   // 지점 — 지금 기수 방향 왼쪽 앞 3 km
+	{
+		if (!bAlive || !G) { break; }
+		const FVector Fwd = Me->GetActorForwardVector().GetSafeNormal2D();
+		const FVector Goal = Me->GetActorLocation() + (Fwd * 2600.0 + FVector(-Fwd.Y, Fwd.X, 0.0) * -1500.0) * 100.0;
+		G->GuideToPoint(Goal, TEXT("테스트 지점"));
+		GuideShotStarted = Now;
+		Log(TEXT("지점 시작"));
+		if (!IsFullMapOpen()) { ToggleFullMap(); }
+		Wait(1.5); ++GuideShotStep; break;
+	}
+	case 2: Shot(TEXT("1_point_map")); Wait(0.5); ++GuideShotStep; break;
+	case 3: CloseFullMap(); Wait(1.0); ++GuideShotStep; break;
+	case 4: Shot(TEXT("2_point_hud")); Wait(0.5); ++GuideShotStep; break;
+	case 5:   // 도착까지 (최대 40초)
+		if (G && G->HasArrived()) { UE_LOG(LogTemp, Display, TEXT("FPGGuideShot: 도착 %.1f초"), Now - GuideShotStarted); Log(TEXT("도착")); Wait(6.0); ++GuideShotStep; }
+		else if (Now - GuideShotStarted > 40.0 || !G || !G->IsActive()) { Log(TEXT("도착 못 함")); ++GuideShotStep; }
+		else { Log(TEXT("이동 중")); Wait(2.0); }
+		break;
+	case 6: Log(TEXT("선회 6초 뒤")); Shot(TEXT("3_orbit_hud")); Wait(0.5); ++GuideShotStep; break;
+	case 7:   // 아군 따라가기
+	{
+		FString Name;
+		if (AFPGAircraftPawn* Ally = (G && bAlive) ? Nearest(false, Name) : nullptr) { G->GuideFollow(Ally, Name, false); Log(TEXT("아군 시작")); }
+		else { UE_LOG(LogTemp, Display, TEXT("FPGGuideShot: 따라갈 아군 없음")); }
+		Wait(15.0); ++GuideShotStep; break;
+	}
+	case 8: Log(TEXT("아군 15초 뒤")); if (!IsFullMapOpen()) { ToggleFullMap(); } Wait(1.2); ++GuideShotStep; break;
+	case 9: Shot(TEXT("4_follow_ally_map")); Wait(0.5); ++GuideShotStep; break;
+	case 10: CloseFullMap(); Wait(1.0); ++GuideShotStep; break;
+	case 11: Shot(TEXT("5_follow_ally_hud")); Wait(0.5); ++GuideShotStep; break;
+	case 12:   // 적 따라가기 — 레이더에 없으면 3초 뒤 "놓침 → 마지막 위치" 로 바뀌는 것도 확인
+	{
+		FString Name;
+		if (AFPGAircraftPawn* Enemy = (G && bAlive) ? Nearest(true, Name) : nullptr) { G->GuideFollow(Enemy, Name, true); Log(TEXT("적 시작")); }
+		else { UE_LOG(LogTemp, Display, TEXT("FPGGuideShot: 따라갈 적 없음")); }
+		Wait(5.0); ++GuideShotStep; break;
+	}
+	case 13: Log(TEXT("적 5초 뒤")); Shot(TEXT("6_follow_enemy_hud")); Wait(5.0); ++GuideShotStep; break;
+	case 14: Log(TEXT("적 10초 뒤")); if (!IsFullMapOpen()) { ToggleFullMap(); } Wait(1.2); ++GuideShotStep; break;
+	case 15: Shot(TEXT("7_follow_enemy_map")); Wait(0.5); ++GuideShotStep; break;
+	case 16: CloseFullMap(); if (G) { G->Cancel(TEXT("추적 비행 해제")); } Log(TEXT("해제")); Wait(0.6); ++GuideShotStep; break;
+	case 17: Shot(TEXT("8_cancel_hud")); Wait(0.5); ++GuideShotStep; break;
+	default:
+		GuideShotStep = -1;
+		UE_LOG(LogTemp, Display, TEXT("FPGGuideShot: 끝"));
+		return false;
+	}
+	return true;
 }
 
 // ── 개발용 촬영: 팀 신호 · 전체 지도 (`-FPGMapShot`, D-50) ─────────────

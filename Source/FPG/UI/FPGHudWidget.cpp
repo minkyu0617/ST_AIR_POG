@@ -11,6 +11,7 @@
 #include "Flight/FPGAircraftPawn.h"
 #include "Flight/FPGInputHandler.h"
 #include "Flight/FlightMovementComponent.h"
+#include "Gameplay/FPGFlightGuide.h"
 #include "Gameplay/FPGItemRules.h"
 #include "Gameplay/FPGLoadoutComponent.h"
 #include "Gameplay/FPGMatchDirector.h"
@@ -616,6 +617,7 @@ void UFPGHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	Super::NativeTick(MyGeometry, InDeltaTime);
 	PaintTime += InDeltaTime;
 	TickSignals(InDeltaTime);
+	TickGuide();
 	TickCombat(InDeltaTime);
 
 	const UFlightMovementComponent* Movement = GetMovement();
@@ -789,7 +791,9 @@ int32 UFPGHudWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Allott
 	PaintCombat(AllottedGeometry, OutDrawElements, ++Layer);   // 조준점·록온·경고 (D-54)
 	Layer += 8;
 	PaintSignals(AllottedGeometry, OutDrawElements, Layer);
-	return Layer + 8;
+	Layer += 8;
+	if (GetMovement()) { PaintGuide(AllottedGeometry, OutDrawElements, Layer); }   // 추적 비행 (D-72)
+	return Layer + 6;
 }
 
 void UFPGHudWidget::SetMapOpen(bool bOpen)
@@ -989,6 +993,18 @@ void UFPGHudWidget::PaintMinimap(const FGeometry& Geo, FSlateWindowElementList& 
 		if (P.Size() > Usable) { P *= Usable / P.Size(); }
 		const float Left = V.Signal.EndTime - PaintTime;
 		FPGSignalPaint::Marker(Out, Layer + 2, Geo, M + Rotate(P, MapRot), 11.f, V.Signal.Kind, V.Signal.Color, FMath::Clamp(Left, 0.25f, 1.f));
+	}
+
+	// 추적 비행 목표 (D-72) — 가운데에서 목표 쪽 선 + 마름모 (범위 밖이면 테두리에)
+	if (GuideView.bActive)
+	{
+		const FVector D = (GuideView.World - MinimapSelf) / 100.f;
+		FVector2f P(float(D.Y), float(-D.X));
+		P *= Usable / MinimapRangeM;
+		if (P.Size() > Usable) { P *= Usable / P.Size(); }
+		const FVector2f G = M + Rotate(P, MapRot);
+		Line(Out, Layer + 2, Geo, M, G, FLinearColor(GuideView.Color.R, GuideView.Color.G, GuideView.Color.B, 0.55f), 2.f);
+		Poly(Out, Layer + 3, Geo, { G + FVector2f(0.f, -8.f), G + FVector2f(8.f, 0.f), G + FVector2f(0.f, 8.f), G + FVector2f(-8.f, 0.f), G + FVector2f(0.f, -8.f) }, GuideView.Color, 2.5f);
 	}
 
 	if (MinimapSelfRole.Role != EFPGMarkRole::None)
@@ -1656,6 +1672,111 @@ void UFPGHudWidget::PaintSignals(const FGeometry& Geo, FSlateWindowElementList& 
 	{
 		const FLinearColor Mine = MinimapSelfColor.A > 0.f ? MinimapSelfColor : Select();
 		FPGSignalPaint::Wheel(Out, Layer + 4, Geo, C, WheelDelta, Mine, (PaintTime - WheelOpenedAt < 0.22f) ? FString(TEXT("여기")) : FString(TEXT("취소")));
+	}
+}
+
+// ─────────────────────────────────────────────────────────────
+// 추적 비행 (D-72)
+// ─────────────────────────────────────────────────────────────
+
+void UFPGHudWidget::TickGuide()
+{
+	GuideView = FGuideView();
+	APlayerController* PC = GetOwningPlayer();
+	AFPGAircraftPawn* Me = Cast<AFPGAircraftPawn>(GetOwningPlayerPawn());
+	UFPGFlightGuideComponent* G = Me ? Me->GetFlightGuide() : nullptr;
+	if (!G || !PC) { return; }
+	if (!G->IsActive())
+	{
+		if (!G->GetNotice().IsEmpty() && G->GetWorldTime() - G->GetNoticeTime() < 2.5f) { GuideView.Notice = G->GetNotice(); }
+		return;
+	}
+
+	// 적을 따라가는 중이면 — 우리 레이더 표식에 아직 있는지 (사라지면 기체 쪽이 몇 초 뒤 마지막 위치로 바꿈)
+	if (const AActor* T = G->GetFollowTarget())
+	{
+		for (const FFPGMinimapMark& Mk : MinimapMarks)
+		{
+			if (Mk.Actor.Get() == T && !Mk.Role.bDead) { G->NoteTargetSeen(); break; }
+		}
+	}
+	if (!G->GetNotice().IsEmpty() && G->GetWorldTime() - G->GetNoticeTime() < 2.5f) { GuideView.Notice = G->GetNotice(); }
+
+	GuideView.bActive = true;
+	GuideView.World = G->GetGoalLocation();
+	GuideView.Color = G->IsFollowingEnemy() ? Lock() : Hex(TEXT("4FD8FF"));
+	GuideView.Line = G->GetStatusLine();
+	GuideView.Label = G->GetLabel();
+
+	FVector CamLoc; FRotator CamRot;
+	PC->GetPlayerViewPoint(CamLoc, CamRot);
+	GuideView.DistanceM = FVector::Dist(GuideView.World, Me->GetActorLocation()) / 100.f;
+	const FVector2f Size = FVector2f(GetCachedGeometry().GetLocalSize());
+	const FVector Local = CamRot.UnrotateVector(GuideView.World - CamLoc);   // X 앞 · Y 오른쪽 · Z 위
+	FVector2D Pos;
+	if (Local.X > 0.0 && UWidgetLayoutLibrary::ProjectWorldLocationToWidgetPosition(PC, GuideView.World, Pos, false))
+	{
+		GuideView.Screen = FVector2f(Pos);
+		GuideView.bOnScreen = GuideView.Screen.X >= 0.f && GuideView.Screen.Y >= 0.f && GuideView.Screen.X <= Size.X && GuideView.Screen.Y <= Size.Y;
+	}
+	if (!GuideView.bOnScreen)
+	{
+		FVector2f Dir(float(Local.Y), float(-Local.Z));
+		if (Dir.IsNearlyZero()) { Dir = FVector2f(0.f, 1.f); }
+		GuideView.Screen = Dir.GetSafeNormal();
+	}
+}
+
+void UFPGHudWidget::PaintGuide(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const
+{
+	const FVector2f Size = FVector2f(Geo.GetLocalSize());
+	const FVector2f C = Size * 0.5f;
+	static const FSlateBrush Plate_ = RoundedBrush(Hex(TEXT("061222"), 0.82f), 10.f, Hex(TEXT("FFFFFF"), 0.14f), 1.f);
+	auto Banner = [&](const FString& Str, const FLinearColor& Ink_, float Y)
+	{
+		const FSlateFontInfo F = Font(20.f, "Bold");
+		const FVector2f Sz = MeasureText(Str, F) + FVector2f(28.f, 12.f);
+		RoundBox(Out, Layer, Geo, FVector2f(C.X - Sz.X * 0.5f, Y - Sz.Y * 0.5f), Sz, Plate_);
+		Text(Out, Layer + 1, Geo, Str, FVector2f(C.X, Y), F, Ink_, 0.5f, 0.5f);
+	};
+
+	// 방위 테이프 아래 한 줄 — 무엇을 하고 있는지 · 어떻게 푸는지
+	const float BannerY = HeadingTapeBaseY + 66.f;
+	if (!GuideView.bActive)
+	{
+		if (!GuideView.Notice.IsEmpty()) { Banner(GuideView.Notice, InkSub(), BannerY); }
+		return;
+	}
+	Banner(GuideView.Line + TEXT("   ·   조종 키로 해제"), GuideView.Color, BannerY);
+	if (!GuideView.Notice.IsEmpty()) { Banner(GuideView.Notice, InkSub(), BannerY + 40.f); }
+
+	const FLinearColor Col = GuideView.Color;
+	const FLinearColor Dark = Hex(TEXT("061222"), 0.6f);
+	const FString Dist = GuideView.DistanceM >= 1000.f ? FString::Printf(TEXT("%.1f km"), GuideView.DistanceM / 1000.f) : FString::Printf(TEXT("%d m"), FMath::RoundToInt(GuideView.DistanceM));
+	if (GuideView.bOnScreen)
+	{
+		// 목표 위 마름모 + 이름 · 거리
+		const FVector2f P = GuideView.Screen;
+		const float R = 14.f + 2.f * FMath::Sin(PaintTime * 5.f);
+		const TArray<FVector2f> Dia = { P + FVector2f(0.f, -R), P + FVector2f(R, 0.f), P + FVector2f(0.f, R), P + FVector2f(-R, 0.f), P + FVector2f(0.f, -R) };
+		Poly(Out, Layer, Geo, Dia, Dark, 6.f);
+		Poly(Out, Layer + 1, Geo, Dia, Col, 3.f);
+		Text(Out, Layer + 1, Geo, GuideView.Label, P + FVector2f(0.f, R + 8.f), Font(18.f, "Bold"), Col, 0.5f, 0.f);
+		Text(Out, Layer + 1, Geo, Dist, P + FVector2f(0.f, R + 30.f), Numeric(18.f), FLinearColor(1.f, 1.f, 1.f, 0.85f), 0.5f, 0.f);
+	}
+	else
+	{
+		// 화면 밖 — 가장자리 화살표 (신호와 같은 방식)
+		const FVector2f Half = C - FVector2f(110.f, 110.f);
+		const FVector2f D = GuideView.Screen;
+		const float T = FMath::Min(Half.X / FMath::Max(FMath::Abs(D.X), 1e-3f), Half.Y / FMath::Max(FMath::Abs(D.Y), 1e-3f));
+		const FVector2f P = C + D * T;
+		const FVector2f Tip = P + D * 26.f;
+		const FVector2f Side(-D.Y, D.X);
+		const TArray<FVector2f> Arrow = { Tip, P + Side * 12.f, P - Side * 12.f, Tip };
+		Poly(Out, Layer, Geo, Arrow, Dark, 6.f);
+		Poly(Out, Layer + 1, Geo, Arrow, Col, 3.f);
+		Text(Out, Layer + 1, Geo, Dist, P - D * 26.f, Numeric(18.f), FLinearColor(1.f, 1.f, 1.f, 0.85f), 0.5f, 0.5f);
 	}
 }
 

@@ -232,6 +232,9 @@ private:
 	void PaintSafeZone(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
 	void PaintSignals(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
 	void TickSignals(float DeltaTime);
+	/** 추적 비행 (D-72) — 목표의 화면 위치 · 적 표식이 아직 레이더에 있는지 알려 줌 */
+	void TickGuide();
+	void PaintGuide(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
 	void HandleSignal(const FFPGSignal& S);
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
@@ -306,6 +309,19 @@ private:
 		float DistanceM = 0.f;
 	};
 	TArray<FSignalView> SignalViews;
+	/** 추적 비행 (D-72) 표시 — TickGuide 가 채움 */
+	struct FGuideView
+	{
+		bool bActive = false;
+		FVector World = FVector::ZeroVector;
+		FVector2f Screen = FVector2f::ZeroVector;
+		bool bOnScreen = false;
+		float DistanceM = 0.f;
+		FLinearColor Color = FLinearColor::White;
+		FString Line;
+		FString Label;
+		FString Notice;
+	} GuideView;
 	struct FFeedLine { FString Text; FLinearColor Color; EFPGSignal Kind; float At; };
 	TArray<FFeedLine> SignalFeed;
 	FDelegateHandle SignalHandle;

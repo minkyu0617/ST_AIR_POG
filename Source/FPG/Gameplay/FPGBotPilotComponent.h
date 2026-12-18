@@ -54,6 +54,16 @@ public:
 	 */
 	void SetSignalOrder(EFPGSignal Kind, const FVector& Location, AActor* Target, float Seconds);
 
+	/**
+	 * 봇이 꺼져 있어도 쓰는 조향만 (지도 추적 비행 D-72, UFPGFlightGuideComponent).
+	 * Target 으로 기수를 돌리고 DesiredSpeed 에 맞추는 입력 플래그 — 장애물·지면 회피 포함. 아이템·목표 판단은 하지 않습니다.
+	 */
+	uint8 SteerTowards(const FVector& Target, float DesiredSpeed, bool bAllowBoost, float DeltaSeconds)
+	{
+		++Frame;
+		return Steer(Target, DesiredSpeed, bAllowBoost, DeltaSeconds);
+	}
+
 private:
 	enum class EGoal : uint8 { Wander, Pickup, Shop, Repair, Fight, Objective, Signal };
 

@@ -11,6 +11,8 @@
 //     열린 동안 비행 HUD 는 숨기고 속도·고도·HP·경고를 지도가 대신 보여 줍니다 (겹침 방지, D-69).
 //     키보드 비행 조작은 그대로 받고, 왼쪽 클릭(사격)만 지도가 가져갑니다.
 //   - 우클릭 = 기본 핑, 우클릭 길게 / G 홀드 = 신호 휠, 휠 = 확대, 왼쪽 드래그 = 이동.
+//   - 왼쪽 클릭(끌지 않고) = 추적 비행 (D-72): 지역 → 그 지점으로 · 전투기 표식(아군·적) → 그 기체를 따라 · 내 기체 → 해제.
+//     추적 비행 자체는 기체의 UFPGFlightGuideComponent 가 입력 플래그로 합니다 — 지도는 목표만 넘깁니다.
 //
 // 🔴 P3 — 이 위젯은 보여 주기만 합니다. 신호는 AFPGHUD 를 거쳐 UFPGSignalSubsystem::RequestSignal(검증)로 갑니다.
 
@@ -99,6 +101,16 @@ private:
 	/** 지도 위 한 점 → 신호 (가까운 기체 표식이 있으면 그 기체에 붙임, 고도는 POI 스냅 또는 내 고도). */
 	void SendAt(EFPGSignal Kind, const FVector2f& MapPx);
 	AActor* PickActorAt(const FVector2f& MapPx) const;
+	/** 지도 위 한 점의 기체 표식 (아군·적, 격추 아님). 없으면 null. */
+	const struct FFPGMinimapMark* PickMarkAt(const FVector2f& MapPx) const;
+	/** 지도 위 한 점 → 월드 지점 (고도: 가까운 POI 고도 또는 내 고도). OutLabel = POI 이름 · 작전 격자 · "지정 지점" */
+	FVector SnapPoint(const FVector2f& MapPx, FString* OutLabel = nullptr) const;
+
+	// ── 추적 비행 (D-72) ──
+	/** 왼쪽 클릭 한 번 (끌지 않음) → 추적 비행 목표 */
+	void GuideAt(const FVector2f& MapPx);
+	void PaintGuide(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+	bool bLmbDown = false;
 
 	// ── 피격 시 자동 닫힘 (docs/03 C-4) ──
 	float LastHp = -1.f;

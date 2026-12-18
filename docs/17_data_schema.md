@@ -193,6 +193,8 @@ ITEM_RANK_STEAL,RaceOnly,Epic,/Game/Effects/BP_RankSwap.BP_RankSwap_C,0,1,0,0,0,
 > **넉백은 여전히 없습니다.** 도시 충돌(`FPGCityBlockGenerator.bEnableCollision`)을 켜는 시점에 넉백과 [02 §2.4](02_core_gameplay.md)의 인지 거리 규칙(1.2초 = 약 21,600u)에 맞춘 간격 재조정이 함께 필요합니다.
 
 
+> **지도 추적 비행 (2026-12-18, D-72)** — `DT_CombatTuning`: `GUIDE_MIN_ALTITUDE_M` 300(지점 목표 최저 고도) · `GUIDE_ARRIVE_RADIUS_M` 300(도착 판정 가로 거리) · `GUIDE_ORBIT_RADIUS_M` 700(도착 뒤 선회 반경) · `GUIDE_ORBIT_SPEED_RATIO` 0.6(선회 속도 = 최고 속도 ×) · `GUIDE_BOOST_DIST_M` 1500(이보다 멀면 부스트) · `GUIDE_FOLLOW_DIST_M` 220 · `GUIDE_FOLLOW_UP_M` 20(따라갈 때 대상 뒤·위 거리) · `GUIDE_CATCHUP_M` 900(이보다 멀면 따라잡기) · `GUIDE_FOLLOW_GAIN` 0.8(자리와 어긋난 거리 m 당 속도 보정 m/s) · `GUIDE_LOST_SEC` 3(적이 레이더에서 사라진 뒤 마지막 위치로 바꾸기까지). 모두 감으로 정한 첫 값 — 플레이테스트로 재검토. 상세 [작업 정리](worklog/2026-12-18_map_guided_flight.md).
+
 > **록온 · 조준경 (2026-12-09, D-54)** — `DT_CombatTuning`: `LOCK_ACQUIRE_SEC` 0.8(같은 대상을 시커 원 안에 이만큼 두면 록온 완료) · `LOCK_GRACE_SEC` 0.3(대상이 원 밖으로 잠깐 나가도 진행 유지) · `GUN_AIM_SPREAD_MULT` 0.6(조준경 중 기총 탄퍼짐 배수) · `AIM_FOV_DEG` 60(조준경 시야각) · `HUD_ENEMY_MARKER_RANGE_M` 3000(적 표지를 그리는 거리). 모두 감으로 정한 첫 값 — 플레이테스트로 재검토. 상세 [06 §6.10](06_combat_items.md).
 ---
 
