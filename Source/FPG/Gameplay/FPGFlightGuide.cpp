@@ -200,11 +200,6 @@ bool UFPGFlightGuideComponent::ApplyToFlags(uint8& InOutFlags, float DeltaSecond
 			Lead = (Lead > 0.0) ? FMath::Min(Lead, double(Tune(TEXT("GUIDE_INTERCEPT_MAX_SEC"), 20.f))) : 3.0;
 			Aim = Slot + TV * Lead;
 			bBoost = Dist > BoostDist;
-			// 아군 봇이면 잠깐 속도를 낮춰 합류를 기다려 줌 (기체 성능은 그대로 — P2W 아님). 0.5초마다 갱신, 붙으면 자연히 끝남
-			if (!bFollowEnemy && TP && TP->GetBotPilot() && TP->GetBotPilot()->IsEnabled() && !TP->IsPlayerControlled())
-			{
-				TP->GetBotPilot()->SetEscortWait(Tune(TEXT("GUIDE_ALLY_WAIT_SPEED_RATIO"), 0.7f), 0.5f);
-			}
 		}
 		else
 		{

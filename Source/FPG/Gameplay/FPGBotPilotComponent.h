@@ -12,7 +12,6 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
-#include "Engine/World.h"
 #include "FPGBotPilotComponent.generated.h"
 
 class AFPGAircraftPawn;
@@ -59,16 +58,6 @@ public:
 	 * 봇이 꺼져 있어도 쓰는 조향만 (지도 추적 비행 D-72, UFPGFlightGuideComponent).
 	 * Target 으로 기수를 돌리고 DesiredSpeed 에 맞추는 입력 플래그 — 장애물·지면 회피 포함. 아이템·목표 판단은 하지 않습니다.
 	 */
-	/**
-	 * 사람이 이 아군 봇을 지도에서 골라 따라오는 중 (D-72). Seconds 동안 교전 중이 아니면 속도를 SpeedRatio 로 낮추고
-	 * 부스트를 쓰지 않아 뒤따라오는 사람이 붙을 수 있게 합니다. 하던 목표는 그대로.
-	 */
-	void SetEscortWait(float SpeedRatio, float Seconds)
-	{
-		EscortWaitRatio = SpeedRatio;
-		EscortWaitUntil = (GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f) + Seconds;
-	}
-
 	uint8 SteerTowards(const FVector& Target, float DesiredSpeed, bool bAllowBoost, float DeltaSeconds)
 	{
 		++Frame;
@@ -110,10 +99,6 @@ private:
 	FVector AvoidDir = FVector::ZeroVector;
 	uint32 AvoidUntilFrame = 0;
 	FRandomStream Rng;
-
-	// 지도 추적 비행 합류 대기 (D-72)
-	float EscortWaitRatio = 1.f;
-	float EscortWaitUntil = -1.f;
 
 	// 팀 신호 명령 (D-50)
 	uint8 SignalKind = 0;

@@ -474,13 +474,6 @@ uint8 UFPGBotPilotComponent::ComputeFlags(float DeltaSeconds)
 		bBoost = FVector::Dist(GoalLocation, Loc) > 4000.f * M;
 	}
 
-	// 사람이 지도에서 골라 따라오는 중이면 (D-72) — 교전이 아니면 속도를 낮추고 부스트를 아껴 합류를 기다림
-	if (Goal != EGoal::Fight && GetWorld() && GetWorld()->GetTimeSeconds() < EscortWaitUntil)
-	{
-		Speed = FMath::Min(Speed, MaxSpeed * EscortWaitRatio);
-		bBoost = false;
-	}
-
 	uint8 Flags = Steer(Target, Speed, bBoost, DeltaSeconds);
 	if (L && L->IsSealed()) { Flags &= ~F(EFPGInputFlags::Boost); }
 	return Flags;
