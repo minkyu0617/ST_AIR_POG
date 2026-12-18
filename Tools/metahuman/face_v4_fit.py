@@ -213,6 +213,22 @@ def main():
     H[:, 1] -= excess * 0.35 * w
     print(f"ears: rim {out_now:.2f} -> target {EAR_HALF:.2f} cm (k {k:.2f})")
 
+    # ---- 얼굴 입체 (r20): 시안 정면·3/4 그림자 — 광대 아래가 패이고 광대가 도드라짐. 모델은 볼이 차서 둥글게 보였음.
+    # 좌표 표에 없는 입체라 수치는 눈대중(광대 +1.5 mm, 볼 패임 -3 mm, 아래턱 모서리 +2 mm) — 블렌더 미리보기로 확인
+    H = Q[:nH]
+    dzq = zE - H[:, 2]
+    ax = np.abs(H[:, 0])
+    sgn = np.sign(H[:, 0])
+    frontish = sstep(0.0, 4.0, H[:, 1])
+    def blob(cx, cz, sx, sz):
+        return np.exp(-((ax - cx) / sx) ** 2 - ((dzq - cz) / sz) ** 2)
+    cheekbone = blob(5.4, 1.9, 1.3, 1.1) * frontish
+    hollow = blob(5.0, 5.6, 1.4, 1.5) * frontish
+    gonial = blob(6.2, 9.6, 1.2, 1.3) * sstep(-2.0, 1.0, H[:, 1])
+    H[:, 0] += sgn * (0.3 * cheekbone - 0.45 * hollow + 0.35 * gonial)   # 미리보기: 절반 값은 거의 안 보였음
+    H[:, 1] += 0.22 * cheekbone - 0.35 * hollow
+    print("relief: cheekbone/hollow/gonial applied")
+
     # ---- 오차 표
     def errors(Qx):
         prof, sil = measure(Qx)

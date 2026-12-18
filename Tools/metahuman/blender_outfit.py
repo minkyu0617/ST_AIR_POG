@@ -2251,7 +2251,7 @@ def coverall_v3(arms, belt_z, chest_z, roll_end):
     bm = bmesh.new()
     # 몸통: 가랑이 ~ 목
     crotch_z = pel.z - 0.1   # 엉덩이까지 한 단면으로 감싸 엉덩이 골이 드러나지 않게 (UE 2회차 후면)
-    top_z = nk.z + 0.04
+    top_z = nk.z + (-0.012 if V3 else 0.04)   # r22: -3 cm 는 얼굴 메시 어깨 자락이 드러났음 · r20: neck_01 뼈가 턱 높이(1.508 m, 턱 약 1.50)라 +2 cm 도 깃이 턱 위까지 올라왔음 → 뼈 3 cm 아래
     rings = []
     tprof = []
     zs = []
@@ -2271,17 +2271,21 @@ def coverall_v3(arms, belt_z, chest_z, roll_end):
         rr = _smooth_ring(_hull_radii(h, (cx, cy), NA), 1)
         tprof.append((z, cx, cy, rr))
     # 높이 방향으로도 고르게 (단면마다 껍질이 달라 생기던 가로 줄무늬)
+    raw_prof = list(tprof)
     for _ in range(3):
         tprof = [(tprof[k][0],) + tuple((tprof[max(0, k - 1)][j] + 2 * tprof[k][j] + tprof[min(len(tprof) - 1, k + 1)][j]) / 4 for j in (1, 2)) +
                  ([(tprof[max(0, k - 1)][3][i] + 2 * tprof[k][3][i] + tprof[min(len(tprof) - 1, k + 1)][3][i]) / 4 for i in range(NA)],)
                  for k in range(len(tprof))]
+    if V3:   # r20: 고르기가 어깨 폭을 목 높이로 끌어올려 어깨·등이 턱까지 솟았음 → 목 근처는 원래 단면보다 커지지 않게
+        tprof = [(z, cx, cy, [min(a, b) for a, b in zip(rr, raw[3])]) if z > nk.z - 0.06 else (z, cx, cy, rr)
+                 for (z, cx, cy, rr), raw in zip(tprof, raw_prof)]
     for z, cx, cy, rr in tprof:
         ring = []
         for k in range(NA):
             a = 2 * math.pi * k / NA
             fy = math.sin(a)   # 블렌더 정면 -Y
             ease = 0.022 + 0.008 * max(0.0, fy) + 0.02 * sstep(belt_z, belt_z - 0.12, z)   # 등·엉덩이 여유 (4회차: 엉덩이가 드러나 0.012→0.02)
-            ease += 0.016 * sstep(nk.z - 0.13, nk.z - 0.07, z) * (1 - sstep(nk.z - 0.015, nk.z + 0.015, z))   # 어깨선: 얼굴 메시 흉상 자락을 덮음
+            ease += (0.006 if V3 else 0.016) * sstep(nk.z - 0.13, nk.z - 0.07, z) * (1 - sstep(nk.z - 0.015, nk.z + 0.015, z))   # 어깨선: 얼굴 메시 흉상 자락을 덮음 (r20 V3: 0.016 은 어깨가 부풀었음)
             ease *= 1 - 0.45 * sstep(nk.z - 0.01, nk.z + 0.03, z)   # 목둘레는 붙음
             ring.append(Vector((cx + (rr[k] + ease) * math.cos(a), cy + (rr[k] + ease) * fy, z)))
         rings.append(ring)

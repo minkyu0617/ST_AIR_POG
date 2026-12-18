@@ -132,7 +132,7 @@ def hairline_jack(az):
     관자놀이 모서리(가운데서 5.8 cm 옆)는 눈 위 5.6 cm, 귀 앞 구레나룻은 눈 높이까지.
     블렌더 미리보기에서 보이는 머리선이 뿌리보다 1.5 cm 가량 높아 보여(앞 가닥이 성기고 뒤로 서서) 가운데 4.5 cm 로 내림."""
     a = abs(az)
-    pts = [(0, 0.046), (12, 0.047), (24, 0.051), (36, 0.050), (50, 0.034), (62, 0.014), (75, 0.002), (88, -0.012), (100, 0.0), (120, -0.03), (150, -0.07), (180, -0.088)]
+    pts = [(0, 0.050), (12, 0.051), (24, 0.055), (36, 0.054), (50, 0.038), (62, 0.017), (75, 0.002), (88, -0.012), (100, 0.0), (120, -0.03), (150, -0.07), (180, -0.088)]   # r21: 옅어지는 폭을 12 mm 로 넓혀 기준선 4 mm 올림
     for (a0, e0), (a1, e1) in zip(pts, pts[1:]):
         if a <= a1:
             return lerp(e0, e1, (a - a0) / (a1 - a0))
@@ -154,7 +154,8 @@ for f in bm.faces:
     if STYLE == "jack":
         # r18: 머리선이 자로 그은 듯 곧게 잘려 보였음 → 면마다 ±4 mm 흔들기 + 아래 6 mm 는 듬성듬성(점점 옅어지게)
         hl = hairline_jack(az) + 0.004 * math.sin(az * 0.31 + l.x * 400.0) * math.cos(az * 0.17)
-        if l.z < hl - 0.006 or (l.z < hl and rng.random() > (l.z - hl + 0.006) / 0.006):
+        # r21: 6 mm 로는 언리얼에서 머리선이 빗살처럼 보였음 → 12 mm 에 걸쳐 제곱으로 옅어지게
+        if l.z < hl - 0.012 or (l.z < hl and rng.random() > ((l.z - hl + 0.012) / 0.012) ** 2):
             continue
     elif el < hairline(az) - 2:
         continue
@@ -164,7 +165,9 @@ for f in bm.faces:
         continue
     vs = [v.co for v in f.verts]
     # 잭: 머리선 바로 위 1.5 cm 는 3배 촘촘히 — 미리보기에서 앞 가닥이 성겨 머리선이 실제 뿌리보다 1.5 cm 높아 보였음
-    dense = 2.0 if (STYLE == "jack" and l.z - hairline_jack(az) < 0.015 and abs(az) < 75) else 1.0   # r18: 3배는 띠처럼 진했음
+    dense = 1.5 if (STYLE == "jack" and 0.004 < l.z - hairline_jack(az) < 0.02 and abs(az) < 75) else 1.0   # r18: 3배는 띠처럼 진했음, r20: 2배도 머리선이 빗살처럼 보여 1.5
+    if STYLE == "jack" and (abs(az) > 60 and el < 35):
+        dense = max(dense, 1.8)   # r20: 옆·뒤 짧은 머리 사이로 두피가 반점처럼 비쳤음
     for i in range(1, len(vs) - 1):
         a, b, cc = vs[0], vs[i], vs[i + 1]
         area = (b - a).cross(cc - a).length / 2 * dense
@@ -269,7 +272,7 @@ def design_jack(root_l, az, el):
     front = smooth(0.0, 0.075, root_l.y)
     topness = smooth(20, 55, el)
     # 짧게 친 곳: 옆은 관자놀이 능선(고도 35~55°) 아래, 뒤통수는 고도 30~55° 아래 (미리보기: 옆·뒤가 4 cm 로 길게 흘렀음)
-    side = smooth(55, 90, abs(az)) * (1 - smooth(18, 38, el))   # 미리보기 2: 35~55° 는 윗머리가 좁아 닭벼슬처럼 보였음
+    side = smooth(55, 90, abs(az)) * (1 - smooth(26, 46, el))   # r20: 관자놀이 위가 길게 흘렀음 (18~38°) · 미리보기 2: 35~55° 는 윗머리가 좁아 닭벼슬처럼 보였음
     nape = smooth(100, 150, abs(az)) * (1 - smooth(20, 45, el))
     part_w = smooth(-0.05, 0.0, root_l.y)
     rp = lerp(0.0, smooth(PART - 0.004, PART + 0.004, root_l.x), part_w)   # 1 = 가르마 오른쪽(작은 쪽)
@@ -279,9 +282,9 @@ def design_jack(root_l, az, el):
     d_small = Vector((0.75, -0.35, -0.30))           # 가르마 오른쪽: 옆으로 눕힘
     d = d_main.lerp(d_small, rp)
     d = d.lerp(Vector((0.2 * sgn, -0.45, -0.85)), short)
-    length = lerp(0.034, 0.046, front) * (1 - 0.25 * rp)   # r19: r18 처럼 줄이면 앞머리가 이마로 처져 앞머리(뱅)처럼 덮였음 → r17 값
-    length = lerp(length, 0.008, short)
-    lift = 0.005 + 0.007 * topness * (1 - rp) + 0.016 * front * (1 - rp)
+    length = lerp(0.045, 0.065, front) * (1 - 0.3 * rp)   # r20: 시안 앞 6~7 cm·정수리 4~5 cm (뿌리를 위로 세워 출발하니 처지지 않음)
+    length = lerp(length, lerp(0.010, 0.018, smooth(-0.05, 0.02, root_l.z)), short)   # 옆·뒤 1~2 cm 페이드(아래로 갈수록 짧게)
+    lift = 0.005 + 0.006 * topness * (1 - rp) + 0.014 * front * (1 - rp)
     lift = lerp(lift, 0.0008, short)
     # 결: 윗머리는 다발마다 방향·높이를 흔들어 매끈한 껍데기(미리보기 1차)가 아니라 삐죽한 다발로
     mess = (1 - short) * (0.5 + 0.5 * front)
@@ -317,6 +320,9 @@ def grow(p0, n0, flow_l, length, lift, jitter):
     flow = (R * flow_l.x + F * flow_l.y + U * flow_l.z).normalized()
     pts = [p0.copy()]
     p = p0.copy()
+    if STYLE == "jack":
+        # r20: 이마 쪽 뿌리는 법선이 앞을 보고 있어 가닥이 앞으로 나갔다가 처져 이마를 덮었음(r18·r19) → 위로 세워 출발
+        n0 = (n0 * 0.35 + U * 0.65 + flow * 0.2).normalized()
     d = n0.normalized()
     step = length / (SEG - 1)
     for i in range(1, SEG):
@@ -324,7 +330,7 @@ def grow(p0, n0, flow_l, length, lift, jitter):
         # 처음엔 두피 수직으로 섰다가 흐름 방향으로, 끝으로 갈수록 중력
         w = smooth(0.0, 0.35, t)
         target = (n0 * (1 - w) + flow * w).normalized()
-        target = (target + Vector((0, 0, -1)) * (0.15 * t * t)).normalized()
+        target = (target + Vector((0, 0, -1)) * ((0.04 if STYLE == "jack" else 0.15) * t * t)).normalized()
         # 단발: 머리 가장 넓은 곳 아래로는 두피를 떠나 아래로 늘어뜨림 (목·턱에 달라붙지 않게)
         pl = local(p)
         hw = smooth(0.07, -0.03, pl.z) if STYLE == "bob" else 0.0   # 단발: 늘어뜨리는 정도 (갑자기 바꾸면 귀 높이에 턱이 생겼음)
@@ -350,7 +356,11 @@ def grow(p0, n0, flow_l, length, lift, jitter):
             d = (d - n * (d.dot(n) * 0.92)).normalized()
         p = p + d * step
         # 뿌리 쪽은 두피에 붙고 중간부터 들뜸(볼륨), 끝은 다시 조금 내려앉음
-        off = 0.0015 + lift * smooth(0.05, 0.4, t) * (1 - 0.35 * smooth(0.7, 1.0, t))
+        if STYLE == "jack":
+            # r20: 이마 위에서 들뜸을 주면 이마 법선(앞) 쪽으로 밀려 챙처럼 이마를 덮었음 → 정수리 쪽에 올라선 뒤부터 들뜸
+            off = 0.0015 + lift * smooth(0.2, 0.6, t) * (1 - 0.25 * smooth(0.8, 1.0, t)) * (0.35 + 0.65 * smooth(-0.3, 0.6, n.z if q is not None else 1.0))
+        else:
+            off = 0.0015 + lift * smooth(0.05, 0.4, t) * (1 - 0.35 * smooth(0.7, 1.0, t))
         if hang:
             p = surface_push(p, off)   # 늘어진 부분은 안으로만 못 들어가게
         else:
@@ -652,11 +662,11 @@ if STYLE != "ponytail":
         gp, gi, gd = gkd.find(p)
         g = guides[gi][1]
         if gd < 0.02:
-            clump = 0.35 + 0.25 * rng.random()
+            clump = (0.6 + 0.25 * rng.random()) if STYLE == "jack" else (0.35 + 0.25 * rng.random())   # r20 잭: 끝을 다발로 뭉쳐 부드럽게
             for i in range(1, SEG):
                 t = i / (SEG - 1)
                 gpt = g[i] + (p - guides[gi][0])
-                pts[i] = pts[i].lerp(g[i] + (pts[i] - g[i]) * 0.4, clump * t * t)
+                pts[i] = pts[i].lerp((gpt if STYLE == "jack" else g[i]) + (pts[i] - (gpt if STYLE == "jack" else g[i])) * 0.4, clump * t * t)   # r20 잭: 가이드 뿌리 차이만큼 옮긴 점으로 뭉침(먼 가이드로 끝이 끌려가 지저분했음)
                 pts[i] = surface_push(pts[i], 0.0015)
         strands.append(pts)
         if k % 5000 == 0:
@@ -681,7 +691,7 @@ try:
     for s in strands:
         for i in range(len(s)):
             t = i / (len(s) - 1)
-            rv.append(RADIUS * (1 - 0.6 * t))
+            rv.append(RADIUS * (1 - (0.88 if STYLE == "jack" else 0.6) * t))   # r20 잭: 끝을 가늘게 (뾰족한 술처럼 보였음)
     rad.data.foreach_set("value", rv)
 except Exception as e:
     log(f"radius skip {e}")
@@ -800,6 +810,9 @@ sc.collection.objects.link(cam)
 sc.camera = cam
 aim = world(Vector((0, 0.01, -0.01))) if STYLE != "ponytail" else world(Vector((0, -0.03, -0.12)))
 views = {"front": (0, 5), "q34": (35, 8), "side": (90, 5), "side_l": (-90, 5), "back": (180, 10), "top": (20, 55)}
+_only = os.environ.get("FPG_HAIR_VIEWS")   # 예: front,q34,side_l — 미리보기 시간 줄이기 (r20: top 렌더에서 멈춘 적 있음)
+if _only:
+    views = {k: v for k, v in views.items() if k in _only.split(",")}
 for name, (az, el) in views.items():
     a, e = math.radians(az), math.radians(el)
     dist = 0.75 if STYLE != "ponytail" else 1.15

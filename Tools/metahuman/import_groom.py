@@ -56,6 +56,15 @@ for p in task.imported_object_paths:
                         except Exception as e:
                             log(f"  {k} 없음 {e}")
                     gs.set_editor_property("hair_width", WIDTH)
+                # 끝 가늘기 — 굵기를 덮어쓰면 블렌더 쪽 굵기 변화가 사라져 끝이 바늘처럼 뭉툭했음 (D-66 v4 r20, 잭)
+                tip = os.environ.get("FPG_GROOM_TIP")
+                if tip:
+                    for k, v in (("hair_tip_scale", float(tip)), ("hair_root_scale", float(os.environ.get("FPG_GROOM_ROOT", "1.0")))):
+                        try:
+                            gs.set_editor_property(k, v)
+                            log(f"  {k} {v}")
+                        except Exception as e:
+                            log(f"  {k} 없음 {e}")
                 g.set_editor_property("geometry_settings", gs)
             a.set_editor_property("hair_groups_rendering", groups)
             # 물리 시뮬레이션 끔 — 바인딩 없이 켜져 있으면 긴 머리가 뒤로 처짐 (단발 첫 촬영)
