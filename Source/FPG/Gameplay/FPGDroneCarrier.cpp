@@ -198,7 +198,7 @@ void AFPGWingDrone::TickStrike(float DeltaSeconds)
 	StrikeAge += DeltaSeconds;
 	const float Speed = Tune(TEXT("WING_DRONE_STRIKE_SPEED_MPS"), 600.f) * M;
 	const float Accel = Tune(TEXT("WING_DRONE_STRIKE_ACCEL_MPS2"), 500.f) * M;
-	const float Turn = Tune(TEXT("WING_DRONE_STRIKE_TURN_DEG_PER_SEC"), 100.f);
+	float Turn = Tune(TEXT("WING_DRONE_STRIKE_TURN_DEG_PER_SEC"), 100.f);
 	const float Fuse = Tune(TEXT("WING_DRONE_STRIKE_FUSE_M"), 30.f) * M;
 	const FVector Loc = GetActorLocation();
 	FVector Dir = Velocity.GetSafeNormal();
@@ -231,8 +231,18 @@ void AFPGWingDrone::TickStrike(float DeltaSeconds)
 		// 쫓기는 쪽에 W1(록온 당함) 경고 — 긴급 위협 경보(D-75)가 이어받습니다
 		if (UFPGLoadoutComponent* TL = Cast<AFPGAircraftPawn>(T)->GetLoadout()) { TL->Warn(EFPGWarn::Lock, 0.3f); }
 	}
-	Dir = FMath::VInterpNormalRotationTo(Dir, (Aim - Loc).GetSafeNormal(), DeltaSeconds, Turn);
-	const float NewSpeed = FMath::FInterpConstantTo(float(Velocity.Size()), Speed, DeltaSeconds, Accel);
+	// 종말 유도 — 가까우면 회전을 크게 키우고, 기수에서 비낀 만큼 감속해 회전 반경을 줄입니다.
+	// (공격 모드 궤도 반경 250 m 가 돌입 회전 반경 ≈ 340 m 보다 작아, 표적 둘레를 맴돌기만 하던 문제)
+	const FVector ToAim = (Aim - Loc).GetSafeNormal();
+	float SpeedGoal = Speed;
+	if (FVector::DistSquared(Aim, Loc) <= FMath::Square(Tune(TEXT("WING_DRONE_STRIKE_TERMINAL_M"), 400.f) * M))
+	{
+		Turn *= FMath::Max(Tune(TEXT("WING_DRONE_STRIKE_TERMINAL_TURN_MULT"), 5.f), 1.f);
+		const float MinRatio = FMath::Clamp(Tune(TEXT("WING_DRONE_STRIKE_TERMINAL_MIN_SPEED_RATIO"), 0.4f), 0.1f, 1.f);
+		SpeedGoal = Speed * FMath::Lerp(MinRatio, 1.f, FMath::Max(float(FVector::DotProduct(Dir, ToAim)), 0.f));
+	}
+	Dir = FMath::VInterpNormalRotationTo(Dir, ToAim, DeltaSeconds, Turn);
+	const float NewSpeed = FMath::FInterpConstantTo(float(Velocity.Size()), SpeedGoal, DeltaSeconds, Accel);
 	Velocity = Dir * NewSpeed;
 	const FVector NewLoc = Loc + Velocity * DeltaSeconds;
 

@@ -89,3 +89,10 @@ STRIKE_MAX_SEC 8 · BLAST_DAMAGE 55 · BLAST_RADIUS_M 120 · BLAST_EDGE_RATIO 0.
 - 전용 3D 모델·드론 발사 소리·자폭 경고음 없음(기존 폭발음 사용)
 - 온라인(M3) 복제 없음 — 지금은 이 PC 에서만 계산
 - 관전·리플레이 화면에는 드론이 안 나옴(리플레이는 궤적만 기록)
+
+## 로컬 확인 (12-19, 대장 PC)
+
+- 빌드: 처음엔 실패 — `AFPGWingDrone::GetVelocity` 가 `AActor::GetVelocity`(virtual, `FVector` 반환)와 반환 형식이 달라 C2555. 나머지 오류(반복자 `!=`·`SpawnActor`·`MoveTemp`)는 모두 이 하나에서 이어진 것. `virtual FVector GetVelocity() const override` 로 바꿔 통과.
+- `run_tests.ps1`: 데이터 검증 통과 · 자동화 테스트 56개 전부 통과.
+- 실험실 25 첫 실행 실패 — 자폭 드론이 표적 둘레를 맴돌기만 함(자폭 피해 0·남은 드론 3). 원인: 공격 모드 궤도 반경 250 m 가 돌입 회전 반경(600 m/s ÷ 100°/s ≈ 340 m)보다 작아 표적이 회전 원 안에 들어감. **종말 유도** 추가 — 표적 400 m 안이면 회전 ×5, 기수에서 비낀 만큼 최저 40 % 까지 감속(`WING_DRONE_STRIKE_TERMINAL_M`·`_TURN_MULT`·`_MIN_SPEED_RATIO`, DT_CombatTuning).
+- 고친 뒤 실험실 25/25 통과 — 25: 출격 3기 · 2초 기총 피해 28 · 정찰 됨 · 자폭 피해 49 · 남은 드론 2.
