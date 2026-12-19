@@ -44,7 +44,8 @@ public:
 	bool IsStriking() const { return bStriking; }
 	AActor* GetStrikeTarget() const { return StrikeTarget.Get(); }
 	float GetHP() const { return HP; }
-	const FVector& GetVelocity() const { return Velocity; }
+	/** AActor::GetVelocity 재정의 — 드론은 무브먼트 컴포넌트 없이 직접 움직이므로 자기 속도를 돌려줍니다. */
+	virtual FVector GetVelocity() const override { return Velocity; }
 
 	/** 따라가기 목표 — Loc 쪽으로 붙으며 MatchVel 에 속도를 맞춥니다. */
 	void SetGoal(const FVector& Loc, const FVector& MatchVel) { GoalLoc = Loc; GoalVel = MatchVel; }
