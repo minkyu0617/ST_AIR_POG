@@ -1,5 +1,6 @@
 #include "Gameplay/FPGMatchDirector.h"
 #include "Gameplay/FPGDroneCarrier.h"
+#include "Gameplay/FPGDroneCam.h"
 #include "Squadron/FPGEmblem.h"
 #include "Core/FPGActorIterator.h"
 
@@ -1536,6 +1537,73 @@ void AFPGMatchDirector::BeginLab()
 		return FString::Printf(TEXT("%s 드론 출격 %.0f기 (기대 3) · 2초 기총 피해 %.0f · 정찰 %s · 자폭 피해 %.0f (기대 ≥40) · 남은 드론 %d (기대 2)"),
 			bOk ? TEXT("OK") : TEXT("NG"), LabVector.X, LabValue, LabVector.Y > 0.f ? TEXT("됨") : TEXT("안 됨"), Blast, Left);
 	}, 5.2f);
+
+	// D-77 — 드론 카메라(C: 드론 1 → 자폭한 드론 따라가기 → 신호 끊김 뒤 드론 2) · 운용기 격추 때 드론 즉시 폭발
+	LabCase(TEXT("26_DRONE_CAM_DEATH"), NAME_None, [this, PP, DD]()
+	{
+		for (AFPGAircraftPawn* X : { PP(), DD() })
+		{
+			X->ChangeAircraft(TEXT("AIRCRAFT_HIVE"));
+			if (UFPGDroneCarrierComponent* C = X->GetDroneCarrier()) { C->ResetForRespawn(); }
+		}
+		FTimerHandle H1, H2, H3, H4;
+		TWeakObjectPtr<AFPGAircraftPawn> WP = PP(), WD = DD();
+		// 드론이 뜬 뒤 — 공격 명령 + 카메라 켜기 (드론 1)
+		GetWorldTimerManager().SetTimer(H1, FTimerDelegate::CreateWeakLambda(this, [this, WP, WD]()
+		{
+			if (!WP.IsValid() || !WD.IsValid()) { return; }
+			UFPGDroneCarrierComponent* C = WP->GetDroneCarrier();
+			if (!C) { return; }
+			C->SetMode(EFPGDroneMode::Attack, WD.Get());
+			if (AFPGDroneCam* Cam = AFPGDroneCam::GetOrSpawn(GetWorld())) { Cam->Cycle(C); }
+		}), 0.4f, false);
+		// 카메라로 보던 드론으로 자폭 (나머지는 정찰 — 쏘지 않음), 카메라가 그 드론을 따라가는지
+		GetWorldTimerManager().SetTimer(H2, FTimerDelegate::CreateWeakLambda(this, [this, WP, WD]()
+		{
+			if (!WP.IsValid() || !WD.IsValid()) { return; }
+			UFPGDroneCarrierComponent* C = WP->GetDroneCarrier();
+			AFPGDroneCam* Cam = AFPGDroneCam::Get(GetWorld());
+			if (!C || !Cam) { return; }
+			LabVector.X = Cam->IsShowing() ? Cam->GetSlot() : 0;                    // 처음 켠 카메라 (기대 1)
+			AFPGWingDrone* Viewed = Cam->GetDrone();
+			C->SetMode(EFPGDroneMode::Scout);
+			if (C->Strike(WD.Get(), Viewed)) { Cam->Follow(C, C->GetLastStrikeDrone()); }
+			LabVector.Y = (Viewed && C->GetLastStrikeDrone() == Viewed && Cam->GetDrone() == Viewed) ? 1.f : 0.f;   // 보던 드론이 돌입·카메라 따라감
+		}), 1.4f, false);
+		// 표적기 드론 다시 채움 (자폭 폭발에 휩쓸렸을 수 있음)
+		GetWorldTimerManager().SetTimer(H3, FTimerDelegate::CreateWeakLambda(this, [WD]()
+		{
+			if (!WD.IsValid()) { return; }
+			WD->GetHealth()->Heal(1000.f);
+			if (UFPGDroneCarrierComponent* C = WD->GetDroneCarrier()) { C->ResetForRespawn(); }
+		}), 8.4f, false);
+		// 카메라가 다음 드론으로 넘어갔는지 + 표적기(HIVE) 격추 → 그 순간 드론이 남아 있지 않은지
+		GetWorldTimerManager().SetTimer(H4, FTimerDelegate::CreateWeakLambda(this, [this, WP, WD]()
+		{
+			if (!WP.IsValid() || !WD.IsValid()) { return; }
+			const AFPGDroneCam* Cam = AFPGDroneCam::Get(GetWorld());
+			LabValue = (Cam && Cam->IsShowing() && !Cam->IsSignalLost()) ? Cam->GetSlot() : 0;   // 기대 2
+			UFPGDroneCarrierComponent* DC = WD->GetDroneCarrier();
+			const int32 Before = DC ? DC->GetAliveCount() : -1;
+			UFPGLoadoutComponent::DealDamage(WD.Get(), 5000.f, WP.Get(), NAME_None);
+			const int32 After = DC ? DC->GetAliveCount() : -1;
+			int32 InWorld = 0;
+			for (TFPGActorIterator<AFPGWingDrone> It(GetWorld()); It; ++It) { if (It->IsAlive() && It->GetCarrierPawn() == WD.Get()) { ++InWorld; } }
+			LabVector.Z = Before + 10 * (After + InWorld);                           // 기대 3 (격추 전 3기, 격추 직후 0기)
+		}), 9.0f, false);
+	}, 9.6f, [this, PP, DD]()
+	{
+		const bool bDead = DD()->GetHealth()->IsDead();
+		const int32 Before = int32(LabVector.Z) % 10, After = int32(LabVector.Z) / 10;
+		const bool bOk = LabVector.X == 1.f && LabVector.Y > 0.f && LabValue == 2.f && bDead && Before == 3 && After == 0;
+		const FString Detail = FString::Printf(TEXT("%s 카메라 첫 드론 %.0f (기대 1) · 자폭 드론 따라감 %s · 신호 끊김 뒤 드론 %.0f (기대 2) · 운용기 격추 %s · 드론 %d기 → 격추 직후 %d기 (기대 3 → 0)"),
+			bOk ? TEXT("OK") : TEXT("NG"), LabVector.X, LabVector.Y > 0.f ? TEXT("됨") : TEXT("안 됨"), LabValue, bDead ? TEXT("됨") : TEXT("안 됨"), Before, After);
+		// 정리 — 카메라 끄고 표적기 되살림
+		if (AFPGDroneCam* Cam = AFPGDroneCam::Get(GetWorld())) { Cam->Close(); }
+		DD()->RespawnAt(DD()->GetActorLocation(), DD()->GetActorRotation());
+		DD()->ChangeAircraft(TEXT("AIRCRAFT_FALCON"));
+		return Detail;
+	}, 2.2f);
 
 	Step(0.5f, [this]() { BeginBattle(); });
 }

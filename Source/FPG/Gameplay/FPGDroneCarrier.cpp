@@ -101,8 +101,10 @@ void AFPGWingDrone::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	if (bDead || DeltaSeconds <= 0.f) { return; }
 	if (!HasAuthority()) { return; }
-	// 운용기가 사라졌으면 함께 사라집니다 (격추는 운용기 컴포넌트가 먼저 정리)
+	// 운용기가 사라졌으면 함께 사라집니다 (격추는 운용기 컴포넌트가 OnDeath 에서 먼저 터뜨림)
 	if (!CarrierPawn.IsValid() || !Carrier.IsValid()) { Scrap(false); return; }
+	// 안전장치 — 운용기가 격추됐는데 아직 남아 있으면 바로 터짐 (D-77)
+	if (const UFPGHealthComponent* CH = CarrierPawn->GetHealth(); CH && CH->IsDead()) { BlowUp(); return; }
 
 	if (bStriking) { TickStrike(DeltaSeconds); return; }
 	TickFollow(DeltaSeconds);
@@ -346,6 +348,20 @@ void AFPGWingDrone::Scrap(bool bEffect)
 	Destroy();
 }
 
+void AFPGWingDrone::BlowUp()
+{
+	if (bDead) { return; }
+	bDead = true;
+	if (UWorld* World = GetWorld())
+	{
+		// 자폭(×1.8)보다 한 단계 작은 탄두 폭발 — 운용기 폭발과 함께 사방에서 터지는 느낌. 판정 없음.
+		AFPGFx::Blast(World, GetActorLocation(), EFPGBlast::Warhead, Velocity * 0.3f, 1.2f);
+		FPGSounds::PlayNearFar(this, EFPGSfx::Explosion_Air_Near, EFPGSfx::Explosion_Air_Far, GetActorLocation(), 0.7f);
+	}
+	if (UFPGDroneCarrierComponent* C = Carrier.Get()) { C->NotifyDroneLost(this); }
+	Destroy();
+}
+
 // ─────────────────────────────────────────────────────────────
 // UFPGDroneCarrierComponent
 // ─────────────────────────────────────────────────────────────
@@ -416,13 +432,47 @@ void UFPGDroneCarrierComponent::EndPlay(const EEndPlayReason::Type EndPlayReason
 	Super::EndPlay(EndPlayReason);
 }
 
-void UFPGDroneCarrierComponent::ClearDrones(bool bEffect)
+void UFPGDroneCarrierComponent::ClearDrones(bool bBlowUp)
 {
 	// 배열을 먼저 비워 Scrap → NotifyDroneLost 가 재생산 시계를 걸지 않게 합니다.
 	TArray<TWeakObjectPtr<AFPGWingDrone>> Old = MoveTemp(Drones);
 	Drones.Reset();
-	for (TWeakObjectPtr<AFPGWingDrone>& D : Old) { if (D.IsValid()) { D->Scrap(bEffect); } }
+	for (TWeakObjectPtr<AFPGWingDrone>& D : Old)
+	{
+		if (!D.IsValid()) { continue; }
+		if (bBlowUp) { D->BlowUp(); }
+		else { D->Scrap(false); }
+	}
 	NextRebuildAt = -1.f;
+}
+
+void UFPGDroneCarrierComponent::BeginPlay()
+{
+	Super::BeginPlay();
+	if (const AFPGAircraftPawn* Me = GetPawn())
+	{
+		if (UFPGHealthComponent* H = Me->GetHealth()) { H->OnDeath.AddUObject(this, &UFPGDroneCarrierComponent::HandleCarrierDeath); }
+	}
+}
+
+void UFPGDroneCarrierComponent::HandleCarrierDeath(AActor* /*Killer*/)
+{
+	// 운용기 폭발과 같은 프레임에 드론도 모두 폭발 (D-77) — 돌입 중인 드론 포함, 피해는 없음
+	AFPGAircraftPawn* Me = GetPawn();
+	if (!Me || !Me->HasAuthority() || Drones.Num() == 0) { return; }
+	const int32 Alive = GetAliveCount();
+	ClearDrones(/*bBlowUp=*/true);
+	bDeployed = false;
+	AttackTarget.Reset();
+	Spotted.Reset();
+	if (Alive > 0)
+	{
+		if (UFPGMatchStats* S = UFPGMatchStats::Get(this))
+		{
+			S->Record(EFPGMatchEvent::Info, Me, nullptr, NAME_None, float(Alive),
+				FString::Printf(TEXT("%s 격추 — 드론 %d기 함께 폭발"), *NameOf(Me), Alive));
+		}
+	}
 }
 
 void UFPGDroneCarrierComponent::ResetForRespawn()
@@ -526,7 +576,7 @@ void UFPGDroneCarrierComponent::SetMode(EFPGDroneMode NewMode, AActor* Target)
 	}
 }
 
-bool UFPGDroneCarrierComponent::Strike(AActor* Preferred)
+bool UFPGDroneCarrierComponent::Strike(AActor* Preferred, AFPGWingDrone* PreferDrone)
 {
 	AFPGAircraftPawn* Me = GetPawn();
 	if (!Me || !Me->HasAuthority() || !IsCarrier()) { return false; }
@@ -544,11 +594,13 @@ bool UFPGDroneCarrierComponent::Strike(AActor* Preferred)
 	const FVector Point = Me->GetActorLocation() + Me->GetActorForwardVector() * Range * 0.5f;
 	const FVector Goal = Target ? Target->GetActorLocation() : Point;
 
-	// 보낼 드론 — 돌입 중이 아닌 것 중 표적에 가장 가까운 것
+	// 보낼 드론 — 드론 카메라로 보던 드론(D-77)이 준비돼 있으면 그것, 아니면 돌입 중이 아닌 것 중 표적에 가장 가까운 것
 	AFPGWingDrone* Pick = nullptr;
 	float BestD2 = TNumericLimits<float>::Max();
+	if (PreferDrone && PreferDrone->IsAlive() && !PreferDrone->IsStriking() && PreferDrone->GetCarrierPawn() == Me) { Pick = PreferDrone; }
 	for (const TWeakObjectPtr<AFPGWingDrone>& D : Drones)
 	{
+		if (Pick && Pick == PreferDrone) { break; }   // 보던 드론으로 정함
 		if (!D.IsValid() || !D->IsAlive() || D->IsStriking()) { continue; }
 		const float D2 = FVector::DistSquared(D->GetActorLocation(), Goal);
 		if (D2 < BestD2) { BestD2 = D2; Pick = D.Get(); }
@@ -559,6 +611,7 @@ bool UFPGDroneCarrierComponent::Strike(AActor* Preferred)
 		return false;
 	}
 	Pick->BeginStrike(Target, Point);
+	LastStrikeDrone = Pick;
 	Order(Target ? FString::Printf(TEXT("드론 자폭 돌입 — %s"), *NameOf(Target)) : FString(TEXT("드론 자폭 돌입 — 전방")));
 	if (UFPGMatchStats* S = UFPGMatchStats::Get(this))
 	{

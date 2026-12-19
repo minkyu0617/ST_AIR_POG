@@ -1899,6 +1899,7 @@ UWidget* UFPGMenuWidget::BuildControlsTab()
 		{ LOCTEXT("K_View", "시점 전환"),          Keys.ToggleView, Keys.PadToggleView },
 		{ LOCTEXT("K_DroneMode", "드론 명령 (HIVE)"),   Keys.DroneMode, FKey() },
 		{ LOCTEXT("K_DroneStrike", "드론 자폭 (HIVE)"), Keys.DroneStrike, FKey() },
+		{ LOCTEXT("K_DroneCam", "드론 카메라 (HIVE)"),   Keys.DroneCam, FKey() },
 	};
 	for (const FKeyRow& R : Rows)
 	{

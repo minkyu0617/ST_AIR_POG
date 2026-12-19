@@ -35,6 +35,7 @@
 #include "Gameplay/FPGBotPilotComponent.h"
 #include "Gameplay/FPGFlightGuide.h"
 #include "Gameplay/FPGDroneCarrier.h"
+#include "Gameplay/FPGDroneCam.h"
 #include "Gameplay/FPGLoadoutComponent.h"
 #include "Gameplay/FPGPickupField.h"
 #include "Gameplay/FPGMatchDirector.h"
@@ -1132,11 +1133,24 @@ void AFPGAircraftPawn::TickItems(uint8& InOutFlags, float DeltaSeconds)
 			}
 			// 기체 랜덤박스 제안 수락 (07 §7.8)
 			if (PC->WasInputKeyJustPressed(EKeys::F) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Left)) { AcceptAircraftOffer(); }
-			// 드론 운용기 (D-76) — X 명령 순환(호위 → 공격 → 정찰), Z 한 기 자폭 돌입
+			// 드론 운용기 (D-76) — X 명령 순환(호위 → 공격 → 정찰), Z 한 기 자폭 돌입, C 드론 카메라(D-77)
 			if (DroneCarrier && DroneCarrier->IsCarrier())
 			{
 				if (PC->WasInputKeyJustPressed(KeyBindings.DroneMode)) { DroneCarrier->CycleMode(); }
-				if (PC->WasInputKeyJustPressed(KeyBindings.DroneStrike)) { DroneCarrier->Strike(); }
+				if (PC->WasInputKeyJustPressed(KeyBindings.DroneCam))
+				{
+					if (AFPGDroneCam* Cam = AFPGDroneCam::GetOrSpawn(GetWorld())) { Cam->Cycle(DroneCarrier); }
+				}
+				if (PC->WasInputKeyJustPressed(KeyBindings.DroneStrike))
+				{
+					// 카메라로 보던 드론이 준비돼 있으면 그 드론이 돌입, 카메라는 돌입한 드론을 따라감
+					AFPGDroneCam* Cam = AFPGDroneCam::Get(GetWorld());
+					const bool bCam = Cam && Cam->IsShowing() && Cam->GetCarrier() == DroneCarrier;
+					if (DroneCarrier->Strike(nullptr, bCam ? Cam->GetDrone() : nullptr) && bCam)
+					{
+						Cam->Follow(DroneCarrier, DroneCarrier->GetLastStrikeDrone());
+					}
+				}
 			}
 			const FKey BuyKeys[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four };
 			for (int32 i = 0; i < 4; ++i)

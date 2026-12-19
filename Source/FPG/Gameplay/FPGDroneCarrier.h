@@ -51,6 +51,7 @@ public:
 	void SetGoal(const FVector& Loc, const FVector& MatchVel) { GoalLoc = Loc; GoalVel = MatchVel; }
 	/** 쏠 대상 (없으면 nullptr). 사거리·각도는 드론이 직접 봅니다. */
 	void SetGunTarget(AActor* T) { GunTarget = T; }
+	AActor* GetGunTarget() const { return GunTarget.Get(); }
 
 	/** 자폭 돌입. Target 이 없으면 Point 로 날아가 그곳에서 터집니다. */
 	void BeginStrike(AActor* Target, const FVector& Point);
@@ -58,8 +59,10 @@ public:
 	void TakeHit(float Amount, AActor* By);
 	/** 그 자리에서 자폭 폭발 (광역 피해). */
 	void Detonate();
-	/** 피해 없이 부서짐 — 격추·EMP·운용기 격추·기체 교체. */
+	/** 피해 없이 부서짐 — 격추·EMP·기체 교체. */
 	void Scrap(bool bEffect);
+	/** 운용기가 격추됐을 때 (D-77) — 그 자리에서 큰 폭발 연출로 함께 터짐. 피해는 없음. */
+	void BlowUp();
 
 	/** Viewer 의 적 드론인가 (운용기가 Viewer 자신도, 아군도 아님). */
 	static bool IsHostileTo(const AFPGWingDrone* Drone, const AFPGAircraftPawn* Viewer);
@@ -101,6 +104,7 @@ class FPG_API UFPGDroneCarrierComponent : public UActorComponent
 
 public:
 	UFPGDroneCarrierComponent();
+	virtual void BeginPlay() override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
@@ -130,7 +134,9 @@ public:
 	void CycleMode();
 	void SetMode(EFPGDroneMode NewMode, AActor* Target = nullptr);
 	/** Z — 드론 한 기 자폭 돌입. Preferred 가 없으면 록온 → 추적 중 → 공격 표적 → 앞쪽 가까운 적 → 앞으로. 보낸 드론이 있으면 true. */
-	bool Strike(AActor* Preferred = nullptr);
+	bool Strike(AActor* Preferred = nullptr, AFPGWingDrone* PreferDrone = nullptr);
+	/** 마지막으로 자폭 돌입시킨 드론 — 드론 카메라(D-77)가 따라감. */
+	AFPGWingDrone* GetLastStrikeDrone() const { return LastStrikeDrone.Get(); }
 	/** 부활·실험실 — 드론을 모두 치우고 바로 가득 채웁니다. */
 	void ResetForRespawn();
 
@@ -152,7 +158,10 @@ private:
 	float Tune(const TCHAR* Key, float Fallback) const;
 	float Now() const;
 
-	void ClearDrones(bool bEffect);
+	/** bBlowUp — 운용기 격추: 드론마다 큰 폭발(D-77). false 면 조용히 치움. */
+	void ClearDrones(bool bBlowUp);
+	/** 운용기 체력 0 — 그 순간 드론을 모두 터뜨림 (D-77, UFPGHealthComponent::OnDeath). */
+	void HandleCarrierDeath(AActor* Killer);
 	void SpawnDrone(int32 Slot);
 	/** 공격 표적이 아직 쓸 만한가 — 살아 있음·적·보임·운용기에서 너무 멀지 않음. */
 	bool IsUsableTarget(const AActor* T, float MaxRangeCm) const;
@@ -166,6 +175,7 @@ private:
 	EFPGDroneMode Mode = EFPGDroneMode::Escort;
 	TArray<TWeakObjectPtr<AFPGWingDrone>> Drones;
 	TWeakObjectPtr<AActor> AttackTarget;
+	TWeakObjectPtr<AFPGWingDrone> LastStrikeDrone;
 	bool bDeployed = false;
 	float NextRebuildAt = -1.f;
 	float NextBotStrikeAt = 0.f;

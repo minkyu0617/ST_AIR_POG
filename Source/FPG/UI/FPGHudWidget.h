@@ -28,6 +28,7 @@ class UBorder;
 class UImage;
 class UProgressBar;
 class UTexture;
+class UTextureRenderTarget2D;
 class USizeBox;
 class UTextBlock;
 class UFlightMovementComponent;
@@ -242,6 +243,8 @@ private:
 	/** 드론 운용기 (D-76) — 드론 수·명령·재생산 판, 미니맵의 내 드론·정찰된 적 */
 	void TickDrones();
 	void PaintDrones(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+	/** 드론 카메라 창 (D-77) — 오른쪽 가운데. */
+	void PaintDroneCam(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
 	void HandleSignal(const FFPGSignal& S);
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
@@ -347,7 +350,22 @@ private:
 		float OrderAge = 99.f;
 		FString ModeKey;
 		FString StrikeKey;
+		FString CamKey;
+
+		// ── 드론 카메라 (D-77) ──
+		bool bCam = false;
+		int32 CamSlot = 0;
+		bool bCamLost = false;
+		bool bCamLostByStrike = false;
+		bool bCamStriking = false;
+		/** 돌입 중 표적까지 (m), 표적 없으면 −1 */
+		float CamStrikeDistM = -1.f;
+		/** 창 위 적 표지 — UV(0~1) · 거리 · 카메라가 따라가는 표적인가 */
+		struct FCamMark { FVector2f UV; float DistM = 0.f; bool bLook = false; };
+		TArray<FCamMark> CamMarks;
 	} DroneView;
+	UPROPERTY(Transient) TObjectPtr<UTextureRenderTarget2D> DroneCamTexture;
+	FSlateBrush DroneCamBrush;
 	struct FFeedLine { FString Text; FLinearColor Color; EFPGSignal Kind; float At; };
 	TArray<FFeedLine> SignalFeed;
 	FDelegateHandle SignalHandle;

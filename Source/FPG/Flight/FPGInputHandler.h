@@ -65,6 +65,8 @@ struct FFPGKeyBindings
 	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey DroneMode = EKeys::X;
 	/** 드론 운용기 (D-76) — 드론 한 기 자폭 돌입 (누를 때마다 한 기). */
 	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey DroneStrike = EKeys::Z;
+	/** 드론 카메라 (D-77) — 드론 촬영 화면 작은 창: 꺼짐 → 드론 1 → 2 → 3 → 꺼짐. */
+	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey DroneCam = EKeys::C;
 
 	/** 게임패드 — Steam Deck 대응 필수. (docs/03 §3.4) */
 	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey PadThrust = EKeys::Gamepad_RightTrigger;
