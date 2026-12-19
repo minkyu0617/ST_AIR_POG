@@ -1,4 +1,5 @@
 #include "Gameplay/FPGTeamMatchDirector.h"
+#include "Gameplay/FPGDroneCarrier.h"
 
 #include "Combat/FPGHealthComponent.h"
 #include "Core/FPGActorIterator.h"
@@ -375,6 +376,8 @@ void AFPGTeamMatchDirector::UpdateVisibility()
 			const AFPGAircraftPawn* EP = E.Pawn.Get();
 			if (E.Team == T || !EP || !E.bAlive) { Visible[T][i] = E.Team == T; continue; }
 			Visible[T][i] = FPGTeamBattle::CanTeamDetect({ EP->GetActorLocation(), E.Stealth, E.RevealNearEnemyBaseCm }, Obs, Bases[T].Center);
+			// 드론 정찰 (D-76) — 우리 팀 드론 둘레의 적은 드러남. 부분 스텔스(선봉)도 보이고, 완전 스텔스(암살)는 그대로 안 보임.
+			if (!Visible[T][i] && E.Stealth < 2 && UFPGDroneCarrierComponent::IsSpottedForTeam(GetWorld(), T, EP)) { Visible[T][i] = true; }
 			if (!Visible[T][i]) { continue; }
 			// 역할 식별 (D-70) — 가장 가까운 우리 편이 식별 거리 안이면 역할을, 가린 것이 없으면 방향까지 압니다
 			const AFPGAircraftPawn* Near = nullptr;

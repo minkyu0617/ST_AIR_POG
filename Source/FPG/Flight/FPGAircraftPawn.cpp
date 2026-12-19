@@ -34,6 +34,7 @@
 #include "Components/TextRenderComponent.h"
 #include "Gameplay/FPGBotPilotComponent.h"
 #include "Gameplay/FPGFlightGuide.h"
+#include "Gameplay/FPGDroneCarrier.h"
 #include "Gameplay/FPGLoadoutComponent.h"
 #include "Gameplay/FPGPickupField.h"
 #include "Gameplay/FPGMatchDirector.h"
@@ -99,6 +100,7 @@ AFPGAircraftPawn::AFPGAircraftPawn()
 	Loadout = CreateDefaultSubobject<UFPGLoadoutComponent>(TEXT("Loadout"));
 	BotPilot = CreateDefaultSubobject<UFPGBotPilotComponent>(TEXT("BotPilot"));
 	FlightGuide = CreateDefaultSubobject<UFPGFlightGuideComponent>(TEXT("FlightGuide"));
+	DroneCarrier = CreateDefaultSubobject<UFPGDroneCarrierComponent>(TEXT("DroneCarrier"));
 
 	// 기체끼리는 서로 막지 않습니다 — 스윕이 막히면 지형 충돌로 판정돼 60 피해가 들어갑니다.
 	Hull->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
@@ -1130,6 +1132,12 @@ void AFPGAircraftPawn::TickItems(uint8& InOutFlags, float DeltaSeconds)
 			}
 			// 기체 랜덤박스 제안 수락 (07 §7.8)
 			if (PC->WasInputKeyJustPressed(EKeys::F) || PC->WasInputKeyJustPressed(EKeys::Gamepad_FaceButton_Left)) { AcceptAircraftOffer(); }
+			// 드론 운용기 (D-76) — X 명령 순환(호위 → 공격 → 정찰), Z 한 기 자폭 돌입
+			if (DroneCarrier && DroneCarrier->IsCarrier())
+			{
+				if (PC->WasInputKeyJustPressed(KeyBindings.DroneMode)) { DroneCarrier->CycleMode(); }
+				if (PC->WasInputKeyJustPressed(KeyBindings.DroneStrike)) { DroneCarrier->Strike(); }
+			}
 			const FKey BuyKeys[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four };
 			for (int32 i = 0; i < 4; ++i)
 			{
@@ -1209,6 +1217,7 @@ void AFPGAircraftPawn::RespawnAt(const FVector& Location, const FRotator& Rotati
 	if (Loadout) { Loadout->ResetForRespawn(); }
 	if (BotPilot) { BotPilot->ResetForRespawn(); }
 	if (FlightGuide) { FlightGuide->Cancel(FString()); }
+	if (DroneCarrier) { DroneCarrier->ResetForRespawn(); }
 }
 
 void AFPGAircraftPawn::FPGStartMatch(int32 Bots)

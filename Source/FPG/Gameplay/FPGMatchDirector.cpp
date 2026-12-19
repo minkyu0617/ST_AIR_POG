@@ -1,4 +1,5 @@
 #include "Gameplay/FPGMatchDirector.h"
+#include "Gameplay/FPGDroneCarrier.h"
 #include "Squadron/FPGEmblem.h"
 #include "Core/FPGActorIterator.h"
 
@@ -454,7 +455,17 @@ void AFPGMatchDirector::BeginBattle()
 	Dummy.Reset();
 
 	P->SetFrozen(false);
-	P->ChangeAircraft(TEXT("AIRCRAFT_FALCON"));
+	// 테스트 시작 기체 — `-FPGTestAircraft=AIRCRAFT_HIVE` (run_match.ps1 -Aircraft, D-76). 없거나 모르는 ID 면 FALCON.
+	FName StartAircraft(TEXT("AIRCRAFT_FALCON"));
+	{
+		FString Wanted;
+		const UFPGDataRegistry* Reg = FPGItems::Registry(this);
+		if (bTestMode && FParse::Value(FCommandLine::Get(), TEXT("FPGTestAircraft="), Wanted) && Reg && Reg->FindAircraft(FName(*Wanted)))
+		{
+			StartAircraft = FName(*Wanted);
+		}
+	}
+	P->ChangeAircraft(StartAircraft);
 	P->FPGResetAircraft();
 	if (P->GetLoadout())
 	{
@@ -1491,6 +1502,40 @@ void AFPGMatchDirector::BeginLab()
 		const bool bOk = D > 0.f && FMath::Abs(Hits - FMath::RoundToFloat(Hits)) < 0.05f;
 		return FString::Printf(TEXT("%s 피해 %.1f = %.0f발 × 10.4 (8 × 1.3)"), bOk ? TEXT("OK") : TEXT("NG"), D, Hits);
 	}, 0.6f);
+
+	// 25. 드론 운용기 (D-76) — HIVE: 드론 3기 출격 · 공격 명령 → 기총 피해 · 정찰 · 자폭 한 기 → 강한 폭발, 남은 드론 2
+	LabCase(TEXT("25_DRONE_CARRIER"), NAME_None, [this, PP, DD]()
+	{
+		PP()->ChangeAircraft(TEXT("AIRCRAFT_HIVE"));
+		if (UFPGDroneCarrierComponent* C = PP()->GetDroneCarrier()) { C->ResetForRespawn(); }
+		FTimerHandle H1, H2;
+		TWeakObjectPtr<AFPGAircraftPawn> WP = PP(), WD = DD();
+		// 드론이 뜬 뒤 공격 명령 (표적 = 600 m 앞 표적기)
+		GetWorldTimerManager().SetTimer(H1, FTimerDelegate::CreateWeakLambda(this, [WP, WD]()
+		{
+			if (!WP.IsValid() || !WD.IsValid()) { return; }
+			if (UFPGDroneCarrierComponent* C = WP->GetDroneCarrier()) { C->SetMode(EFPGDroneMode::Attack, WD.Get()); }
+		}), 0.4f, false);
+		// 2 초 남짓 사격 뒤 — 기총 피해·정찰 기록, 표적 회복, 한 기 자폭 (나머지는 정찰 모드 — 쏘지 않아 자폭 피해만 잼)
+		GetWorldTimerManager().SetTimer(H2, FTimerDelegate::CreateWeakLambda(this, [this, WP, WD]()
+		{
+			if (!WP.IsValid() || !WD.IsValid()) { return; }
+			UFPGDroneCarrierComponent* C = WP->GetDroneCarrier();
+			LabValue = 100.f - HpOf(WD.Get());                                       // 기총 피해
+			LabVector.X = C ? C->GetAliveCount() : 0;                               // 출격 수 (기대 3)
+			LabVector.Y = (C && C->HasSpotted(WD.Get())) ? 1.f : 0.f;               // 정찰
+			WD->GetHealth()->Heal(1000.f);
+			if (C) { C->SetMode(EFPGDroneMode::Scout); C->Strike(WD.Get()); }
+		}), 2.4f, false);
+	}, 8.0f, [this, PP, DD]()
+	{
+		UFPGDroneCarrierComponent* C = PP()->GetDroneCarrier();
+		const float Blast = 100.f - HpOf(DD());
+		const int32 Left = C ? C->GetAliveCount() : -1;
+		const bool bOk = LabValue > 0.f && LabVector.X == 3.f && LabVector.Y > 0.f && Blast >= 40.f && Left == 2;
+		return FString::Printf(TEXT("%s 드론 출격 %.0f기 (기대 3) · 2초 기총 피해 %.0f · 정찰 %s · 자폭 피해 %.0f (기대 ≥40) · 남은 드론 %d (기대 2)"),
+			bOk ? TEXT("OK") : TEXT("NG"), LabVector.X, LabValue, LabVector.Y > 0.f ? TEXT("됨") : TEXT("안 됨"), Blast, Left);
+	}, 5.2f);
 
 	Step(0.5f, [this]() { BeginBattle(); });
 }

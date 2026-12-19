@@ -3,6 +3,7 @@
 #include "Core/FPGActorIterator.h"
 
 #include "Gameplay/FPGCombatActors.h"
+#include "Gameplay/FPGDroneCarrier.h"
 #include "Gameplay/FPGMatchStats.h"
 #include "Combat/FPGHealthComponent.h"
 #include "Core/Services/FPGDataRegistry.h"
@@ -549,7 +550,9 @@ AFPGAircraftPawn* UFPGLoadoutComponent::FindLockTarget(float RangeCm) const
 		const float Dist = To.Size();
 		// STEALTH (Phantom) — 락온 거리 절반. 그 안에서는 락온 가능 (06 §6.7 원칙1)
 		const UFPGLoadoutComponent* TL = E->GetLoadout();
-		const float Range = (TL && TL->HasPerk(TEXT("STEALTH"))) ? RangeCm * StealthMult : RangeCm;
+		// 드론 정찰 (D-76) — 우리 편 드론이 보고 있는 스텔스기는 락온 거리 제한이 풀립니다
+		const bool bSpotted = TL && TL->HasPerk(TEXT("STEALTH")) && UFPGDroneCarrierComponent::IsSpottedForViewer(MyPawn, E);
+		const float Range = (TL && TL->HasPerk(TEXT("STEALTH")) && !bSpotted) ? RangeCm * StealthMult : RangeCm;
 		if (Dist > Range || Dist < 1.f) { continue; }
 		const float Dot = To / Dist | Me->GetActorForwardVector();
 		if (Dot < Cone) { continue; }
@@ -581,9 +584,25 @@ void UFPGLoadoutComponent::FireGun(const FFPGItemRow& Row)
 		if (Along <= 0.f || Along > HitDist) { continue; }
 		if ((To - Dir * Along).SizeSquared() <= HitRadius * HitRadius) { Hit = E; HitDist = Along; }
 	}
+	// 적 드론 (D-76) — 탄 직선에서 기체보다 가까이 있으면 드론이 맞습니다
+	AFPGWingDrone* HitDrone = nullptr;
+	{
+		TArray<AFPGWingDrone*> Hostile;
+		AFPGWingDrone::GetHostileDrones(GetWorld(), Me, Hostile);
+		const float DroneRadius = FPGItems::Combat(this, TEXT("WING_DRONE_HIT_RADIUS_M"), 4.f) * 100.f;
+		for (AFPGWingDrone* D : Hostile)
+		{
+			const FVector To = D->GetActorLocation() - Start;
+			const float Along = To | Dir;
+			if (Along <= 0.f || Along > HitDist) { continue; }
+			if ((To - Dir * Along).SizeSquared() <= DroneRadius * DroneRadius) { HitDrone = D; HitDist = Along; }
+		}
+		if (HitDrone) { Hit = nullptr; }
+	}
 	// GUN_PLUS (Vex) — 기총 피해 ×1.3
 	const float GunDmg = Row.Damage * (HasPerk(TEXT("GUN_PLUS")) ? FPGItems::Combat(this, TEXT("GUN_PLUS_DAMAGE_MULT"), 1.3f) : 1.f);
 	if (Hit) { DealDamage(Hit, GunDmg, Me, VulcanId); }
+	if (HitDrone) { HitDrone->TakeHit(GunDmg, Me); }
 	if (UFPGAircraftAudioComponent* Sfx = UFPGAircraftAudioComponent::Of(Me)) { Sfx->OnGunFired(); }
 
 	// 발사 연출 (D-54) — 기수 섬광 매 발 + 앞으로 날아가는 짧은 예광탄 + 명중 불꽃. 판정 없음.
@@ -750,6 +769,13 @@ void UFPGLoadoutComponent::FireEmp(FName ItemId, const FFPGItemRow& Row)
 					FString::Printf(TEXT("%s ⚡ %s 봉인 %.0f초"), *UFPGMatchStats::NameOf(Me), *UFPGMatchStats::NameOf(E), Row.Duration));
 			}
 		}
+	}
+	// 적 드론 (D-76) — EMP 반경 안이면 떨어집니다 (드론 운용기의 대응 수단)
+	TArray<AFPGWingDrone*> Hostile;
+	AFPGWingDrone::GetHostileDrones(GetWorld(), Me, Hostile);
+	for (AFPGWingDrone* D : Hostile)
+	{
+		if (FVector::DistSquared(D->GetActorLocation(), Me->GetActorLocation()) <= FMath::Square(Row.Radius)) { D->Scrap(true); }
 	}
 	AFPGFx::Burst(GetWorld(), Me->GetActorLocation(), Row.Radius * 2.f, FLinearColor(0.55f, 0.35f, 1.f, 0.35f), 0.8f);
 }

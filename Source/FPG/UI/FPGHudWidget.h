@@ -239,6 +239,9 @@ private:
 	/** 추적 비행 (D-72) — 목표의 화면 위치 · 적 표식이 아직 레이더에 있는지 알려 줌 */
 	void TickGuide();
 	void PaintGuide(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+	/** 드론 운용기 (D-76) — 드론 수·명령·재생산 판, 미니맵의 내 드론·정찰된 적 */
+	void TickDrones();
+	void PaintDrones(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
 	void HandleSignal(const FFPGSignal& S);
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
@@ -326,6 +329,25 @@ private:
 		FString Label;
 		FString Notice;
 	} GuideView;
+	/** 드론 운용기 (D-76) 표시 — TickDrones 가 채움 (값은 읽기만, P3) */
+	struct FDroneView
+	{
+		bool bActive = false;
+		int32 Alive = 0;
+		int32 Capacity = 0;
+		/** 0 호위 · 1 공격 · 2 정찰 (EFPGDroneMode) */
+		uint8 Mode = 0;
+		float RebuildLeft = 0.f;
+		float RebuildTotal = 1.f;
+		TArray<FVector> Drones;
+		TArray<bool> Striking;
+		/** 우리 편 드론이 정찰 중인 적 위치 */
+		TArray<FVector> Spotted;
+		FString Order;
+		float OrderAge = 99.f;
+		FString ModeKey;
+		FString StrikeKey;
+	} DroneView;
 	struct FFeedLine { FString Text; FLinearColor Color; EFPGSignal Kind; float At; };
 	TArray<FFeedLine> SignalFeed;
 	FDelegateHandle SignalHandle;

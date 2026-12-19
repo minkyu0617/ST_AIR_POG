@@ -177,6 +177,22 @@ namespace FPGItemVisuals
 			}
 		}
 
+		/** 드론 운용기(AIRCRAFT_HIVE, D-76)의 날개형 무인기 한 기 — 길이 약 1.2 m (게임에서는 ×3.5). */
+		void WingDrone(FRecipe& R)
+		{
+			R.Ball(FVector(0, 0, 0), FVector(110, 30, 18), Gun());              // 몸통
+			R.Ball(FVector(20, 0, 7), FVector(40, 18, 11), Dark());             // 센서 돔
+			R.Ball(FVector(52, 0, -2), FVector(9), GlowRed(), EMat::Glow);      // 앞 센서 (붉은 눈)
+			for (const double Side : { 1.0, -1.0 })
+			{
+				R.Box(FVector(-16, Side * 32, 0), FVector(46, 60, 4), Metal(), FRotator(0, Side * -28, 0));   // 후퇴 날개
+				R.Box(FVector(-36, Side * 60, 5), FVector(16, 4, 14), Dark());                              // 날개 끝 핀
+				R.Ball(FVector(-30, Side * 62, 0), FVector(5), GlowCyan(), EMat::Glow);                     // 항법등
+			}
+			R.CylX(FVector(-54, 0, 0), 14, 16, Dark());                         // 노즐
+			R.Ball(FVector(-62, 0, 0), FVector(11), GlowOrange(), EMat::Glow);  // 엔진 불빛
+		}
+
 		void DroneSwarm(FRecipe& R)
 		{
 			DroneUnit(R, FVector(10, 0, 0), 1.35);
@@ -373,6 +389,7 @@ namespace FPGItemVisuals
 				{ TEXT("ITEM_SKY_MINE"), &SkyMine },
 				{ TEXT("ITEM_EMP_BURST"), &Emp },
 				{ TEXT("ITEM_DRONE_SWARM"), &DroneSwarm },
+				{ TEXT("WING_DRONE"), &WingDrone },   // 드론 운용기 (D-76) — 진열 목록에는 없음
 				{ TEXT("ITEM_RAILGUN"), &Railgun },
 				{ TEXT("ITEM_FLARE"), &Flare },
 				{ TEXT("ITEM_REPAIR_PACK"), &RepairPack },
@@ -445,6 +462,9 @@ namespace FPGItemVisuals
 			{ TEXT("ITEM_AEGIS_FLAK"), LOCTEXT("Flak", "근접 폭발탄") },
 			{ TEXT("PICKUP_CRATE"), LOCTEXT("Crate", "보급 상자") },
 			{ TEXT("AIRCRAFT_CRATE"), LOCTEXT("AircraftCrate", "기체 랜덤박스") },
+			// 드론 운용기 (D-76) — 킬 피드·전적표에 나오는 무기 이름
+			{ TEXT("DRONE_GUN"), LOCTEXT("DroneGun", "드론 기총") },
+			{ TEXT("DRONE_STRIKE"), LOCTEXT("DroneStrike", "드론 자폭") },
 		};
 		const FText* Found = Names.Find(ItemId);
 		return Found ? *Found : FText::FromName(ItemId);

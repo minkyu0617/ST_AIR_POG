@@ -61,6 +61,11 @@ struct FFPGKeyBindings
 	/** 시점 전환 — 추적(3인칭) ↔ 조종석(1인칭). (D-57) */
 	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey ToggleView = EKeys::V;
 
+	/** 드론 운용기 (D-76) — 드론 명령 순환: 호위 → 공격 → 정찰. HIVE 기체에서만 씁니다. */
+	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey DroneMode = EKeys::X;
+	/** 드론 운용기 (D-76) — 드론 한 기 자폭 돌입 (누를 때마다 한 기). */
+	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey DroneStrike = EKeys::Z;
+
 	/** 게임패드 — Steam Deck 대응 필수. (docs/03 §3.4) */
 	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey PadThrust = EKeys::Gamepad_RightTrigger;
 	UPROPERTY(EditAnywhere, Config, Category = "FPG|Input") FKey PadBrake  = EKeys::Gamepad_LeftTrigger;

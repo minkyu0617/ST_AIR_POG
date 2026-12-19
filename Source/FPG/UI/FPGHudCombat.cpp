@@ -20,6 +20,7 @@
 #include "Flight/FPGAircraftPawn.h"
 #include "Flight/FlightMovementComponent.h"
 #include "Gameplay/FPGCombatActors.h"
+#include "Gameplay/FPGDroneCarrier.h"
 #include "Gameplay/FPGItemRules.h"
 #include "Gameplay/FPGLoadoutComponent.h"
 #include "Gameplay/FPGTeamMatchDirector.h"
@@ -245,7 +246,8 @@ void UFPGHudWidget::TickCombat(float DeltaTime)
 	{
 		if (!AFPGTeamMatchDirector::IsVisibleToTeam(this, Me->GetTeam(), E)) { continue; }
 		const FVector To = E->GetActorLocation() - Me->GetActorLocation();
-		if (To.SizeSquared() > FMath::Square(MarkerRangeCm)) { continue; }
+		// 드론 정찰 (D-76) — 우리 편 드론이 보고 있는 적은 표지 거리 밖이어도 표시
+		if (To.SizeSquared() > FMath::Square(MarkerRangeCm) && !UFPGDroneCarrierComponent::IsSpottedForViewer(Me, E)) { continue; }
 		FCombatEnemy& M = V.Enemies.AddDefaulted_GetRef();
 		Project(E->GetActorLocation(), M.P);
 		M.bTracked = (E == Candidate);

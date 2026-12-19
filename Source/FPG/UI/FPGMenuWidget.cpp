@@ -150,6 +150,7 @@ namespace
 			else if (T == TEXT("MISSILE_PLUS"))   { Out.Add(LOCTEXT("Perk_Missile", "미사일 강화")); }
 			else if (T == TEXT("GUIDED_ROCKETS")) { Out.Add(LOCTEXT("Perk_Guided", "유도 로켓")); }
 			else if (T == TEXT("FLARE_PLUS"))     { Out.Add(LOCTEXT("Perk_Flare", "플레어 강화")); }
+			else if (T == TEXT("DRONE_CARRIER"))  { Out.Add(LOCTEXT("Perk_Drone", "드론 3기 (기총 · 정찰 · 자폭)")); }
 			else                                   { Out.Add(FText::FromString(T)); }
 		}
 		return FText::Join(LOCTEXT("PerkSep", " · "), Out);
@@ -1896,6 +1897,8 @@ UWidget* UFPGMenuWidget::BuildControlsTab()
 		{ LOCTEXT("K_Fire", "무기 · 아이템"),      Keys.Fire,      Keys.PadFire },
 		{ LOCTEXT("K_Item", "아이템 변경"),        Keys.CycleItem, FKey() },
 		{ LOCTEXT("K_View", "시점 전환"),          Keys.ToggleView, Keys.PadToggleView },
+		{ LOCTEXT("K_DroneMode", "드론 명령 (HIVE)"),   Keys.DroneMode, FKey() },
+		{ LOCTEXT("K_DroneStrike", "드론 자폭 (HIVE)"), Keys.DroneStrike, FKey() },
 	};
 	for (const FKeyRow& R : Rows)
 	{

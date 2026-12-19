@@ -102,7 +102,7 @@ bool FFPGAircraftDataTest::RunTest(const FString&)
 {
 	// 07 §7.8 — 등급 3종 · 알려진 특수 성능만 · 마켓 가격 · 슬롯 최대 3 · 프리미엄도 스탯 합 100 (P8)
 	UFPGDataRegistry* Reg = LoadRegistry(*this);
-	const TSet<FName> KnownPerks = { TEXT("STEALTH"), TEXT("SLOT_PLUS"), TEXT("GUIDED_ROCKETS"), TEXT("MISSILE_PLUS"), TEXT("FLARE_PLUS"), TEXT("GUN_PLUS") };
+	const TSet<FName> KnownPerks = { TEXT("STEALTH"), TEXT("SLOT_PLUS"), TEXT("GUIDED_ROCKETS"), TEXT("MISSILE_PLUS"), TEXT("FLARE_PLUS"), TEXT("GUN_PLUS"), TEXT("DRONE_CARRIER") };
 	int32 Premium = 0;
 	for (const FName& Id : Reg->GetAircraftIds())
 	{

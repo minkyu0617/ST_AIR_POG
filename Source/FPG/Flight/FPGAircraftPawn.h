@@ -20,6 +20,7 @@ class UFPGHealthComponent;
 class UFPGLoadoutComponent;
 class UFPGBotPilotComponent;
 class UFPGFlightGuideComponent;
+class UFPGDroneCarrierComponent;
 class UTextRenderComponent;
 class USpringArmComponent;
 class UCameraComponent;
@@ -57,6 +58,8 @@ public:
 	UFPGBotPilotComponent* GetBotPilot() const { return BotPilot; }
 	/** 지도에서 골라 추적 비행 (D-72) — 사람이 조종하는 기체에서만 움직입니다. */
 	UFPGFlightGuideComponent* GetFlightGuide() const { return FlightGuide; }
+	/** 드론 운용기 (D-76) — 특수 성능 DRONE_CARRIER 기체(HIVE)에서만 드론을 띄웁니다. */
+	UFPGDroneCarrierComponent* GetDroneCarrier() const { return DroneCarrier; }
 
 	/** 봇(상대 플레이어 대역)으로 설정 — 스폰 직후, BeginPlay 전에 부릅니다. */
 	void ConfigureAsBot(const FString& InName, const FLinearColor& InColor);
@@ -209,6 +212,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, Category = "FPG")
 	TObjectPtr<UFPGFlightGuideComponent> FlightGuide;
+
+	UPROPERTY(VisibleAnywhere, Category = "FPG")
+	TObjectPtr<UFPGDroneCarrierComponent> DroneCarrier;
 
 	/** 차폐 필드 표시 (반투명 구). */
 	UPROPERTY(VisibleAnywhere, Category = "FPG")

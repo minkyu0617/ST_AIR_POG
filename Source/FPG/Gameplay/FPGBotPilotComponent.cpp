@@ -27,6 +27,7 @@ UFPGBotPilotComponent::UFPGBotPilotComponent()
 }
 
 AFPGAircraftPawn* UFPGBotPilotComponent::GetPawn() const { return Cast<AFPGAircraftPawn>(GetOwner()); }
+AFPGAircraftPawn* UFPGBotPilotComponent::GetEnemy() const { return Enemy.Get(); }
 
 float UFPGBotPilotComponent::Tune(const TCHAR* Key, float Fallback) const { return FPGItems::Combat(this, Key, Fallback); }
 

@@ -14,6 +14,7 @@
 .EXAMPLE
   .\Tools\run_match.ps1
   .\Tools\run_match.ps1 -Map MAP_KENYA -Bots 4 -MatchTime 240 -NoLab
+  .\Tools\run_match.ps1 -Aircraft AIRCRAFT_HIVE -NoLab    # drone carrier (D-76) in a live FFA, player auto-piloted
   .\Tools\run_match.ps1 -Team -Map MAP_SEOUL -RoundTime 40 -RoundsToWin 2
   .\Tools\run_match.ps1 -Team -TeamSize 3 -TeamRole ROLE_VANGUARD -Map MAP_SEOUL   # home-screen bot team (D-68)
   .\Tools\run_match.ps1 -Team -Spectate -Map MAP_SEOUL     # spectator view (D-62): no own aircraft, cycles both teams
@@ -25,6 +26,7 @@ param(
     [int]$Bots = 3,
     [int]$MatchTime = 150,
     [switch]$NoLab,
+    [string]$Aircraft = '',   # D-76: FFA test start aircraft for the player, e.g. AIRCRAFT_HIVE (empty = FALCON)
     [switch]$Team,
     [switch]$Spectate,
     [switch]$MapShot,   # D-50: send team signals + capture full map (FPG_MAP_*.png)
@@ -81,6 +83,7 @@ $Args = @("`"$UProject`"", $Level, '-game', '-LiveCoding=false', '-windowed', '-
           "-FPGMap=$Map", '-FPGMatchTest', "-FPGBots=$Bots", "-FPGMatchTime=$MatchTime",
           '-nosplash', '-log=FPGMatchTest.log')
 if ($NoLab) { $Args += '-FPGNoLab' }
+if ($Aircraft) { $Args += "-FPGTestAircraft=$Aircraft" }
 if ($MapShot) { $Args += '-FPGMapShot' }
 if ($HudShot) { $Args += '-FPGHudShot' }
 if ($ViewShot) { $Args += '-FPGViewShot' }

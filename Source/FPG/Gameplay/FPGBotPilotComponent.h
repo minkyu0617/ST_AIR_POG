@@ -31,6 +31,9 @@ public:
 	/** 이번 프레임의 입력 플래그. 기체 Tick 이 시뮬레이션 직전에 부릅니다 (서버). 아이템 사용도 여기서. */
 	uint8 ComputeFlags(float DeltaSeconds);
 
+	/** 지금 교전 중인 상대 (없으면 nullptr) — 드론 운용기가 공격 표적으로 씀 (D-76). */
+	AFPGAircraftPawn* GetEnemy() const;
+
 	/** 디버그·보고서용 현재 목표 이름. */
 	const TCHAR* GetGoalName() const;
 

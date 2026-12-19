@@ -304,6 +304,8 @@ UWidget* UFPGPauseWidget::BuildControls()
 		{ LOCTEXT("K_AllyView", "팀전 아군 시점 (0 닫기)"), LOCTEXT("KeyAllyView", "1 ~ 4") },
 		{ LOCTEXT("K_Offer", "기체 제안 수락"), EKeys::F.GetDisplayName(false) },
 		{ LOCTEXT("K_View", "시점 전환 (조종석 ↔ 추적)"), Keys.ToggleView.GetDisplayName(false) },
+		{ LOCTEXT("K_DroneMode", "드론 명령 (HIVE: 호위 → 공격 → 정찰)"), Keys.DroneMode.GetDisplayName(false) },
+		{ LOCTEXT("K_DroneStrike", "드론 자폭 (HIVE: 한 기씩)"), Keys.DroneStrike.GetDisplayName(false) },
 	};
 	for (const FRow& R : Rows)
 	{

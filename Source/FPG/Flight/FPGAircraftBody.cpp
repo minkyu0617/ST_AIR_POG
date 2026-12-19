@@ -23,6 +23,8 @@ namespace FPGAircraftBody
 			{ TEXT("AIRCRAFT_PHANTOM"), { 15, 0.70f, 4.5f, -4.8f, -3.8f, -5.2f, 6.4f, TailNone,   2, false, false, TEXT("22262C"), TEXT("2B3038"), TEXT("F2A93B") } },
 			{ TEXT("AIRCRAFT_ARSENAL"), { 17, 1.00f, 1.6f, -3.6f, -1.8f, -3.8f, 6.0f, TailTwin,   2, false, true,  TEXT("4A535D"), TEXT("566069"), TEXT("F2A93B") } },
 			{ TEXT("AIRCRAFT_RAPTOR"),  { 16, 0.82f, 2.2f, -3.8f, -2.4f, -3.6f, 5.6f, TailVee,    2, false, true,  TEXT("1F3A5F"), TEXT("27486F"), TEXT("F2A93B") } },
+			// 드론 운용기 (D-76) — 굵은 동체 · 넓은 날개(드론 거치) · 쌍꼬리. Blender 모델 전까지 절차 메시.
+			{ TEXT("AIRCRAFT_HIVE"),    { 17, 1.10f, 2.4f, -3.0f, -2.0f, -3.6f, 7.6f, TailTwin,   2, false, false, TEXT("5A6470"), TEXT("4E5864"), TEXT("36C9A6") } },
 		};
 		if (const FShape* S = Shapes.Find(Id)) { return *S; }
 		return Shapes.FindChecked(TEXT("AIRCRAFT_FALCON"));

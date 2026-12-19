@@ -12,6 +12,7 @@
 #include "Flight/FPGInputHandler.h"
 #include "Flight/FlightMovementComponent.h"
 #include "Gameplay/FPGFlightGuide.h"
+#include "Gameplay/FPGDroneCarrier.h"
 #include "Gameplay/FPGItemRules.h"
 #include "Gameplay/FPGLoadoutComponent.h"
 #include "Gameplay/FPGMatchDirector.h"
@@ -619,6 +620,7 @@ void UFPGHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	TickSignals(InDeltaTime);
 	TickGuide();
 	TickCombat(InDeltaTime);
+	TickDrones();
 
 	const UFlightMovementComponent* Movement = GetMovement();
 	if (!Movement || !HpBar) { return; }
@@ -781,6 +783,7 @@ int32 UFPGHudWidget::NativePaint(const FPaintArgs& Args, const FGeometry& Allott
 		PaintAttitude(AllottedGeometry, OutDrawElements, ++Layer);
 		PaintMinimap(AllottedGeometry, OutDrawElements, ++Layer);
 		Layer += 4;
+		if (DroneView.bActive) { PaintDrones(AllottedGeometry, OutDrawElements, Layer); Layer += 4; }
 		PaintGaugeTapes(AllottedGeometry, OutDrawElements, Layer);
 		Layer += 6;
 		PaintHeadingTape(AllottedGeometry, OutDrawElements, Layer);
@@ -993,6 +996,36 @@ void UFPGHudWidget::PaintMinimap(const FGeometry& Geo, FSlateWindowElementList& 
 		if (P.Size() > Usable) { P *= Usable / P.Size(); }
 		const float Left = V.Signal.EndTime - PaintTime;
 		FPGSignalPaint::Marker(Out, Layer + 2, Geo, M + Rotate(P, MapRot), 11.f, V.Signal.Kind, V.Signal.Color, FMath::Clamp(Left, 0.25f, 1.f));
+	}
+
+	// 드론 운용기 (D-76) — 정찰된 적(빨간 마름모 + 퍼지는 고리, 범위 밖이면 테두리) · 내 드론(민트 점)
+	{
+		auto ToMap = [&](const FVector& World, bool bClamp, bool& bOut) -> FVector2f
+		{
+			const FVector D = (World - MinimapSelf) / 100.f;
+			FVector2f P(float(D.Y), float(-D.X));
+			P *= Usable / MinimapRangeM;
+			bOut = P.Size() > Usable;
+			if (bOut && bClamp) { P *= Usable / P.Size(); }
+			return M + Rotate(P, MapRot);
+		};
+		const FLinearColor SpotCol = HpCritical();
+		const float Pulse = FMath::Frac(PaintTime * 1.2f);
+		for (const FVector& W : DroneView.Spotted)
+		{
+			bool bOut = false;
+			const FVector2f C = ToMap(W, true, bOut);
+			const float S = bOut ? 5.f : 7.f;
+			Poly(Out, Layer + 3, Geo, { C + FVector2f(0.f, -S), C + FVector2f(S, 0.f), C + FVector2f(0.f, S), C + FVector2f(-S, 0.f), C + FVector2f(0.f, -S) }, SpotCol, 2.5f);
+			if (!bOut) { Circle(Out, Layer + 3, Geo, C, 8.f + 10.f * Pulse, SpotCol.CopyWithNewOpacity(0.8f * (1.f - Pulse)), 1.5f, 20); }
+		}
+		for (int32 i = 0; i < DroneView.Drones.Num(); ++i)
+		{
+			bool bOut = false;
+			const FVector2f C = ToMap(DroneView.Drones[i], true, bOut);
+			const bool bStrike = DroneView.Striking.IsValidIndex(i) && DroneView.Striking[i];
+			Box(Out, Layer + 3, Geo, C - FVector2f(3.f, 3.f), FVector2f(6.f, 6.f), bStrike ? Lock() : Gauge());
+		}
 	}
 
 	// 추적 비행 목표 (D-72) — 가운데에서 목표 쪽 선 + 마름모 (범위 밖이면 테두리에)
@@ -1918,6 +1951,94 @@ int32 UFPGCockpitFrameWidget::NativePaint(const FPaintArgs& Args, const FGeometr
 		Layer += 2;
 	}
 	return Layer;
+}
+
+// ─────────────────────────────────────────────────────────────
+// 드론 운용기 (D-76)
+// ─────────────────────────────────────────────────────────────
+
+void UFPGHudWidget::TickDrones()
+{
+	DroneView.Drones.Reset();
+	DroneView.Striking.Reset();
+	DroneView.Spotted.Reset();
+	const AFPGAircraftPawn* Me = Cast<AFPGAircraftPawn>(GetHudPawn());
+	const UFPGDroneCarrierComponent* C = Me ? Me->GetDroneCarrier() : nullptr;
+	DroneView.bActive = C && C->IsCarrier();
+	if (!DroneView.bActive) { return; }
+
+	DroneView.Alive = C->GetAliveCount();
+	DroneView.Capacity = C->GetCapacity();
+	DroneView.Mode = static_cast<uint8>(C->GetMode());
+	DroneView.RebuildLeft = C->GetRebuildRemaining();
+	DroneView.RebuildTotal = FMath::Max(C->GetRebuildTotal(), 0.1f);
+	TArray<AFPGWingDrone*> Mine;
+	C->GetDrones(Mine);
+	for (const AFPGWingDrone* D : Mine)
+	{
+		DroneView.Drones.Add(D->GetActorLocation());
+		DroneView.Striking.Add(D->IsStriking());
+	}
+	TArray<AActor*> Seen;
+	UFPGDroneCarrierComponent::GetSpottedForViewer(Me, Seen);
+	for (const AActor* A : Seen) { DroneView.Spotted.Add(A->GetActorLocation()); }
+
+	const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.f;
+	DroneView.Order = C->GetLastOrderText();
+	DroneView.OrderAge = Now - C->GetLastOrderAt();
+	const FFPGKeyBindings Keys;
+	DroneView.ModeKey = Keys.DroneMode.GetDisplayName(false).ToString();
+	DroneView.StrikeKey = Keys.DroneStrike.GetDisplayName(false).ToString();
+}
+
+void UFPGHudWidget::PaintDrones(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const
+{
+	// 미니맵 오른쪽 위 작은 판 — 드론 칸(살아 있음·돌입 중·재생산 중) · 명령 · 키 안내
+	const FVector2f Size = FVector2f(Geo.GetLocalSize());
+	const FVector2f Pos(EdgeMargin + MinimapSize + 18.f, Size.Y - EdgeMargin - MinimapSize + 4.f);
+	const FVector2f PanelSize(236.f, 104.f);
+	static const FSlateBrush PanelBrush = RoundedBrush(GaugeBox(), 10.f, Hex(TEXT("A8F5DC"), 0.30f), 1.f);
+	RoundBox(Out, Layer, Geo, Pos, PanelSize, PanelBrush);
+
+	static const TCHAR* ModeNames[] = { TEXT("호위"), TEXT("공격"), TEXT("정찰") };
+	const FLinearColor ModeCols[] = { Gauge(), Lock(), Boost() };
+	const int32 Mi = FMath::Clamp<int32>(DroneView.Mode, 0, 2);
+	Text(Out, Layer + 1, Geo, TEXT("DRONE"), Pos + FVector2f(14.f, 10.f), Numeric(18.f), GaugeDim());
+	Text(Out, Layer + 1, Geo, ModeNames[Mi], Pos + FVector2f(PanelSize.X - 14.f, 8.f), Font(20.f, "Bold"), ModeCols[Mi], 1.f, 0.f);
+
+	// 드론 칸 — 채움 = 대기 · 주황 = 자폭 돌입 · 빈 칸 = 재생산 대기 (첫 빈 칸에 진행 막대)
+	int32 Striking = 0;
+	for (bool b : DroneView.Striking) { Striking += b ? 1 : 0; }
+	const int32 Ready = DroneView.Alive - Striking;
+	const float PipW = 44.f, PipH = 14.f, Gap = 8.f;
+	bool bFirstEmpty = true;
+	for (int32 i = 0; i < DroneView.Capacity; ++i)
+	{
+		const FVector2f P = Pos + FVector2f(14.f + i * (PipW + Gap), 42.f);
+		if (i < Ready) { Box(Out, Layer + 1, Geo, P, FVector2f(PipW, PipH), Gauge()); continue; }
+		if (i < DroneView.Alive) { Box(Out, Layer + 1, Geo, P, FVector2f(PipW, PipH), Lock()); continue; }
+		Poly(Out, Layer + 1, Geo, { P, P + FVector2f(PipW, 0.f), P + FVector2f(PipW, PipH), P + FVector2f(0.f, PipH), P }, GaugeDim(), 1.5f);
+		if (bFirstEmpty && DroneView.RebuildLeft > 0.f)
+		{
+			const float K = FMath::Clamp(1.f - DroneView.RebuildLeft / DroneView.RebuildTotal, 0.f, 1.f);
+			Box(Out, Layer + 2, Geo, P + FVector2f(2.f, 2.f), FVector2f((PipW - 4.f) * K, PipH - 4.f), GaugeDim());
+			bFirstEmpty = false;
+		}
+	}
+	if (DroneView.RebuildLeft > 0.f)
+	{
+		Text(Out, Layer + 1, Geo, FString::Printf(TEXT("%.0fs"), FMath::CeilToFloat(DroneView.RebuildLeft)),
+			Pos + FVector2f(PanelSize.X - 14.f, 40.f), Numeric(16.f), GaugeDim(), 1.f, 0.f);
+	}
+	Text(Out, Layer + 1, Geo, FString::Printf(TEXT("[%s] 명령   [%s] 자폭"), *DroneView.ModeKey, *DroneView.StrikeKey),
+		Pos + FVector2f(14.f, 70.f), Font(17.f), InkSub());
+
+	// 명령 알림 — 판 위 한 줄, 2.5 초 뒤 사라짐
+	if (!DroneView.Order.IsEmpty() && DroneView.OrderAge < 2.5f)
+	{
+		const float A = FMath::Clamp((2.5f - DroneView.OrderAge) / 0.5f, 0.f, 1.f);
+		Text(Out, Layer + 1, Geo, DroneView.Order, Pos + FVector2f(2.f, -30.f), Font(19.f, "Bold"), Ink().CopyWithNewOpacity(A));
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
