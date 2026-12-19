@@ -44,9 +44,12 @@ AFPGDroneCam::AFPGDroneCam()
 	PP.bOverride_ColorSaturation = true;
 	PP.ColorSaturation = FVector4(0.18f, 0.18f, 0.18f, 1.f);
 	PP.bOverride_ColorContrast = true;
-	PP.ColorContrast = FVector4(1.18f, 1.18f, 1.18f, 1.f);
+	PP.ColorContrast = FVector4(1.05f, 1.05f, 1.05f, 1.f);
+	// 어두운 곳 끌어올림 — 밤 맵(상하이 등)에서 대비만 올리면 창이 거의 검게 나와 감시 카메라처럼 암부를 밝힘
+	PP.bOverride_ColorGamma = true;
+	PP.ColorGamma = FVector4(1.6f, 1.6f, 1.6f, 1.f);
 	PP.bOverride_VignetteIntensity = true;
-	PP.VignetteIntensity = 0.65f;
+	PP.VignetteIntensity = 0.45f;
 	Capture->PostProcessBlendWeight = 1.f;
 }
 
