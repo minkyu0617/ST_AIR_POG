@@ -805,6 +805,10 @@ void AFPGMatchDirector::BeginHudShot()
 	Step(0.1f, [this, Fire]() { Fire(Player.Get()); });
 	Step(0.4f, [this]() { Shot(TEXT("HUD_06E_ZOOM_MISSILE"), true); });
 
+	// 6F. 화면 밖 적 화살표 (D-79) — 오른쪽 뒤 0.9 km 표적
+	Step(1.2f, [this, Reset]() { Reset(LabOrigin + FVector(-300.f * M, 850.f * M, 60.f * M), FRotator::ZeroRotator); });
+	Step(0.4f, [this]() { Shot(TEXT("HUD_06F_OFFSCREEN_ARROW"), true); });
+
 	// 7~8. 내가 록온 당함 → 미사일 접근 (왼쪽 뒤 7~8시)
 	Step(0.3f, [this, Reset]()
 	{

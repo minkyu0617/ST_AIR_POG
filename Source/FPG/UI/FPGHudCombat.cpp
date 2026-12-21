@@ -176,6 +176,7 @@ void UFPGHudWidget::TickCombat(float DeltaTime)
 {
 	FCombatView& V = Combat;
 	V.Enemies.Reset();
+	V.OffEnemies.Reset();
 	V.Missiles.Reset();
 	V.Threats.Reset();
 	V.bActive = false;
@@ -242,20 +243,33 @@ void UFPGHudWidget::TickCombat(float DeltaTime)
 	const float MarkerRangeCm = FPGItems::Combat(this, TEXT("HUD_ENEMY_MARKER_RANGE_M"), EnemyMarkerFallbackM) * 100.f;
 	const float HitRadiusCm = FPGItems::Combat(this, TEXT("GUN_HIT_RADIUS_M"), 7.f) * 100.f;
 	AActor* Candidate = L->GetLockCandidate();
+	// 화면 밖 적 화살표 (D-79) — 미니맵을 보지 않아도 적이 어느 쪽인지. 팀 레이더에 잡힌 적만, 가까운 순 몇 기.
+	const float ArrowRangeCm = FPGItems::Combat(this, TEXT("HUD_ENEMY_ARROW_RANGE_M"), 6000.f) * 100.f;
+	const int32 ArrowCount = FMath::RoundToInt(FPGItems::Combat(this, TEXT("HUD_ENEMY_ARROW_COUNT"), 3.f));
+	TArray<TPair<float, FCombatPoint>> Off;
 	for (AFPGAircraftPawn* E : L->GetEnemies())
 	{
 		if (!AFPGTeamMatchDirector::IsVisibleToTeam(this, Me->GetTeam(), E)) { continue; }
 		const FVector To = E->GetActorLocation() - Me->GetActorLocation();
 		// 드론 정찰 (D-76) — 우리 편 드론이 보고 있는 적은 표지 거리 밖이어도 표시
-		if (To.SizeSquared() > FMath::Square(MarkerRangeCm) && !UFPGDroneCarrierComponent::IsSpottedForViewer(Me, E)) { continue; }
+		const bool bSpotted = UFPGDroneCarrierComponent::IsSpottedForViewer(Me, E);
+		FCombatPoint P;
+		Project(E->GetActorLocation(), P);
+		if (!P.bOnScreen)
+		{
+			if (E != Candidate && (To.SizeSquared() <= FMath::Square(ArrowRangeCm) || bSpotted)) { Off.Add({ float(To.SizeSquared()), P }); }
+			continue;
+		}
+		if (To.SizeSquared() > FMath::Square(MarkerRangeCm) && !bSpotted) { continue; }
 		FCombatEnemy& M = V.Enemies.AddDefaulted_GetRef();
-		Project(E->GetActorLocation(), M.P);
+		M.P = P;
 		M.bTracked = (E == Candidate);
 		// 지금 쏘면 맞는가 — 기수 방향 직선이 명중 반경(여유 ×1.5) 안을 지나고 기총 사거리 안
 		const float Along = To | Me->GetActorForwardVector();
 		M.bInSolution = V.bGun && Along > 0.f && Along < GunRangeCm && (To - Me->GetActorForwardVector() * Along).Size() < HitRadiusCm * 1.5f;
-		if (!M.P.bOnScreen) { V.Enemies.Pop(); }
 	}
+	Off.Sort([](const TPair<float, FCombatPoint>& A, const TPair<float, FCombatPoint>& B) { return A.Key < B.Key; });
+	for (int32 i = 0; i < FMath::Min(Off.Num(), ArrowCount); ++i) { V.OffEnemies.Add(Off[i].Value); }
 
 	// ── 록온 단계 ──
 	V.bHasCandidate = Candidate != nullptr;
@@ -402,6 +416,9 @@ void UFPGHudWidget::TickCombat(float DeltaTime)
 		V.ThreatWarnings = TA.GetWarningsSpoken();
 		V.ThreatWarningCount = TA.GetTuning().WarningCount;
 		V.bThreatSpeaking = TA.IsSpeaking(Now);
+		// 격추 직후 (D-79) — 가운데에 격추 알림이 뜨는 동안 가장 낮은 단계 "적기 접근" 판은 접어 둡니다.
+		// 음성·가장자리 필터는 그대로, 록온 당함·미사일 접근 판은 언제나 보임.
+		if (V.ThreatKind == EFPGThreatKind::EnemyApproach && Now - L->GetLastKillAt() < 2.6f) { V.ThreatBannerAlpha = 0.f; }
 	}
 
 	// ── 버프 테두리 ──
@@ -534,10 +551,31 @@ void UFPGHudWidget::PaintCombat(const FGeometry& Geo, FSlateWindowElementList& O
 	for (const FCombatEnemy& E : V.Enemies)
 	{
 		if (E.bTracked && V.bLockWeapon) { continue; }   // 록온 표시가 대신 그림
-		const float Half = FMath::Clamp(1800.f / FMath::Max(E.P.DistM, 1.f) * 10.f, 18.f, 40.f);
+		// 먼 적 (D-79) — 2~3 km 적이 18 px 꺾쇠로 사막·노을에 묻힘 → 최소 26 px, 어두운 테두리, 가운데 빨간 점
+		const float Half = FMath::Clamp(1800.f / FMath::Max(E.P.DistM, 1.f) * 10.f, 26.f, 40.f);
 		const FLinearColor Cc = E.bInSolution ? Select() : HpCritical();
-		Corners(Out, Layer + 3, Geo, E.P.Screen, Half, Half * 0.45f, Cc, E.bInSolution ? 3.f : 2.5f);
-		Shadowed(Out, Layer + 3, Geo, DistText(E.P.DistM), E.P.Screen + FVector2f(0.f, Half + 6.f), Numeric(18.f), WithA(Ink(), 0.9f), 0.5f, 0.f);
+		const float Thick = E.bInSolution ? 3.f : 2.5f;
+		Corners(Out, Layer + 3, Geo, E.P.Screen, Half, Half * 0.45f, Hex(TEXT("061222"), 0.6f), Thick + 3.f);
+		Corners(Out, Layer + 3, Geo, E.P.Screen, Half, Half * 0.45f, Cc, Thick);
+		if (E.P.DistM > 1200.f)
+		{
+			TArray<FVector2f> Dot;
+			for (int32 i = 0; i <= 4; ++i) { Dot.Add(E.P.Screen + Rotate(FVector2f(5.f, 0.f), 90.f * i)); }
+			Poly(Out, Layer + 3, Geo, MoveTemp(Dot), Cc, 4.f);
+		}
+		const FVector2f Lbl = E.P.Screen + FVector2f(0.f, Half + 6.f);
+		RoundBox(Out, Layer + 3, Geo, Lbl - FVector2f(30.f, 1.f), FVector2f(60.f, 22.f), RoundedBrush(Hex(TEXT("061222"), 0.55f), 4.f));
+		Shadowed(Out, Layer + 3, Geo, DistText(E.P.DistM), Lbl, Numeric(18.f), WithA(Ink(), 0.95f), 0.5f, 0.f);
+	}
+
+	// ── 화면 밖 적 — 가장자리 빨간 화살표 + 거리 (D-79). 록온 화살표(110)·위협 화살표(70)보다 안쪽 ──
+	for (const FCombatPoint& P : V.OffEnemies)
+	{
+		const FLinearColor Cc = WithA(HpCritical(), 0.9f);
+		const FVector2f At = EdgeArrow(Out, Layer + 3, Geo, Size, P.Dir, 160.f, 28.f, Cc);
+		const FVector2f Lbl = At - P.Dir * 38.f;
+		RoundBox(Out, Layer + 3, Geo, Lbl - FVector2f(30.f, 11.f), FVector2f(60.f, 22.f), RoundedBrush(Hex(TEXT("061222"), 0.55f), 4.f));
+		Shadowed(Out, Layer + 3, Geo, DistText(P.DistM), Lbl, Numeric(16.f), Ink(), 0.5f, 0.5f);
 	}
 
 	// ── 조준점 — 계기 민트. 기총이면 사거리 원, 유도 무기면 탐색 점선 원 ──

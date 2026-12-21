@@ -418,6 +418,8 @@ private:
 		bool bLockWeapon = false;
 		float SeekerRadius = 0.f;
 		TArray<FCombatEnemy> Enemies;
+		/** 화면 밖 적 (가까운 순, HUD_ENEMY_ARROW_COUNT 기) — 가장자리 화살표 (D-79). 록온 대상은 자기 화살표가 따로 있어 뺌. */
+		TArray<FCombatPoint> OffEnemies;
 		// 록온 (D-54)
 		bool bHasCandidate = false;
 		FCombatPoint Lock;

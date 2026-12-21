@@ -43,7 +43,7 @@ namespace
 	constexpr float NumberLife = 1.0f;       // 피해 숫자
 	constexpr float NumberMerge = 0.4f;      // 이 안의 연타는 한 숫자로 합침
 	constexpr float EdgeMargin = 48.f;
-	constexpr float CalloutY = 292.f;        // 방위 테이프·방위 숫자 칸(y≈200) 아래 — 알림 판 윗변 y≈240
+	constexpr float CalloutY = 290.f;        // 방위 숫자 칸 아래 (위젯 좌표, 1600×900 화면에선 ×0.83) — 판 윗변 245. D-79: 판 높이 112 → 90, 격추 띠를 붙여 조준점 둘레 겹침 줄임
 
 	FLinearColor WithA(FLinearColor C, float A) { C.A *= A; return C; }
 	/** 어두운 판 위에서 팀 색 글자가 잘 보이게 조금 밝힘 (BLUE 2F7BE0 이 어두움). */
@@ -405,13 +405,13 @@ void UFPGCombatFeedWidget::PaintCallout(const FGeometry& Geo, FSlateWindowElemen
 	{
 		const float A = Age < 0.12f ? Age / 0.12f : (Age > CalloutLife - 0.5f ? (CalloutLife - Age) / 0.5f : 1.f);
 		const float Pop = 1.f + 0.35f * FMath::Clamp(1.f - Age / 0.18f, 0.f, 1.f);
-		const float TitlePx = (Callout.Tier >= 5 ? 64.f : 54.f) * Pop;
+		const float TitlePx = (Callout.Tier >= 5 ? 52.f : 44.f) * Pop;
 		const FSlateFontInfo TF = Numeric(TitlePx);
-		const FSlateFontInfo SF = Font(22.f, "Medium");
+		const FSlateFontInfo SF = Font(19.f, "Medium");
 		const FVector2f Ts = MeasureText(Callout.Title, TF);
 		const FVector2f Ss = MeasureText(Callout.Sub, SF);
 		const float W = FMath::Max(Ts.X, Ss.X) + 140.f;
-		const float H = 112.f;
+		const float H = 90.f;
 		const FVector2f Pos(Cx - W * 0.5f, CalloutY - H * 0.5f);
 		RoundBox(Out, Layer, Geo, Pos, FVector2f(W, H), RoundedBrush(Hex(TEXT("061222"), 0.62f * A), 10.f));
 		Box(Out, Layer + 1, Geo, Pos, FVector2f(W, 3.f), WithA(Callout.Color, A));
@@ -423,16 +423,16 @@ void UFPGCombatFeedWidget::PaintCallout(const FGeometry& Geo, FSlateWindowElemen
 			for (int32 k = 0; k < 3; ++k)
 			{
 				const float Off = s * k * 16.f;
-				Line(Out, Layer + 1, Geo, FVector2f(Ex + Off, CalloutY - 24.f), FVector2f(Ex + Off + s * 22.f, CalloutY + 24.f), WithA(Callout.Color, A * (1.f - k * 0.28f)), 4.f);
+				Line(Out, Layer + 1, Geo, FVector2f(Ex + Off, CalloutY - 20.f), FVector2f(Ex + Off + s * 18.f, CalloutY + 20.f), WithA(Callout.Color, A * (1.f - k * 0.28f)), 4.f);
 			}
 		}
-		Shadowed(Out, Layer + 2, Geo, Callout.Title, FVector2f(Cx, CalloutY - 14.f), TF, WithA(Callout.Color, A), 0.5f, 0.5f);
-		Shadowed(Out, Layer + 2, Geo, Callout.Sub, FVector2f(Cx, CalloutY + 34.f), SF, WithA(Ink(), A), 0.5f, 0.5f);
+		Shadowed(Out, Layer + 2, Geo, Callout.Title, FVector2f(Cx, CalloutY - 11.f), TF, WithA(Callout.Color, A), 0.5f, 0.5f);
+		Shadowed(Out, Layer + 2, Geo, Callout.Sub, FVector2f(Cx, CalloutY + 27.f), SF, WithA(Ink(), A), 0.5f, 0.5f);
 		BandBottom = Pos.Y + H;
 	}
 
 	// ② 내 격추·도움
-	float Y = FMath::Max(BandBottom, CalloutY - 20.f) + 30.f;
+	float Y = FMath::Max(BandBottom, CalloutY - 20.f) + 12.f;   // D-79: 30 → 12, 격추 띠를 알림 판에 붙임
 	for (int32 i = Banners.Num() - 1; i >= 0; --i)
 	{
 		const FBanner& B = Banners[i];
