@@ -77,6 +77,10 @@ public:
 	bool IsLockWeaponSelected() const { return bLockWeaponSelected; }
 	/** 선택 무기의 록온 원뿔 지름(도). */
 	float GetLockConeDeg() const { return LockConeDeg; }
+	/** 지금 록온이 줌으로 지정한 대상인가 (D-78) — HUD "지정" 꼬리표. */
+	bool IsZoomDesignated() const { return bZoomDesignated && LockTarget.IsValid(); }
+	/** 지금 록온 거리(m) — 줌이면 늘어남 (D-78). */
+	float GetLockRangeM() const { return LockRangeCm / 100.f; }
 	/** 마지막으로 록온을 잃은 때 — HUD "놓침" 표시. */
 	struct FLockLoss { float At = -100.f; FVector Where = FVector::ZeroVector; FString Reason; };
 	const FLockLoss& GetLockLoss() const { return LockLoss; }
@@ -189,6 +193,10 @@ private:
 	void FireBurstProjectile(FName ItemId, const FFPGItemRow& Row, bool bWarhead);
 
 	AFPGAircraftPawn* FindLockTarget(float RangeCm) const;
+	/** 원뿔 지름 ConeDeg · 거리 RangeCm 안에서 고릅니다. DistWeight 가 작을수록 조준점(기수)에 가까운 대상을 먼저 (D-78 줌). */
+	AFPGAircraftPawn* FindLockTargetIn(float RangeCm, float ConeDeg, float DistWeight) const;
+	/** 이 적을 지금 록온할 수 있는가 — 팀 탐지·스텔스 거리·플레어·원뿔·거리 (FindLockTarget 공통 조건). */
+	bool CanLock(const AFPGAircraftPawn* E, float RangeCm, float ConeDeg, float* OutDot = nullptr, float* OutDist = nullptr) const;
 	void HandleDamaged(float Amount, AActor* Instigator);
 
 	UPROPERTY(Replicated) int32 Credits = 0;
@@ -211,6 +219,10 @@ private:
 	float LockMissedFor = 0.f;
 	bool bLockWeaponSelected = false;
 	float LockConeDeg = 30.f;
+	/** 줌 지정 (D-78) — 줌 상태에서 록온을 마친 대상. 줌을 풀어도 AIM_DESIGNATE_CONE_DEG 안이면 록온이 이어집니다. */
+	bool bZoomDesignated = false;
+	/** 지금 록온에 쓰는 거리(cm) — 줌이면 무기 사거리 × AIM_LOCK_RANGE_MULT. 미사일 비행 거리도 이만큼. */
+	float LockRangeCm = 0.f;
 	FLockLoss LockLoss;
 	void TickLock(float DeltaTime);
 

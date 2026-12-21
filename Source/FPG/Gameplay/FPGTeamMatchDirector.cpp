@@ -229,6 +229,15 @@ void AFPGTeamMatchDirector::BuildMembers(AFPGAircraftPawn* InPlayer)
 		while (S.Items.Num() < StartItemCount && P2.Num()) { const FName I = P2[Rng.RandRange(0, P2.Num() - 1)]; S.Items.Add(I); P2.Remove(I); }
 		Seats.Add(S);
 	}
+	// 시험용 (D-78) — `-FPGTeamHive` (run_match.ps1 -Team -Hive): 팀마다 첫 봇 한 기를 드론 운용기 HIVE 로
+	if (FParse::Param(FCommandLine::Get(), TEXT("FPGTeamHive")) && Reg && Reg->FindAircraft(TEXT("AIRCRAFT_HIVE")))
+	{
+		bool bDone[2] = { false, false };
+		for (FSeat& S : Seats)
+		{
+			if (!S.bPlayer && !bDone[S.Team]) { S.Aircraft = TEXT("AIRCRAFT_HIVE"); bDone[S.Team] = true; }
+		}
+	}
 
 	// 역할 (D-40) — 팀마다 역할당 1명. 방에서 고르지 않은 자리(테스트·빈자리 봇)는 남은 역할을 차례로 채웁니다.
 	const TArray<FName> RoleIds = Reg ? Reg->GetTeamRoleIds() : TArray<FName>();

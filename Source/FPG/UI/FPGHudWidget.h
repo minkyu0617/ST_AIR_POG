@@ -443,6 +443,9 @@ private:
 		bool bAiming = false;
 		float Zoom = 1.f;
 		float ScopeRangeM = -1.f;
+		// 줌 지정 (D-78)
+		bool bZoomDesignated = false;
+		float LockRangeM = 0.f;
 		// 발현 · 상태
 		float ActivationAge = 99.f;
 		FString ActivationText;

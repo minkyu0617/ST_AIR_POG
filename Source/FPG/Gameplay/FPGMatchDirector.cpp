@@ -791,6 +791,20 @@ void AFPGMatchDirector::BeginHudShot()
 	Step(0.3f, [this]() { GetWorldTimerManager().ClearTimer(GunTimer); if (Player.IsValid()) { Player->SetDevForceAim(true); } });
 	Step(0.7f, [this]() { Shot(TEXT("HUD_06_SCOPE"), true); });
 
+	// 6B~6E. 줌 조준 록온 (D-78) — 보통 록온 거리(1.5 km) 밖 1.8 km 표적을 줌으로 지정 → 줌 풀어도 유지 → 발사
+	Step(0.3f, [this, Reset]()
+	{
+		Reset(LabOrigin + FVector(1800.f * M, 40.f * M, 25.f * M), FRotator::ZeroRotator);
+		LabGive(Player.Get(), TEXT("ITEM_GUIDED_MISSILE"));
+		if (Player.IsValid()) { Player->SetDevForceAim(true); }
+	});
+	Step(0.3f, [this]() { Shot(TEXT("HUD_06B_ZOOM_TRACKING"), true); });
+	Step(0.5f, [this]() { Shot(TEXT("HUD_06C_ZOOM_LOCKED"), true); });
+	Step(0.1f, [this]() { if (Player.IsValid()) { Player->SetDevForceAim(false); } });
+	Step(0.6f, [this]() { Shot(TEXT("HUD_06D_DESIGNATED"), true); });
+	Step(0.1f, [this, Fire]() { Fire(Player.Get()); });
+	Step(0.4f, [this]() { Shot(TEXT("HUD_06E_ZOOM_MISSILE"), true); });
+
 	// 7~8. 내가 록온 당함 → 미사일 접근 (왼쪽 뒤 7~8시)
 	Step(0.3f, [this, Reset]()
 	{

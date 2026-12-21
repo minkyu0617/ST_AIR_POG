@@ -349,6 +349,8 @@ void UFPGHudWidget::TickCombat(float DeltaTime)
 
 	// ── 조준경 ──
 	V.bAiming = L->IsAiming();
+	V.bZoomDesignated = L->IsZoomDesignated();
+	V.LockRangeM = L->GetLockRangeM();
 	{
 		const float DefFov = 95.f;
 		V.Zoom = FMath::Tan(FMath::DegreesToRadians(DefFov * 0.5f)) / FMath::Max(FMath::Tan(FMath::DegreesToRadians(FMath::Clamp(Fov, 10.f, 170.f) * 0.5f)), 0.01f);
@@ -513,7 +515,19 @@ void UFPGHudWidget::PaintCombat(const FGeometry& Geo, FSlateWindowElementList& O
 			if (!bIn) { Shadowed(Out, Layer + 3, Geo, DistText(V.ScopeRangeM), FVector2f(LadderX - 24.f, Bot + 16.f), Numeric(18.f), Cc, 1.f, 0.f); }
 		}
 		const int32 SpreadCut = FMath::RoundToInt(100.f * (1.f - FPGItems::Combat(this, TEXT("GUN_AIM_SPREAD_MULT"), 0.6f)));
-		Shadowed(Out, Layer + 3, Geo, FString::Printf(TEXT("조준 ×%.1f · 탄퍼짐 −%d%%"), V.Zoom, SpreadCut), FVector2f(B.X, B.Y + R + 22.f), Font(22.f, "Bold"), Ink(), 0.5f, 0.5f);
+		// 유도 무기면 줌 록온 안내 (D-78) — 조준경 안에서 더 멀리·더 빨리 잡고, 잡은 대상은 줌을 풀어도 지정 유지
+		const FString ScopeLine = V.bLockWeapon
+			? FString::Printf(TEXT("조준 ×%.1f · 줌 록온 %s까지"), V.Zoom, *DistText(V.LockRangeM))
+			: FString::Printf(TEXT("조준 ×%.1f · 탄퍼짐 −%d%%"), V.Zoom, SpreadCut);
+		Shadowed(Out, Layer + 3, Geo, ScopeLine, FVector2f(B.X, B.Y + R + 22.f), Font(22.f, "Bold"), Ink(), 0.5f, 0.5f);
+		if (V.bLockWeapon)
+		{
+			const TCHAR* Hint = V.bLocked ? TEXT("지정 완료 · 좌클릭 발사 (줌을 풀어도 유지)") : (V.bHasCandidate ? TEXT("조준점에 붙잡고 있기…") : TEXT("조준점에 적기를 겹치면 지정"));
+			// 조준경 안쪽 아래 — 바깥 아래는 HP 줄과 겹침 (1600×900 촬영)
+			// 사막·노을 하늘에서 주황 글자가 묻힘 — 어두운 판을 깝니다
+			RoundBox(Out, Layer + 3, Geo, FVector2f(B.X - 210.f, B.Y + R * 0.8f - 18.f), FVector2f(420.f, 36.f), RoundedBrush(Hex(TEXT("061222"), 0.7f), 6.f));
+			Shadowed(Out, Layer + 4, Geo, Hint, FVector2f(B.X, B.Y + R * 0.8f), Font(20.f, "Bold"), V.bLocked ? Lock() : Ink(), 0.5f, 0.5f);
+		}
 	}
 
 	// ── 적기 표시 — 빨간 모서리 + 거리. 지금 쏘면 맞으면 금색 ──
@@ -542,7 +556,8 @@ void UFPGHudWidget::PaintCombat(const FGeometry& Geo, FSlateWindowElementList& O
 		{
 			const float SR = FMath::Clamp(V.SeekerRadius, 80.f, Size.Y * 0.45f);
 			DashedCircle(Out, Layer + 4, Geo, B, SR, WithA(G, V.bHasCandidate ? 0.45f : 0.85f), 2.5f, 24, PaintTime * 0.15f);
-			if (!V.bHasCandidate)
+			// 긴급 경보 판(D-75)이 떠 있으면 탐색 글자가 판 밑에 겹쳐 보임 (D-78 5:5 시험 촬영) — 그동안은 숨김
+			if (!V.bHasCandidate && V.ThreatBannerAlpha < 0.05f)
 			{
 				const FString Label = V.MissilesLeft >= 0 ? FString::Printf(TEXT("탐색 · 남은 탄 %d"), V.MissilesLeft) : FString(TEXT("탐색"));
 				Shadowed(Out, Layer + 4, Geo, Label, B + FVector2f(0.f, SR + 22.f), Font(20.f, "Bold"), G, 0.5f, 0.f);
@@ -584,6 +599,13 @@ void UFPGHudWidget::PaintCombat(const FGeometry& Geo, FSlateWindowElementList& O
 				const FVector2f Tag = P + FVector2f(56.f, -48.f);
 				RoundBox(Out, Layer + 5, Geo, Tag, FVector2f(86.f, 32.f), RoundedBrush(Lock(), 5.f));
 				Text(Out, Layer + 6, Geo, TEXT("LOCK"), Tag + FVector2f(43.f, 16.f), Numeric(22.f), Hex(TEXT("0B1420")), 0.5f, 0.5f);
+				// 줌으로 지정한 대상 (D-78) — 바깥 원 하나 더 + "지정" 꼬리표
+				if (V.bZoomDesignated)
+				{
+					Circle(Out, Layer + 5, Geo, P, 54.f * Snap, WithA(Lock(), 0.8f), 2.5f, 48);
+					RoundBox(Out, Layer + 5, Geo, Tag + FVector2f(92.f, 0.f), FVector2f(58.f, 32.f), RoundedBrush(Hex(TEXT("061222"), 0.75f), 5.f));
+					Text(Out, Layer + 6, Geo, TEXT("지정"), Tag + FVector2f(121.f, 16.f), Font(18.f, "Bold"), Lock(), 0.5f, 0.5f);
+				}
 				RoundBox(Out, Layer + 4, Geo, Tag + FVector2f(-6.f, 34.f), FVector2f(V.TimeToHit >= 0.f ? 148.f : 98.f, V.TimeToHit >= 0.f ? 60.f : 34.f), RoundedBrush(Hex(TEXT("061222"), 0.62f), 6.f));
 				Shadowed(Out, Layer + 5, Geo, DistText(V.Lock.DistM), Tag + FVector2f(0.f, 40.f), Numeric(20.f), Ink(), 0.f, 0.f);
 				// ④ 발사 후 — 명중까지 남은 시간

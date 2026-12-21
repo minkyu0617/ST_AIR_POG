@@ -226,6 +226,7 @@ void UFPGLoadoutComponent::ResetForRespawn()
 	LockTarget.Reset();
 	LockCandidate.Reset();
 	LockProgress = 0.f;
+	bZoomDesignated = false;
 	LastActivatedItem = NAME_None;
 	History.Reset();
 	LastHitBy.Reset();
@@ -479,14 +480,46 @@ void UFPGLoadoutComponent::TickLock(float DeltaTime)
 		LockCandidate.Reset();
 		LockProgress = 0.f;
 		LockMissedFor = 0.f;
+		bZoomDesignated = false;
+		LockRangeCm = 0.f;
 		return;
 	}
 
-	LockConeDeg = FPGItems::Combat(this, TEXT("LOCK_CONE_DEG"), 30.f) + (HasPerk(TEXT("MISSILE_PLUS")) ? FPGItems::Combat(this, TEXT("MISSILE_PLUS_CONE_DEG"), 10.f) : 0.f);
+	const float PlusCone = HasPerk(TEXT("MISSILE_PLUS")) ? FPGItems::Combat(this, TEXT("MISSILE_PLUS_CONE_DEG"), 10.f) : 0.f;
+	// 줌 조준 록온 (D-78) — 우클릭 줌 중에는 조준경 안의 좁은 원뿔에서, 조준점에 가장 가까운 적을 더 멀리·더 빨리 잡습니다.
+	// 줌으로 록온을 마친 대상은 "지정"되어 줌을 풀어도 넓은 원뿔(AIM_DESIGNATE_CONE_DEG) 안이면 록온이 유지됩니다.
+	const bool bZoom = bAiming;
+	const float ZoomRange = Row->Range * FPGItems::Combat(this, TEXT("AIM_LOCK_RANGE_MULT"), 1.3f);
+	const float ZoomCone = FPGItems::Combat(this, TEXT("AIM_LOCK_CONE_DEG"), 14.f) + PlusCone * 0.5f;
+	const float HoldCone = FPGItems::Combat(this, TEXT("AIM_DESIGNATE_CONE_DEG"), 70.f);
+	LockConeDeg = bZoom ? ZoomCone : FPGItems::Combat(this, TEXT("LOCK_CONE_DEG"), 30.f) + PlusCone;
+	LockRangeCm = (bZoom || bZoomDesignated) ? ZoomRange : Row->Range;
 	// 카트라이더 식 록온 (D-54) — 원뿔 안 대상을 LOCK_ACQUIRE_SEC 동안 붙잡아야 완료. 0 이면 예전처럼 즉시.
-	const float Acquire = FPGItems::Combat(this, TEXT("LOCK_ACQUIRE_SEC"), 0.8f);
+	const float Acquire = bZoom ? FPGItems::Combat(this, TEXT("AIM_LOCK_ACQUIRE_SEC"), 0.5f) : FPGItems::Combat(this, TEXT("LOCK_ACQUIRE_SEC"), 0.8f);
 	const float Grace = FPGItems::Combat(this, TEXT("LOCK_GRACE_SEC"), 0.3f);
-	AFPGAircraftPawn* Cand = FindLockTarget(Row->Range);
+	AFPGAircraftPawn* Cand = nullptr;
+	AFPGAircraftPawn* Designated = bZoomDesignated ? Cast<AFPGAircraftPawn>(Prev) : nullptr;
+	if (Designated && Designated->GetHealth() && !Designated->GetHealth()->IsDead() && CanLock(Designated, ZoomRange, bZoom ? ZoomCone * 1.5f : HoldCone))
+	{
+		// 지정 유지 — 다른 적이 조준점에 더 가까워도 지정한 대상을 계속 쫓습니다
+		Cand = Designated;
+		LockCandidate = Designated;
+		LockProgress = 1.f;
+	}
+	else
+	{
+		bZoomDesignated = false;
+		if (bZoom)
+		{
+			// 조여드는 중인 대상이 아직 조준경 안이면 그대로 (두 적 사이에서 깜빡이지 않게)
+			AFPGAircraftPawn* Cur = Cast<AFPGAircraftPawn>(LockCandidate.Get());
+			Cand = (Cur && CanLock(Cur, ZoomRange, ZoomCone * 1.2f)) ? Cur : FindLockTargetIn(ZoomRange, ZoomCone, 0.05f);
+		}
+		else
+		{
+			Cand = FindLockTarget(Row->Range);
+		}
+	}
 	if (Cand)
 	{
 		if (Cand != LockCandidate.Get()) { LockCandidate = Cand; LockProgress = 0.f; }
@@ -506,7 +539,11 @@ void UFPGLoadoutComponent::TickLock(float DeltaTime)
 
 	if (AActor* C = LockCandidate.Get())
 	{
-		if (LockProgress >= 1.f) { LockTarget = C; }
+		if (LockProgress >= 1.f)
+		{
+			LockTarget = C;
+			if (bZoom) { bZoomDesignated = true; }   // 줌으로 잡은 대상 — 지정 (D-78)
+		}
 		// 추적이 시작되면 상대에게 W1 경고 — 조여드는 시간이 곧 상대의 반응 시간 (§6.7 원칙1)
 		if (AFPGAircraftPawn* CP = Cast<AFPGAircraftPawn>(C))
 		{
@@ -529,36 +566,59 @@ void UFPGLoadoutComponent::TickLock(float DeltaTime)
 	}
 }
 
+bool UFPGLoadoutComponent::CanLock(const AFPGAircraftPawn* E, float RangeCm, float ConeDeg, float* OutDot, float* OutDist) const
+{
+	if (!E || IsBlinded()) { return false; }   // 연막 통과 — 락온 불가 (docs/06 U2)
+	const AActor* Me = GetOwner();
+	if (!Me) { return false; }
+	const AFPGAircraftPawn* MyPawn = GetPawn();
+	// 팀전 탐지 (D-40) — 우리 팀 레이더에 안 잡힌 적(스텔스·탐지 반경 밖)은 락온할 수 없습니다.
+	if (MyPawn && !AFPGTeamMatchDirector::IsVisibleToTeam(this, MyPawn->GetTeam(), E)) { return false; }
+	const FVector To = E->GetActorLocation() - Me->GetActorLocation();
+	const float Dist = To.Size();
+	// STEALTH (Phantom) — 락온 거리 절반. 그 안에서는 락온 가능 (06 §6.7 원칙1)
+	const UFPGLoadoutComponent* TL = E->GetLoadout();
+	// 드론 정찰 (D-76) — 우리 편 드론이 보고 있는 스텔스기는 락온 거리 제한이 풀립니다
+	const bool bStealth = TL && TL->HasPerk(TEXT("STEALTH"));
+	const bool bSpotted = bStealth && UFPGDroneCarrierComponent::IsSpottedForViewer(MyPawn, E);
+	const float Range = (bStealth && !bSpotted) ? RangeCm * FPGItems::Combat(this, TEXT("STEALTH_LOCK_RANGE_MULT"), 0.5f) : RangeCm;
+	if (Dist > Range || Dist < 1.f) { return false; }
+	const float Dot = To / Dist | Me->GetActorForwardVector();
+	if (Dot < FMath::Cos(FMath::DegreesToRadians(ConeDeg * 0.5f))) { return false; }
+	if (TL && TL->IsFlaring()) { return false; }   // 플레어 — 락온 무효 (docs/06 D1)
+	if (OutDot) { *OutDot = Dot; }
+	if (OutDist) { *OutDist = Dist; }
+	return true;
+}
+
 AFPGAircraftPawn* UFPGLoadoutComponent::FindLockTarget(float RangeCm) const
 {
-	if (IsBlinded()) { return nullptr; }   // 연막 통과 — 락온 불가 (docs/06 U2)
-	const AActor* Me = GetOwner();
-	if (!Me) { return nullptr; }
 	// MISSILE_PLUS (Arsenal) — 락온 원뿔 +10°
 	float ConeDeg = FPGItems::Combat(this, TEXT("LOCK_CONE_DEG"), 30.f);
 	if (HasPerk(TEXT("MISSILE_PLUS"))) { ConeDeg += FPGItems::Combat(this, TEXT("MISSILE_PLUS_CONE_DEG"), 10.f); }
-	const float Cone = FMath::Cos(FMath::DegreesToRadians(ConeDeg * 0.5f));
-	const float StealthMult = FPGItems::Combat(this, TEXT("STEALTH_LOCK_RANGE_MULT"), 0.5f);
 	AFPGAircraftPawn* Best = nullptr;
 	float BestScore = -1.f;
-	const AFPGAircraftPawn* MyPawn = GetPawn();
 	for (AFPGAircraftPawn* E : GetEnemies())
 	{
-		// 팀전 탐지 (D-40) — 우리 팀 레이더에 안 잡힌 적(스텔스·탐지 반경 밖)은 락온할 수 없습니다.
-		if (MyPawn && !AFPGTeamMatchDirector::IsVisibleToTeam(this, MyPawn->GetTeam(), E)) { continue; }
-		const FVector To = E->GetActorLocation() - Me->GetActorLocation();
-		const float Dist = To.Size();
-		// STEALTH (Phantom) — 락온 거리 절반. 그 안에서는 락온 가능 (06 §6.7 원칙1)
-		const UFPGLoadoutComponent* TL = E->GetLoadout();
-		// 드론 정찰 (D-76) — 우리 편 드론이 보고 있는 스텔스기는 락온 거리 제한이 풀립니다
-		const bool bSpotted = TL && TL->HasPerk(TEXT("STEALTH")) && UFPGDroneCarrierComponent::IsSpottedForViewer(MyPawn, E);
-		const float Range = (TL && TL->HasPerk(TEXT("STEALTH")) && !bSpotted) ? RangeCm * StealthMult : RangeCm;
-		if (Dist > Range || Dist < 1.f) { continue; }
-		const float Dot = To / Dist | Me->GetActorForwardVector();
-		if (Dot < Cone) { continue; }
-		const UFPGLoadoutComponent* EL = E->GetLoadout();
-		if (EL && EL->IsFlaring()) { continue; }   // 플레어 — 락온 무효 (docs/06 D1)
+		float Dot = 0.f, Dist = 0.f;
+		if (!CanLock(E, RangeCm, ConeDeg, &Dot, &Dist)) { continue; }
 		const float Score = Dot - Dist / RangeCm * 0.3f;
+		if (Score > BestScore) { BestScore = Score; Best = E; }
+	}
+	return Best;
+}
+
+AFPGAircraftPawn* UFPGLoadoutComponent::FindLockTargetIn(float RangeCm, float ConeDeg, float DistWeight) const
+{
+	// 좁은 원뿔에선 Dot 차이가 아주 작아 — 원뿔 가장자리 0 ~ 정중앙 1 로 펴서 비교합니다
+	const float Cone = FMath::Cos(FMath::DegreesToRadians(ConeDeg * 0.5f));
+	AFPGAircraftPawn* Best = nullptr;
+	float BestScore = -100.f;
+	for (AFPGAircraftPawn* E : GetEnemies())
+	{
+		float Dot = 0.f, Dist = 0.f;
+		if (!CanLock(E, RangeCm, ConeDeg, &Dot, &Dist)) { continue; }
+		const float Score = (Dot - Cone) / FMath::Max(1.f - Cone, 1e-4f) - DistWeight * Dist / FMath::Max(RangeCm, 1.f);
 		if (Score > BestScore) { BestScore = Score; Best = E; }
 	}
 	return Best;
@@ -650,6 +710,8 @@ void UFPGLoadoutComponent::FireProjectile(FName ItemId, const FFPGItemRow& Row)
 	const float Fuse = FPGItems::Combat(this, TEXT("PROJECTILE_FUSE_M"), 14.f) * 100.f;
 	// 발사체 속도 = 기체 속도 + 탄속 (놓친 뒤 따라잡지 못하는 일 방지)
 	const float Own = Me->GetFlightMovement() ? Me->GetFlightMovement()->GetSpeed() : 0.f;
+	// 줌으로 먼 대상을 잡았으면 (D-78) 미사일도 그만큼 날아갑니다
+	const float FlyRange = (bMissile && Target) ? FMath::Max(Row.Range, LockRangeCm) : Row.Range;
 
 	for (int32 i = 0; i < Count; ++i)
 	{
@@ -659,7 +721,7 @@ void UFPGLoadoutComponent::FireProjectile(FName ItemId, const FFPGItemRow& Row)
 		P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		if (AFPGProjectile* Proj = GetWorld()->SpawnActor<AFPGProjectile>(Loc, Dir.Rotation(), P))
 		{
-			Proj->Launch(Me, Target, ItemId, Row.Damage, Row.ProjectileSpeed + Own, Row.Range, Turn, Fuse, bMissile);
+			Proj->Launch(Me, Target, ItemId, Row.Damage, Row.ProjectileSpeed + Own, FlyRange, Turn, Fuse, bMissile);
 		}
 	}
 	// 미사일·로켓 포드 — 발사음 한 번 (로켓 8발도 한 번)

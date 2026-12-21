@@ -28,6 +28,7 @@ param(
     [switch]$NoLab,
     [string]$Aircraft = '',   # D-76: FFA test start aircraft for the player, e.g. AIRCRAFT_HIVE (empty = FALCON)
     [switch]$Team,
+    [switch]$Hive,     # D-78: team battle — one bot per team flies AIRCRAFT_HIVE
     [switch]$Spectate,
     [switch]$MapShot,   # D-50: send team signals + capture full map (FPG_MAP_*.png)
     [switch]$GuideShot, # D-72: map-guided flight (point -> orbit -> follow ally -> follow enemy), team only (FPG_GUIDE_*.png)
@@ -62,6 +63,7 @@ if ($Team) {
     if ($Spectate) { $TArgs += '-FPGSpectate' }
     if ($TeamSize -gt 0) { $TArgs += "-FPGTeamSize=$TeamSize" }
     if ($TeamRole) { $TArgs += "-FPGTeamRole=$TeamRole" }
+    if ($Hive) { $TArgs += '-FPGTeamHive' }
     if ($MapShot) { $TArgs += '-FPGMapShot' }
     if ($GuideShot) { $TArgs += '-FPGGuideShot'; Get-ChildItem $ShotDir -Filter 'FPG_GUIDE_*' -ErrorAction SilentlyContinue | Remove-Item }
     $Proc = Start-Process -FilePath $Exe -ArgumentList $TArgs -PassThru
