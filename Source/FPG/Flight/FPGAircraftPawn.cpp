@@ -898,14 +898,17 @@ void AFPGAircraftPawn::Tick(float DeltaSeconds)
 	// 격추된 기체는 아무것도 하지 않습니다 (부활은 매치 진행자가).
 	if (Health && Health->IsDead())
 	{
+		if (Loadout) { Loadout->SetAiming(false); }
 		return;
 	}
 
 	LastInputFlags = Move.InputFlags;
 
 	// 경기 전 카운트다운 — 제자리 대기 (UFPGMatchFlowSubsystem). 상태 표시만 갱신합니다.
+	// 줌은 놓습니다 — 여기서 돌아가면 우클릭을 떼도 읽지 못해 줌이 남습니다.
 	if (bPreMatchHold)
 	{
+		if (Loadout) { Loadout->SetAiming(false); }
 		UpdateStatusVisuals();
 		return;
 	}
@@ -1026,6 +1029,7 @@ void AFPGAircraftPawn::ConfigureAsBot(const FString& InName, const FLinearColor&
 	NameTag->SetupAttachment(GetRootComponent());
 	NameTag->SetUsingAbsoluteRotation(true);
 	NameTag->SetHorizontalAlignment(EHTA_Center);
+	NameTag->SetOwnerNoSee(true);   // 따라가며 보는 기체(관전 포함)의 이름은 화면 위쪽을 가리므로 숨김
 	NameTag->SetWorldSize(900.f);
 	NameTagBase = InName;
 	NameTagColor = InColor;
@@ -1173,7 +1177,10 @@ void AFPGAircraftPawn::UpdateStatusVisuals()
 	}
 	if (NameTag)
 	{
-		NameTag->SetWorldLocationAndRotation(GetActorLocation() + FVector(0, 0, 1800.f), FRotator(0.f, 180.f, 0.f));
+		// 보는 카메라 쪽으로 — 방향을 고정하면 반대편에서 거울 글자로 보입니다
+		const APlayerController* Viewer = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+		const float ViewYaw = (Viewer && Viewer->PlayerCameraManager) ? Viewer->PlayerCameraManager->GetCameraRotation().Yaw : 0.f;
+		NameTag->SetWorldLocationAndRotation(GetActorLocation() + FVector(0, 0, 1800.f), FRotator(0.f, ViewYaw + 180.f, 0.f));
 	}
 }
 
@@ -1560,7 +1567,7 @@ bool AFPGAircraftPawn::AcceptAircraftOffer()
 	if (UFPGMatchStats* S = UFPGMatchStats::Get(this))
 	{
 		S->Record(EFPGMatchEvent::AircraftSwap, this, nullptr, Offer, 0.f,
-			FString::Printf(TEXT("%s 기체 랜덤박스로 교체 ▸ %s → %s"), *UFPGMatchStats::NameOf(this),
+			FString::Printf(TEXT("%s 기체 랜덤박스로 교체 › %s → %s"), *UFPGMatchStats::NameOf(this),
 				*Old.ToString().Replace(TEXT("AIRCRAFT_"), TEXT("")), *Offer.ToString().Replace(TEXT("AIRCRAFT_"), TEXT(""))));
 	}
 	return true;

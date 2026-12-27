@@ -243,7 +243,7 @@ void UFPGTeamHudWidget::BuildTree()
 		V->AddChildToVerticalBox(MakeText(T, LOCTEXT("PickHint", "누르면 가장 먼저 고른 것과 바뀝니다. 판이 시작되면 바꿀 수 없습니다."), Font(18.f), InkSub()))
 			->SetPadding(FMargin(0.f, 10.f, 0.f, 0.f));
 		ItemPanel = MakeGlass(T, V, FMargin(28.f, 20.f), Select(), 16.f);
-		Pin(Root, ItemPanel, FVector2D(0.5f, 0.86f));
+		Pin(Root, ItemPanel, FVector2D(0.5f, 0.86f), FVector2D(-110.f, 0.f));   // 오른쪽 아래 무장 칸(1번 슬롯)을 덮지 않게 왼쪽으로
 	}
 
 	// ── 내 역할 (D-40) — 왼쪽 위: 역할 이름 · 탐지 · 무장 ──
@@ -954,7 +954,8 @@ UWidget* UFPGTeamResultsWidget::BuildStats(AFPGTeamMatchDirector* D)
 			}
 			const float Mine = StatValue(Me.Stats, St);
 			const float Avg = N ? Sum / N : 0.f;
-			Ratios.Add({ Avg > 0.f ? Mine / Avg : (Mine > 0.f ? 2.f : 1.f), St });
+			// 팀 전체가 0 인 항목은 견줄 것이 없으므로 한 줄 평에서 뺍니다 (예전엔 1배로 쳐서 "강점: 처치" 라고 칭찬)
+			if (Avg > 0.f) { Ratios.Add({ Mine / Avg, St }); }
 			UHorizontalBox* Row = T->ConstructWidget<UHorizontalBox>();
 			Row->AddChildToHorizontalBox(Sized(T, MakeText(T, StatName(St), Font(20.f, "Bold"), Ink()), 110.f, 0.f))->SetVerticalAlignment(VAlign_Center);
 			const float Frac = Max > 0.f ? Mine / Max : 0.f;
@@ -970,13 +971,20 @@ UWidget* UFPGTeamResultsWidget::BuildStats(AFPGTeamMatchDirector* D)
 		UVerticalBox* Notes = T->ConstructWidget<UVerticalBox>();
 		Notes->AddChildToVerticalBox(MakeText(T, LOCTEXT("NotesTitle", "한 줄 평"), Font(26.f, "Bold"), Select()))->SetPadding(FMargin(0.f, 0.f, 0.f, 6.f));
 		auto Note = [&](const FText& Text, const FLinearColor& C) { UTextBlock* B = MakeText(T, Text, Font(19.f, "Medium"), C); B->SetAutoWrapText(true); Notes->AddChildToVerticalBox(B)->SetPadding(FMargin(0.f, 3.f)); };
-		Note(FText::Format(LOCTEXT("Best", "강점: {0} — 팀 평균의 {1}배. {2}"), StatName(Ratios[0].Value), FText::AsNumber(FMath::RoundToFloat(Ratios[0].Key * 10.f) / 10.f), StatHint(Ratios[0].Value)), Climb());
-		if (Ratios.Num() > 1)
+		if (Ratios.Num() > 0 && Ratios[0].Key > 0.f)
+		{
+			Note(FText::Format(LOCTEXT("Best", "강점: {0} — 팀 평균의 {1}배. {2}"), StatName(Ratios[0].Value), FText::AsNumber(FMath::RoundToFloat(Ratios[0].Key * 10.f) / 10.f), StatHint(Ratios[0].Value)), Climb());
+		}
+		else { Note(LOCTEXT("NoBest", "아직 견줄 기록이 없습니다. 다음 경기에서 쌓아 보세요."), InkSub()); }
+		if (Ratios.Num() > 1 && Ratios[1].Key >= 1.f)   // 평균보다 낮은 것은 강점이 아님
 		{
 			Note(FText::Format(LOCTEXT("Second", "다음 강점: {0} (팀 평균의 {1}배)"), StatName(Ratios[1].Value), FText::AsNumber(FMath::RoundToFloat(Ratios[1].Key * 10.f) / 10.f)), Ink());
 		}
-		const EStat Weak = Ratios.Last().Value;
-		Note(FText::Format(LOCTEXT("Weak", "보완: {0} — {1}"), StatName(Weak), StatHint(Weak)), Boost());
+		if (Ratios.Num() > 1)
+		{
+			const EStat Weak = Ratios.Last().Value;
+			Note(FText::Format(LOCTEXT("Weak", "보완: {0} — {1}"), StatName(Weak), StatHint(Weak)), Boost());
+		}
 		Note(FText::Format(LOCTEXT("Rounds", "살아남은 판 {0} · 거점 골인 {1} · 격추당함 {2}"), FText::AsNumber(Me.Stats.RoundsSurvived),
 			FText::AsNumber(Me.Stats.Captures), FText::AsNumber(Me.Stats.Deaths)), InkSub());
 		Split->AddChildToHorizontalBox(Sized(T, Notes, 520.f, 0.f))->SetPadding(FMargin(24.f, 0.f, 0.f, 0.f));

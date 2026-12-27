@@ -361,7 +361,7 @@ bool UFPGLoadoutComponent::UseSlot(int32 Slot)
 		if (UFPGMatchStats* S = UFPGMatchStats::Get(this))
 		{
 			S->Record(EFPGMatchEvent::ItemUse, Pawn, nullptr, ItemId, 0.f,
-				FString::Printf(TEXT("%s ▸ %s 사용"), *UFPGMatchStats::NameOf(Pawn), *ItemName(ItemId)));
+				FString::Printf(TEXT("%s › %s 사용"), *UFPGMatchStats::NameOf(Pawn), *ItemName(ItemId)));
 		}
 	}
 
@@ -469,7 +469,10 @@ void UFPGLoadoutComponent::TickLock(float DeltaTime)
 	LockTarget.Reset();
 	bLockWeaponSelected = false;
 
-	const FFPGItemRow* Row = (Slots.IsValidIndex(Selected) && !Slots[Selected].IsEmpty()) ? RowOf(Slots[Selected].ItemId) : nullptr;
+	// 격추된 기체는 록온을 풉니다 — 안 그러면 이미 떨어진 적의 록온 경보가 계속 울립니다
+	const AFPGAircraftPawn* MyPawn = GetPawn();
+	const bool bDead = MyPawn && MyPawn->GetHealth() && MyPawn->GetHealth()->IsDead();
+	const FFPGItemRow* Row = (!bDead && Slots.IsValidIndex(Selected) && !Slots[Selected].IsEmpty()) ? RowOf(Slots[Selected].ItemId) : nullptr;
 	if (Row)
 	{
 		const EFPGItemEffect E = FPGItems::EffectOf(*Row);
@@ -556,8 +559,8 @@ void UFPGLoadoutComponent::TickLock(float DeltaTime)
 	{
 		const AFPGAircraftPawn* PP = Cast<AFPGAircraftPawn>(Prev);
 		const UFPGLoadoutComponent* PL = PP ? PP->GetLoadout() : nullptr;
-		const bool bDead = PP && PP->GetHealth() && PP->GetHealth()->IsDead();
-		if (!bDead)
+		const bool bTargetDead = PP && PP->GetHealth() && PP->GetHealth()->IsDead();
+		if (!bTargetDead)
 		{
 			LockLoss.At = Now();
 			LockLoss.Where = Prev->GetActorLocation();
@@ -738,12 +741,14 @@ void UFPGLoadoutComponent::FireBurstProjectile(FName ItemId, const FFPGItemRow& 
 	const float Turn = Target ? FPGItems::Combat(this, TEXT("MISSILE_TURN_DEG_PER_SEC"), 80.f) : 0.f;
 	const float Fuse = FPGItems::Combat(this, bWarhead ? TEXT("WARHEAD_FUSE_M") : TEXT("FLAK_FUSE_M"), bWarhead ? 25.f : 60.f) * 100.f;
 	const float Own = Me->GetFlightMovement() ? Me->GetFlightMovement()->GetSpeed() : 0.f;
+	// 줌으로 먼 대상을 잡았으면 (D-78) 유도 미사일처럼 그만큼 날아갑니다 — 안 그러면 LOCK 이 떠도 못 미쳐 터집니다
+	const float FlyRange = Target ? FMath::Max(Row.Range, LockRangeCm) : Row.Range;
 	const FVector Loc = Me->GetActorLocation() + Me->GetActorForwardVector() * 900.f;
 	FActorSpawnParameters P;
 	P.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	if (AFPGProjectile* Proj = GetWorld()->SpawnActor<AFPGProjectile>(Loc, Me->GetActorRotation(), P))
 	{
-		Proj->Launch(Me, Target, ItemId, Row.Damage, Row.ProjectileSpeed + Own, Row.Range, Turn, Fuse, /*bMissileLook=*/true);
+		Proj->Launch(Me, Target, ItemId, Row.Damage, Row.ProjectileSpeed + Own, FlyRange, Turn, Fuse, /*bMissileLook=*/true);
 		Proj->SetBurst(Row.Radius, /*bFriendlyFire=*/bWarhead);
 		if (bWarhead)
 		{
@@ -828,7 +833,7 @@ void UFPGLoadoutComponent::FireEmp(FName ItemId, const FFPGItemRow& Row)
 			if (UFPGMatchStats* S = UFPGMatchStats::Get(this))
 			{
 				S->Record(EFPGMatchEvent::ItemEffect, Me, E, ItemId, Row.Duration,
-					FString::Printf(TEXT("%s ⚡ %s 봉인 %.0f초"), *UFPGMatchStats::NameOf(Me), *UFPGMatchStats::NameOf(E), Row.Duration));
+					FString::Printf(TEXT("%s › %s 봉인 %.0f초"), *UFPGMatchStats::NameOf(Me), *UFPGMatchStats::NameOf(E), Row.Duration));
 			}
 		}
 	}
@@ -846,13 +851,16 @@ void UFPGLoadoutComponent::LaunchDrones(FName ItemId, const FFPGItemRow& Row)
 {
 	AFPGAircraftPawn* Me = GetPawn();
 	if (!Me || !GetWorld()) { return; }
-	AActor* Target = FindLockTarget(Row.Range);
+	// 화면에 LOCK 이 뜬 대상이 먼저 — 줌 지정(D-78)은 사거리보다 멀리 잡으므로 다시 찾으면 다른 적에게 갑니다
+	AActor* Target = LockTarget.Get();
+	if (!Target) { Target = FindLockTarget(Row.Range); }
 	if (!Target)
 	{
 		// 락온이 없으면 사거리 안 가장 가까운 적
 		float Best = Row.Range;
 		for (AFPGAircraftPawn* E : GetEnemies())
 		{
+			if (!AFPGTeamMatchDirector::IsVisibleToTeam(this, Me->GetTeam(), E)) { continue; }   // 팀 레이더에 안 잡힌 적 (D-40)
 			const float D = FVector::Dist(E->GetActorLocation(), Me->GetActorLocation());
 			const UFPGLoadoutComponent* EL = E->GetLoadout();
 			const bool bHidden = EL && EL->HasPerk(TEXT("STEALTH")) && D > Row.Range * FPGItems::Combat(this, TEXT("STEALTH_LOCK_RANGE_MULT"), 0.5f);
@@ -966,6 +974,22 @@ void UFPGLoadoutComponent::TickComponent(float DeltaTime, ELevelTick TickType, F
 	TickLock(DeltaTime);
 
 	if (!Me->HasAuthority()) { return; }
+
+	// 충전 취소 — 충전 중 격추되거나 차폐(공격 불가, docs/06 D3)를 켜면 발사하지 않습니다. 탄은 쏠 때 줄므로 그대로 남습니다.
+	if (const UFPGHealthComponent* H = Me->GetHealth(); H && (H->IsDead() || H->IsShielded()))
+	{
+		for (FFPGSlotState& S : Slots)
+		{
+			if (S.IsEmpty() || S.ChargeUntil < 0.f) { continue; }
+			S.ChargeUntil = -1.f;
+			if (H->IsDead()) { continue; }
+			if (UFPGMatchStats* Stats = UFPGMatchStats::Get(this))
+			{
+				Stats->Record(EFPGMatchEvent::ItemEffect, Me, nullptr, S.ItemId, 0.f,
+					FString::Printf(TEXT("%s 차폐로 %s 충전 취소 (탄 유지)"), *UFPGMatchStats::NameOf(Me), *ItemName(S.ItemId)));
+			}
+		}
+	}
 
 	// 화면 효과 (D-54) — 레이저 충전 빛 공 · 수리 초록 고리. 판정 없음.
 	if (T >= NextChargeFx)

@@ -572,8 +572,8 @@ void AFPGProjectile::Tick(float DeltaSeconds)
 	for (TFPGActorIterator<AFPGAircraftPawn> It(GetWorld()); It; ++It)
 	{
 		if (*It == Shooter.Get() || !IsAliveAircraft(*It)) { continue; }
-		// 근접 폭발탄(이지스)은 아군 옆에서 터지지 않습니다 (D-40)
-		if (BurstRadius > 0.f && !bFriendlyFire && UFPGLoadoutComponent::AreAllies(*It, Cast<AFPGAircraftPawn>(Shooter.Get()))) { continue; }
+		// 아군 옆에서는 터지지 않고 지나갑니다 (docs/04 아군 오사 없음) — 헤일스톰 대형 탄두만 예외 (D-40)
+		if (!bFriendlyFire && UFPGLoadoutComponent::AreAllies(*It, Cast<AFPGAircraftPawn>(Shooter.Get()))) { continue; }
 		if (FMath::PointDistToSegmentSquared(It->GetActorLocation(), OldLoc, NewLoc) <= FMath::Square(Fuse))
 		{
 			Explode(*It);
@@ -654,6 +654,8 @@ void AFPGMine::Tick(float DeltaSeconds)
 		if (!IsAliveAircraft(*It)) { continue; }
 		// 떨어뜨린 사람도 무장 후에는 걸립니다 — 단, 처음 1.5 초는 면제.
 		if (*It == Dropper.Get() && LifeLeft > 0.f && ArmDelay > -0.9f) { continue; }
+		// 아군은 건드리지 않고 기뢰도 그대로 남습니다 (docs/04 아군 오사 없음)
+		if (UFPGLoadoutComponent::AreAllies(*It, Cast<AFPGAircraftPawn>(Dropper.Get()))) { continue; }
 		if (FVector::DistSquared(It->GetActorLocation(), GetActorLocation()) <= FMath::Square(Radius))
 		{
 			UFPGLoadoutComponent::DealDamage(*It, Damage, Dropper.Get(), ItemId);
@@ -815,6 +817,8 @@ void AFPGSmokeTrail::Tick(float DeltaSeconds)
 		for (TFPGActorIterator<AFPGAircraftPawn> It(GetWorld()); It; ++It)
 		{
 			if (*It == E || !IsAliveAircraft(*It)) { continue; }
+			// 연막은 적의 시야만 가립니다 (docs/06 U2)
+			if (UFPGLoadoutComponent::AreAllies(*It, Cast<AFPGAircraftPawn>(E))) { continue; }
 			for (const UStaticMeshComponent* P : PuffMeshes)
 			{
 				if (P && FVector::DistSquared(P->GetComponentLocation(), It->GetActorLocation()) <= FMath::Square(Radius))

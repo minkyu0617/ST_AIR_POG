@@ -93,14 +93,19 @@ namespace
 		Poly(Out, Layer, Geo, MoveTemp(Pts), Color, Thick);
 	}
 
-	/** 화면 가장자리 방향 화살표 — 가운데에서 Dir 쪽, 가장자리 Inset 안쪽. 반환: 화살표 자리. */
-	FVector2f EdgeArrow(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geo, const FVector2f& Size, const FVector2f& Dir, float Inset, float Len, const FLinearColor& Color)
+	/** 화면 가장자리 자리 — 가운데에서 Dir 쪽, 가장자리 Inset 안쪽. */
+	FVector2f EdgePoint(const FVector2f& Size, const FVector2f& Dir, float Inset)
 	{
 		const FVector2f C = Size * 0.5f;
 		const FVector2f Half = C - FVector2f(Inset, Inset);
 		const FVector2f D = Dir.GetSafeNormal();
-		const float T = FMath::Min(Half.X / FMath::Max(FMath::Abs(D.X), 1e-3f), Half.Y / FMath::Max(FMath::Abs(D.Y), 1e-3f));
-		const FVector2f P = C + D * T;
+		return C + D * FMath::Min(Half.X / FMath::Max(FMath::Abs(D.X), 1e-3f), Half.Y / FMath::Max(FMath::Abs(D.Y), 1e-3f));
+	}
+
+	/** P 에 Dir 쪽을 가리키는 화살표. */
+	void ArrowAt(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geo, const FVector2f& P, const FVector2f& Dir, float Len, const FLinearColor& Color)
+	{
+		const FVector2f D = Dir.GetSafeNormal();
 		const FVector2f Side(-D.Y, D.X);
 		const FVector2f Tip = P + D * Len * 0.5f;
 		const FVector2f Back = P - D * Len * 0.5f;
@@ -110,7 +115,6 @@ namespace
 			const float S = 1.f - 0.3f * k;
 			Poly(Out, Layer, Geo, { Tip, Back + Side * Len * 0.45f * S, Back + D * (Len * 0.25f * (1.f - S)), Back - Side * Len * 0.45f * S, Tip }, Color, 3.f);
 		}
-		return P;
 	}
 
 	/**
@@ -569,10 +573,17 @@ void UFPGHudWidget::PaintCombat(const FGeometry& Geo, FSlateWindowElementList& O
 	}
 
 	// ── 화면 밖 적 — 가장자리 빨간 화살표 + 거리 (D-79). 록온 화살표(110)·위협 화살표(70)보다 안쪽 ──
+	//    왼쪽 아군 칸·미니맵·먼저 그린 화살표와 겹치면 화면 가운데 쪽으로 조금씩 당깁니다 (방향은 그대로).
+	TArray<FBox2f> LeftPanels;
+	GetLeftPanelBoxes(Size, LeftPanels);
+	TArray<FBox2f> Taken = LeftPanels;
 	for (const FCombatPoint& P : V.OffEnemies)
 	{
 		const FLinearColor Cc = WithA(HpCritical(), 0.9f);
-		const FVector2f At = EdgeArrow(Out, Layer + 3, Geo, Size, P.Dir, 160.f, 28.f, Cc);
+		FBox2f Bounds;
+		const FVector2f At = PullClear(Taken, EdgePoint(Size, P.Dir, 160.f), P.Dir, 20.f, 38.f, FVector2f(32.f, 13.f), &Bounds);
+		Taken.Add(Bounds);
+		ArrowAt(Out, Layer + 3, Geo, At, P.Dir, 28.f, Cc);
 		const FVector2f Lbl = At - P.Dir * 38.f;
 		RoundBox(Out, Layer + 3, Geo, Lbl - FVector2f(30.f, 11.f), FVector2f(60.f, 22.f), RoundedBrush(Hex(TEXT("061222"), 0.55f), 4.f));
 		Shadowed(Out, Layer + 3, Geo, DistText(P.DistM), Lbl, Numeric(16.f), Ink(), 0.5f, 0.5f);
@@ -657,7 +668,8 @@ void UFPGHudWidget::PaintCombat(const FGeometry& Geo, FSlateWindowElementList& O
 		{
 			// 화면 밖 대상 — 가장자리 주황/금색 화살표
 			const FLinearColor Cc = V.bLocked ? Lock() : Select();
-			const FVector2f At = EdgeArrow(Out, Layer + 5, Geo, Size, V.Lock.Dir, 110.f, 36.f, Cc);
+			const FVector2f At = PullClear(LeftPanels, EdgePoint(Size, V.Lock.Dir, 110.f), V.Lock.Dir, 24.f, 44.f, FVector2f(40.f, 12.f));
+			ArrowAt(Out, Layer + 5, Geo, At, V.Lock.Dir, 36.f, Cc);
 			Shadowed(Out, Layer + 5, Geo, V.bLocked ? FString(TEXT("LOCK")) : FString::Printf(TEXT("추적 %d%%"), FMath::RoundToInt(V.LockProgress * 100.f)),
 				At - V.Lock.Dir * 44.f, Font(18.f, "Bold"), Cc, 0.5f, 0.5f);
 		}
@@ -714,11 +726,14 @@ void UFPGHudWidget::PaintCombat(const FGeometry& Geo, FSlateWindowElementList& O
 			Shadowed(Out, Layer + 6, Geo, Label, Th.P.Screen + FVector2f(0.f, 54.f), Font(20.f, "Bold"), Cc, 0.5f, 0.f);
 			continue;
 		}
-		const FVector2f Dir = Th.P.bOnScreen ? (Th.P.Screen - Center).GetSafeNormal() : Th.P.Dir;
-		const FVector2f At = EdgeArrow(Out, Layer + 6, Geo, Size, Dir.IsNearlyZero() ? FVector2f(0.f, 1.f) : Dir, 70.f, Th.bMissile ? 46.f : 38.f, WithA(Cc, Blink));
+		FVector2f Dir = Th.P.bOnScreen ? (Th.P.Screen - Center).GetSafeNormal() : Th.P.Dir;
+		if (Dir.IsNearlyZero()) { Dir = FVector2f(0.f, 1.f); }
 		const FSlateFontInfo LF = Font(20.f, "Bold");
 		const float HalfW = MeasureText(Label, LF).X * 0.5f;
-		FVector2f LabelAt = At - Dir * (52.f + HalfW * FMath::Abs(Dir.X));
+		const float LabelBack = 52.f + HalfW * FMath::Abs(Dir.X);
+		const FVector2f At = PullClear(LeftPanels, EdgePoint(Size, Dir, 70.f), Dir, 26.f, LabelBack, FVector2f(HalfW, 14.f));
+		ArrowAt(Out, Layer + 6, Geo, At, Dir, Th.bMissile ? 46.f : 38.f, WithA(Cc, Blink));
+		FVector2f LabelAt = At - Dir * LabelBack;
 		LabelAt.X = FMath::Clamp(LabelAt.X, HalfW + 16.f, Size.X - HalfW - 16.f);
 		LabelAt.Y = FMath::Clamp(LabelAt.Y, 24.f, Size.Y - 24.f);
 		Shadowed(Out, Layer + 6, Geo, Label, LabelAt, LF, WithA(Cc, Blink), 0.5f, 0.5f);

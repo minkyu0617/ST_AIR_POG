@@ -1165,18 +1165,56 @@ void UFPGHudWidget::FillMateFromPawn(FFPGHudMate& Mate, const AActor* Pawn, cons
 	Mate.DistanceM = FVector::Dist(P->GetActorLocation(), From) / 100.f;
 }
 
+namespace
+{
+	/** 아군 현황 카드 묶음의 자리 (머리글 제외). 칠하기와 화면 밖 화살표 비키기가 같은 값을 씁니다. */
+	FBox2f RosterBox(const FVector2f& Size, int32 N)
+	{
+		// 중앙 60% 경계 왼쪽 빈자리 — 좁은 화면에선 카드를 줄입니다 (D-55 로 속도 테이프가 위로 올라감)
+		const float W = FMath::Clamp(Size.X * 0.2f - 24.f - EdgeMargin, 150.f, RosterCardWidth);
+		const float Total = N * RosterCardHeight + (N - 1) * RosterCardGap;
+		// 세로 가운데보다 조금 위 — 위 코인/역할 판, 아래 신호 알림(미니맵 위 최대 4줄, 위 끝 ~617px)과 안 겹치게
+		const float Y = FMath::Max(260.f, Size.Y * 0.5f - 60.f - Total * 0.5f);
+		return FBox2f(FVector2f(EdgeMargin, Y), FVector2f(EdgeMargin + W, Y + Total));
+	}
+}
+
+void UFPGHudWidget::GetLeftPanelBoxes(const FVector2f& Size, TArray<FBox2f>& Out) const
+{
+	if (Roster.Num() > 0 && GFrameCounter <= RosterFedFrame + RosterStaleFrames)
+	{
+		FBox2f B = RosterBox(Size, Roster.Num());
+		B.Min.Y -= 30.f;   // 머리글 "아군 3/4"
+		Out.Add(B.ExpandBy(6.f));
+	}
+	Out.Add(FBox2f(FVector2f(EdgeMargin, Size.Y - EdgeMargin - MinimapSize), FVector2f(EdgeMargin + MinimapSize, Size.Y - EdgeMargin)));
+}
+
+FVector2f UFPGHudWidget::PullClear(const TArray<FBox2f>& Taken, FVector2f At, const FVector2f& Dir, float R, float LabelBack, const FVector2f& LabelHalf, FBox2f* OutBounds)
+{
+	FBox2f Bounds;
+	for (int32 Step = 0; ; ++Step)
+	{
+		const FVector2f L = At - Dir * LabelBack;
+		Bounds = FBox2f(FVector2f(FMath::Min(At.X - R, L.X - LabelHalf.X), FMath::Min(At.Y - R, L.Y - LabelHalf.Y)),
+			FVector2f(FMath::Max(At.X + R, L.X + LabelHalf.X), FMath::Max(At.Y + R, L.Y + LabelHalf.Y)));
+		if (Step >= 40 || !Taken.ContainsByPredicate([&Bounds](const FBox2f& B) { return B.Intersect(Bounds); })) { break; }
+		At -= Dir * 10.f;
+	}
+	if (OutBounds) { *OutBounds = Bounds; }
+	return At;
+}
+
 void UFPGHudWidget::PaintRoster(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const
 {
 	// 왼쪽 아군 현황 (D-53) — 롤처럼 화면 왼쪽에 팀원 칸을 세로로. 값은 읽기만 합니다 (P3).
 	if (Roster.Num() == 0 || GFrameCounter > RosterFedFrame + RosterStaleFrames) { return; }
 	const FVector2f Size = FVector2f(Geo.GetLocalSize());
-	// 중앙 60% 경계 왼쪽 빈자리 — 좁은 화면에선 카드를 줄입니다 (D-55 로 속도 테이프가 위로 올라감)
-	const float W = FMath::Clamp(Size.X * 0.2f - 24.f - EdgeMargin, 150.f, RosterCardWidth);
-	const float H = RosterCardHeight;
 	const int32 N = Roster.Num();
-	const float Total = N * H + (N - 1) * RosterCardGap;
-	// 세로 가운데보다 조금 위 — 위 코인/역할 판, 아래 신호 알림(미니맵 위 최대 4줄, 위 끝 ~617px)과 안 겹치게
-	float Y = FMath::Max(260.f, Size.Y * 0.5f - 60.f - Total * 0.5f);
+	const FBox2f Panel = RosterBox(Size, N);
+	const float W = Panel.GetSize().X;
+	const float H = RosterCardHeight;
+	float Y = Panel.Min.Y;
 	const float X = EdgeMargin;
 
 	// 머리글 "아군 3/4" — 왼쪽에 모아 속도 테이프 제목과 떨어지게
@@ -1453,9 +1491,9 @@ void UFPGHudWidget::UpdateItemHud()
 		const EFPGWarn W = L->GetWarnings();
 		FString Text;
 		FLinearColor Color = Lock();
-		if (EnumHasAnyFlags(W, EFPGWarn::Aim))       { Text = TEXT("⚠ 조준 경고 — 회피하거나 차폐"); Color = HpCritical(); }
-		else if (EnumHasAnyFlags(W, EFPGWarn::Lock)) { Text = TEXT("⚠ 록온 당함 — 플레어·연막으로 끊기"); Color = Lock(); }
-		else if (EnumHasAnyFlags(W, EFPGWarn::Area)) { Text = TEXT("⚠ EMP 범위 — 400 m 밖으로"); Color = Hex(TEXT("B57BFF")); }
+		if (EnumHasAnyFlags(W, EFPGWarn::Aim))       { Text = TEXT("조준 경고 — 회피하거나 차폐"); Color = HpCritical(); }
+		else if (EnumHasAnyFlags(W, EFPGWarn::Lock)) { Text = TEXT("록온 당함 — 플레어·연막으로 끊기"); Color = Lock(); }
+		else if (EnumHasAnyFlags(W, EFPGWarn::Area)) { Text = TEXT("EMP 범위 — 400 m 밖으로"); Color = Hex(TEXT("B57BFF")); }
 		else if (L->IsSealed())                      { Text = TEXT("EMP 봉인 — 부스트·아이템 사용 불가"); Color = Hex(TEXT("B57BFF")); }
 		else if (Pawn->GetHealth() && Pawn->GetHealth()->IsShielded()) { Text = TEXT("차폐 필드 — 공격 불가"); Color = Boost(); }
 		else if (L->IsBlinded())                     { Text = TEXT("연막 — 락온 불가"); Color = InkSub(); }
@@ -1659,6 +1697,8 @@ void UFPGHudWidget::PaintSignals(const FGeometry& Geo, FSlateWindowElementList& 
 {
 	const FVector2f Size = FVector2f(Geo.GetLocalSize());
 	const FVector2f C = Size * 0.5f;
+	TArray<FBox2f> LeftPanels;
+	GetLeftPanelBoxes(Size, LeftPanels);
 
 	for (const FSignalView& V : SignalViews)
 	{
@@ -1684,7 +1724,7 @@ void UFPGHudWidget::PaintSignals(const FGeometry& Geo, FSlateWindowElementList& 
 			const FVector2f Half = C - FVector2f(90.f, 90.f);
 			const FVector2f D = V.Screen;
 			const float T = FMath::Min(Half.X / FMath::Max(FMath::Abs(D.X), 1e-3f), Half.Y / FMath::Max(FMath::Abs(D.Y), 1e-3f));
-			const FVector2f P = C + D * T;
+			const FVector2f P = PullClear(LeftPanels, C + D * T, D, 30.f, 30.f, FVector2f(34.f, 12.f));
 			const float A = Age < 3.f ? 1.f : 0.45f;
 			FLinearColor Ac = Col; Ac.A *= A;
 			FPGSignalPaint::Marker(Out, Layer, Geo, P, 16.f, S.Kind, S.Color, Fade * A);

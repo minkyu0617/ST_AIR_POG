@@ -127,7 +127,7 @@ void UFPGMatchStats::TallyKill(int32 Index)
 	for (AActor* A : Assisters)
 	{
 		Tallies.FindOrAdd(TWeakObjectPtr<AActor>(A)).Assists++;
-		Record(EFPGMatchEvent::Assist, A, Victim, NAME_None, 0.f, FString::Printf(TEXT("%s 도움 ▸ %s"), *NameOf(A), *NameOf(Victim)));
+		Record(EFPGMatchEvent::Assist, A, Victim, NAME_None, 0.f, FString::Printf(TEXT("%s 도움 › %s"), *NameOf(A), *NameOf(Victim)));
 	}
 }
 

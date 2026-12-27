@@ -622,7 +622,7 @@ void AFPGTeamMatchDirector::HandleDeath(int32 VictimIndex, AActor* Killer)
 		const FName Weapon = VL ? VL->LastHitItem : NAME_None;
 		const FString WeaponName = Weapon.IsNone() ? FString(TEXT("충돌")) : FPGItemVisuals::GetDisplayName(Weapon).ToString();
 		S->Record(EFPGMatchEvent::Kill, Members.IsValidIndex(K) ? Members[K].Pawn.Get() : nullptr, VP, Weapon, 0.f,
-			Members.IsValidIndex(K) ? FString::Printf(TEXT("%s ▸ %s  [%s]"), *Members[K].Name, *V.Name, *WeaponName) : FString::Printf(TEXT("%s 추락"), *V.Name));
+			Members.IsValidIndex(K) ? FString::Printf(TEXT("%s › %s  [%s]"), *Members[K].Name, *V.Name, *WeaponName) : FString::Printf(TEXT("%s 추락"), *V.Name));
 	}
 	if (VP)
 	{
@@ -951,7 +951,7 @@ void AFPGTeamMatchDirector::EndRound(const FPGTeamBattle::FRoundResult& Result, 
 	switch (Result.How)
 	{
 	case FPGTeamBattle::ERoundEnd::BaseCapture:
-		How = FText::Format(LOCTEXT("HowCapture", "거점 골인 — {0} ▸ {1}"), FText::FromString(Members.IsValidIndex(CapturerIndex) ? Members[CapturerIndex].Name : FString()),
+		How = FText::Format(LOCTEXT("HowCapture", "거점 골인 — {0} › {1}"), FText::FromString(Members.IsValidIndex(CapturerIndex) ? Members[CapturerIndex].Name : FString()),
 			FText::FromString(Bases[1 - Result.Winner].Label));
 		break;
 	case FPGTeamBattle::ERoundEnd::Elimination: How = LOCTEXT("HowElim", "상대 전멸"); break;

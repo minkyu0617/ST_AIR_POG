@@ -195,6 +195,30 @@ void AFPGMapBlockout::BeginPlay()
 {
 	Super::BeginPlay();
 	ApplyMood();
+	GetWorldTimerManager().SetTimer(LabelTimer, this, &AFPGMapBlockout::FaceLabels, 0.1f, true);
+}
+
+void AFPGMapBlockout::FaceLabels()
+{
+	const APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+	if (!PC || !PC->PlayerCameraManager) { return; }
+	const FRotator Facing(0.0, PC->PlayerCameraManager->GetCameraRotation().Yaw + 180.0, 0.0);
+	for (const TWeakObjectPtr<UTextRenderComponent>& T : LabelTexts) { if (T.IsValid()) { T->SetWorldRotation(Facing); } }
+}
+
+void AFPGMapBlockout::EnlargeSkyDome()
+{
+	UWorld* World = GetWorld();
+	if (!World || !World->IsGameWorld()) { return; }   // 에디터에선 레벨을 건드리지 않습니다
+	constexpr double WantRadius = 200000.0 * M;        // 200 km — 별 껍질·성운(반투명)과 겹쳐도 하늘은 깊이를 쓰지 않습니다
+	for (TObjectIterator<UStaticMeshComponent> It; It; ++It)
+	{
+		if (It->GetWorld() != World || !It->GetStaticMesh() || It->GetStaticMesh()->GetName() != TEXT("SM_SkySphere")) { continue; }
+		const double Radius = It->Bounds.BoxExtent.GetMax();
+		if (Radius < 1.0 || Radius >= WantRadius) { continue; }
+		It->SetMobility(EComponentMobility::Movable);
+		It->SetWorldScale3D(It->GetComponentScale() * (WantRadius / Radius));
+	}
 }
 
 void AFPGMapBlockout::ApplyLocalMood()
@@ -272,6 +296,7 @@ void AFPGMapBlockout::ApplyMood()
 	}
 	// 우주 (D-36): 대기·구름을 끄고 보조광·환경광을 바꿉니다. 다른 맵이면 되돌립니다.
 	ApplySpaceEnvironment(bSpaceMap);
+	EnlargeSkyDome();
 	for (TFPGActorIterator<ASkyLight> It(World); It; ++It)
 	{
 		if (USkyLightComponent* S = It->GetLightComponent()) { S->RecaptureSky(); }
@@ -302,6 +327,7 @@ void AFPGMapBlockout::ClearGenerated()
 		if (Comp) { Comp->DestroyComponent(); }
 	}
 	Generated.Reset();
+	LabelTexts.Reset();
 	Batches.Reset();
 	RiverLines.Reset();
 	RouteLines.Reset();
@@ -669,6 +695,7 @@ void AFPGMapBlockout::AddLabel(const FString& Text, const FVector& Location, con
 	T->RegisterComponent();
 	AddInstanceComponent(T);
 	Generated.Add(T);
+	LabelTexts.Add(T);
 }
 
 bool AFPGMapBlockout::IsBlockedForScatter(const FVector2D& Px, double FootprintPx) const

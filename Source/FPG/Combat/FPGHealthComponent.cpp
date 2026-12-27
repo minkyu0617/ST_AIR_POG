@@ -156,7 +156,7 @@ float UFPGHealthComponent::ApplyInternal(float Amount, AActor* Instigator, bool 
 		return 0.f;
 	}
 
-	if (Amount <= 0.f || IsDead())
+	if (Amount <= 0.f || IsDead() || bOutcomeProtected)
 	{
 		return 0.f;
 	}

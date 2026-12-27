@@ -326,7 +326,7 @@ void AFPGChallengeDirector::HandleDeath(int32 Index, AActor* Killer)
 	if (UFPGMatchStats* Stats = UFPGMatchStats::Get(this))
 	{
 		Stats->Record(EFPGMatchEvent::Kill, KillerPawn, Victim, VL ? VL->LastHitItem : NAME_None, 0.f,
-			KillerPawn ? FString::Printf(TEXT("%s ▸ %s"), *UFPGMatchStats::NameOf(KillerPawn), *A.Name) : FString::Printf(TEXT("%s 추락"), *A.Name));
+			KillerPawn ? FString::Printf(TEXT("%s › %s"), *UFPGMatchStats::NameOf(KillerPawn), *A.Name) : FString::Printf(TEXT("%s 추락"), *A.Name));
 	}
 
 	// 리플레이 사건

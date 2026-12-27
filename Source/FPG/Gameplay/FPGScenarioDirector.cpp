@@ -720,7 +720,7 @@ void AFPGScenarioDirector::HandleDeath(int32 Index, AActor* Killer)
 	if (UFPGMatchStats* Stats = UFPGMatchStats::Get(this))
 	{
 		Stats->Record(EFPGMatchEvent::Kill, KillerPawn, Victim, VL ? VL->LastHitItem : NAME_None, 0.f,
-			KillerPawn ? FString::Printf(TEXT("%s ▸ %s"), *UFPGMatchStats::NameOf(KillerPawn), *A.Name) : FString::Printf(TEXT("%s 추락"), *A.Name));
+			KillerPawn ? FString::Printf(TEXT("%s › %s"), *UFPGMatchStats::NameOf(KillerPawn), *A.Name) : FString::Printf(TEXT("%s 추락"), *A.Name));
 	}
 	const float Elapsed = GetWorld()->GetTimeSeconds() - StartTime;
 	ReportLines.Add(FString::Printf(TEXT("%5.1f초 %s 격추%s"), Elapsed, *A.Name, KillerPawn ? *FString::Printf(TEXT(" (by %s)"), *UFPGMatchStats::NameOf(KillerPawn)) : TEXT("")));
@@ -789,6 +789,9 @@ void AFPGScenarioDirector::Finish(bool bSuccess, const FText& Reason)
 	UE_LOG(LogFPGScenario, Display, TEXT("시나리오 %s %s — %s (%.1f초, 격추 %d)"), *MissionId.ToString(), bSuccess ? TEXT("성공") : TEXT("실패"),
 		*Reason.ToString(), Outcome.TimeSec, Kills);
 
+	// 성공이 정해졌으면 마무리 장면까지 내 기체를 지킵니다 — 그 사이 떨어지면 나 없이 장면이 나왔습니다
+	if (UFPGHealthComponent* PH = (bSuccess && Player.IsValid()) ? Player->GetHealth() : nullptr) { PH->SetOutcomeProtected(true); }
+
 	// 무전 한마디 뒤, 성공이면 컷신 → 결과. 남은 적은 멈춥니다.
 	for (int32 i = 1; i < Actors.Num(); ++i)
 	{
@@ -811,6 +814,13 @@ void AFPGScenarioDirector::Finish(bool bSuccess, const FText& Reason)
 		if (bSuccess)
 		{
 			WeakThis->Lines.Reset();
+			// 부활을 기다리던 중 성공했으면 (아군이 마지막 적을 잡음) 지금 돌려놓고 장면을 시작합니다
+			if (WeakThis->PlayerRespawnAt > 0.f && WeakThis->Actors.IsValidIndex(0))
+			{
+				WeakThis->PlayerRespawnAt = -1.f;
+				WeakThis->PlacePlayer(true);
+				WeakThis->Actors[0].bAlive = true;
+			}
 			WeakThis->SetAllHold(true);
 			// 게임 화면 → 시네마 (D-46): 살아 있는 아군 편대가 앞으로 날아가는 것을 비춤
 			WeakThis->GlideFrom.Reset();
@@ -1034,6 +1044,11 @@ float AFPGScenarioDirector::GetProgress() const
 	}
 }
 
+float AFPGScenarioDirector::GetBarRatio() const
+{
+	return Objective == EFPGScenarioObjective::Boss ? 1.f - GetProgress() : GetProgress();
+}
+
 FText AFPGScenarioDirector::GetProgressText() const
 {
 	switch (Objective)
@@ -1054,7 +1069,7 @@ FText AFPGScenarioDirector::GetProgressText() const
 	{
 		const FActor* Boss = Actors.FindByPredicate([](const FActor& A) { return A.bBoss; });
 		if (!Boss) { return FText::Format(LOCTEXT("ProgBossWait", "호위기 {0}기 남음"), FText::AsNumber(GetEnemiesAlive())); }
-		return FText::Format(LOCTEXT("ProgBoss", "{0} 장갑 {1}%"), FText::FromString(Boss->Name), FText::AsNumber(FMath::RoundToInt((1.f - GetProgress()) * 100.f)));
+		return FText::Format(LOCTEXT("ProgBoss", "{0} 장갑 {1}%"), FText::FromString(Boss->Name), FText::AsNumber(FMath::RoundToInt(GetBarRatio() * 100.f)));
 	}
 	default:
 		return FText::GetEmpty();

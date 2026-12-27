@@ -30,7 +30,7 @@ struct FPG_API FFPGSignal
 {
 	int32 Id = 0;
 	EFPGSignal Kind = EFPGSignal::Ping;
-	/** 지점 (월드 cm). Target 이 있으면 Target 위치를 따라갑니다. */
+	/** 지점 (월드 cm). Target 이 있으면 따라가되, 적이 팀 레이더에서 사라지면 마지막으로 본 자리에 멈춥니다 (스텔스 추적 방지). */
 	FVector Location = FVector::ZeroVector;
 	TWeakObjectPtr<AActor> Target;
 	TWeakObjectPtr<AFPGAircraftPawn> Sender;
@@ -41,7 +41,7 @@ struct FPG_API FFPGSignal
 	float StartTime = 0.f;
 	float EndTime = 0.f;
 
-	FVector GetLocation() const;
+	FVector GetLocation() const { return Location; }
 };
 
 namespace FPGSignals
@@ -91,9 +91,11 @@ private:
 	FLinearColor ColorOf(const AFPGAircraftPawn* P) const;
 	void OrderBots(const FFPGSignal& S);
 	void Prune(float Now);
+	/** 대상이 붙은 신호의 지점을 갱신 — 보낸 팀이 지금 볼 수 있는 대상만. 읽을 때마다 부릅니다. */
+	void FollowTargets() const;
 	float Tune(const TCHAR* Key, float Fallback) const;
 
-	TArray<FFPGSignal> Signals;
+	mutable TArray<FFPGSignal> Signals;
 	TMap<TWeakObjectPtr<AFPGAircraftPawn>, FSenderState> SenderStates;
 	int32 NextId = 1;
 };

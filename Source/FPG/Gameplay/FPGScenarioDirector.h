@@ -83,6 +83,8 @@ public:
 	FText GetProgressText() const;
 	/** 0~1 */
 	float GetProgress() const;
+	/** 목표판 막대 — 에이스전은 글자(장갑 N%)와 같게 남은 장갑, 나머지는 진행률. */
+	float GetBarRatio() const;
 	/** 시간 제한·생존 시간 기준 남은 시간 (초). 없으면 −1. */
 	float GetTimeLeft() const;
 	int32 GetLivesLeft() const { return Lives; }

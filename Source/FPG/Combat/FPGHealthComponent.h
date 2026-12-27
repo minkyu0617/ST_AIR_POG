@@ -104,6 +104,9 @@ public:
 	/** 차폐 필드 등 — Seconds 동안 모든 피해 무효 (docs/06 D3). 서버 전용. */
 	void GrantShield(float Seconds);
 
+	/** 결과가 이미 정해진 뒤 (시나리오 마무리 장면) — 켜 둔 동안 전투·지형 피해 모두 무효. 차폐 막은 보이지 않습니다. 서버 전용. */
+	void SetOutcomeProtected(bool bOn) { bOutcomeProtected = bOn; }
+
 	/** 차폐 필드가 켜져 있는가 (스폰 무적과 구분 — 차폐 중에는 공격 불가). */
 	bool IsShielded() const;
 
@@ -187,6 +190,7 @@ private:
 	float SpawnTimeSeconds = -1.f;
 	float LastDamageTimeSeconds = -1.f;
 	float ShieldUntilSeconds = -1.f;
+	bool bOutcomeProtected = false;
 
 	float ApplyInternal(float Amount, AActor* Instigator, bool bTerrainCooldown);
 };

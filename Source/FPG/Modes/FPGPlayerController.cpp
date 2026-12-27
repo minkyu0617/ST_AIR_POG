@@ -2,6 +2,7 @@
 
 #include "Flight/FPGInputHandler.h"
 #include "Gameplay/FPGSignals.h"
+#include "Gameplay/FPGTeamMatchDirector.h"
 #include "UI/FPGHUD.h"
 
 #include "Components/InputComponent.h"
@@ -57,7 +58,15 @@ void AFPGPlayerController::SignalReleased()
 	if (AFPGHUD* Hud = Cast<AFPGHUD>(GetHUD())) { Hud->EndSignal(); }
 }
 
-void AFPGPlayerController::PadAttack()  { FPGSignal(int32(EFPGSignal::Attack)); }
-void AFPGPlayerController::PadOnMyWay() { FPGSignal(int32(EFPGSignal::OnMyWay)); }
-void AFPGPlayerController::PadAssist()  { FPGSignal(int32(EFPGSignal::Assist)); }
-void AFPGPlayerController::PadDanger()  { FPGSignal(int32(EFPGSignal::Danger)); }
+void AFPGPlayerController::PadSignal(int32 Kind)
+{
+	// 관전 중에는 십자키가 관전 대상 바꾸기 (D-62) — 신호까지 함께 나가지 않게
+	const AFPGTeamMatchDirector* D = AFPGTeamMatchDirector::Get(GetWorld());
+	if (D && D->IsSpectator()) { return; }
+	FPGSignal(Kind);
+}
+
+void AFPGPlayerController::PadAttack()  { PadSignal(int32(EFPGSignal::Attack)); }
+void AFPGPlayerController::PadOnMyWay() { PadSignal(int32(EFPGSignal::OnMyWay)); }
+void AFPGPlayerController::PadAssist()  { PadSignal(int32(EFPGSignal::Assist)); }
+void AFPGPlayerController::PadDanger()  { PadSignal(int32(EFPGSignal::Danger)); }

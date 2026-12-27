@@ -200,7 +200,7 @@ void AFPGMatchDirector::HandleDeath(AFPGAircraftPawn* Victim, AActor* Killer)
 				if (!Best.IsNone() && KL->GiveItem(Best, true) != UFPGLoadoutComponent::EGive::Failed && Stats)
 				{
 					Stats->Record(EFPGMatchEvent::Box, KillerPawn, Victim, Best, 0.f,
-						FString::Printf(TEXT("%s 격추 보상 ▸ %s"), *UFPGMatchStats::NameOf(KillerPawn), *FPGItemVisuals::GetDisplayName(Best).ToString()));
+						FString::Printf(TEXT("%s 격추 보상 › %s"), *UFPGMatchStats::NameOf(KillerPawn), *FPGItemVisuals::GetDisplayName(Best).ToString()));
 				}
 			}
 		}
@@ -211,7 +211,7 @@ void AFPGMatchDirector::HandleDeath(AFPGAircraftPawn* Victim, AActor* Killer)
 		const FString WeaponName = Weapon.IsNone() ? FString(TEXT("충돌")) : FPGItemVisuals::GetDisplayName(Weapon).ToString();
 		const int32 KillIndex = Stats->GetEvents().Num();
 		Stats->Record(EFPGMatchEvent::Kill, KillerPawn, Victim, Weapon, 0.f,
-			KillerPawn ? FString::Printf(TEXT("%s ▸ %s  [%s]"), *UFPGMatchStats::NameOf(KillerPawn), *UFPGMatchStats::NameOf(Victim), *WeaponName)
+			KillerPawn ? FString::Printf(TEXT("%s › %s  [%s]"), *UFPGMatchStats::NameOf(KillerPawn), *UFPGMatchStats::NameOf(Victim), *WeaponName)
 			           : FString::Printf(TEXT("%s 추락"), *UFPGMatchStats::NameOf(Victim)));
 		// 도움 크레딧 (docs/06 §6.6 · D-73) — 도움 판정은 경기 기록(TallyKill)이 격추 사건에 붙여 둠
 		if (Stats->GetEvents().IsValidIndex(KillIndex))

@@ -201,6 +201,12 @@ private:
 	/** 이번 Build 에서 세운 산의 중심 (만년설 원뿔 중복 제거용) */
 	TArray<FVector2D> MountainPeaks;
 	void AddLabel(const FString& Text, const FVector& Location, const FLinearColor& Color);
+	/** 지도 글자를 보는 카메라 쪽으로 돌립니다 (게임 중 0.1초마다) — 고정하면 반대편에서 거울 글자. */
+	void FaceLabels();
+	TArray<TWeakObjectPtr<UTextRenderComponent>> LabelTexts;
+	FTimerHandle LabelTimer;
+	/** 레벨의 하늘 구를 지도보다 훨씬 크게 — 원래 반경 16.4 km 라 도시 크기 맵(D-69) 본부에서 하늘 밖으로 나갔습니다. */
+	void EnlargeSkyDome();
 
 	UInstancedStaticMeshComponent* GetBatch(UStaticMesh* Mesh, const FLinearColor& Color, bool bSolid);
 	UMaterialInstanceDynamic* GetMaterial(const FLinearColor& Color);

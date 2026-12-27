@@ -233,6 +233,13 @@ private:
 	void PaintHeadingTape(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
 	/** D-53 왼쪽 아군 현황 카드 */
 	void PaintRoster(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
+	/** 왼쪽 칸들이 차지한 자리 (아군 현황 · 미니맵) — 화면 가장자리 표시가 비켜 갑니다. */
+	void GetLeftPanelBoxes(const FVector2f& Size, TArray<FBox2f>& Out) const;
+	/**
+	 * 가장자리 표시(반지름 R + Dir 반대쪽 LabelBack 만큼 떨어진 글자)를 Taken 과 겹치지 않을 때까지 화면 가운데 쪽으로 당깁니다.
+	 * 방향은 그대로입니다. OutBounds: 표시와 글자를 감싼 상자.
+	 */
+	static FVector2f PullClear(const TArray<FBox2f>& Taken, FVector2f At, const FVector2f& Dir, float R, float LabelBack, const FVector2f& LabelHalf, FBox2f* OutBounds = nullptr);
 	void PaintCriticalFrame(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
 	void PaintSafeZone(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;
 	void PaintSignals(const FGeometry& Geo, FSlateWindowElementList& Out, int32 Layer) const;

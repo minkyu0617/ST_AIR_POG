@@ -631,7 +631,7 @@ UWidget* UFPGTeamSelectWidget::BuildCenter()
 		St.SetBackgroundColor(FSlateColor(FLinearColor::White));
 		St.SetPadding(FMargin(14.f, 8.f));
 		Box->SetWidgetStyle(St);
-		Box->SetHintText(LOCTEXT("Search", "⌕  검색"));
+		Box->SetHintText(LOCTEXT("Search", "검색"));
 		Box->OnTextChanged.AddDynamic(this, &UFPGTeamSelectWidget::OnSearchChanged);
 		H->AddChildToHorizontalBox(Sized(T, Box, 196.f, 46.f))->SetVerticalAlignment(VAlign_Center);
 		V->AddChildToVerticalBox(H)->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f));

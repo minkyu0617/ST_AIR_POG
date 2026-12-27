@@ -352,7 +352,7 @@ void AFPGPickupField::TickPickups(AFPGAircraftPawn* Pawn)
 			if (Stats)
 			{
 				Stats->Record(EFPGMatchEvent::AircraftOffer, Pawn, nullptr, Offer, 0.f,
-					FString::Printf(TEXT("%s 기체 랜덤박스 ▸ %s 제안"), *UFPGMatchStats::NameOf(Pawn), *Offer.ToString().Replace(TEXT("AIRCRAFT_"), TEXT(""))));
+					FString::Printf(TEXT("%s 기체 랜덤박스 › %s 제안"), *UFPGMatchStats::NameOf(Pawn), *Offer.ToString().Replace(TEXT("AIRCRAFT_"), TEXT(""))));
 			}
 			// 봇·자동 조종: 지금보다 등급이 낮지 않으면 탑승
 			const UFPGDataRegistry* Reg = FPGItems::Registry(this);
@@ -382,7 +382,7 @@ void AFPGPickupField::TickPickups(AFPGAircraftPawn* Pawn)
 			else
 			{
 				Stats->Record(EFPGMatchEvent::Box, Pawn, nullptr, Id, 0.f,
-					FString::Printf(TEXT("%s 랜덤박스 ▸ %s%s"), *Who, *What, Result == UFPGLoadoutComponent::EGive::Refilled ? TEXT(" (탄 +1)") : TEXT("")));
+					FString::Printf(TEXT("%s 랜덤박스 › %s%s"), *Who, *What, Result == UFPGLoadoutComponent::EGive::Refilled ? TEXT(" (탄 +1)") : TEXT("")));
 			}
 		}
 	}
@@ -482,7 +482,7 @@ bool AFPGPickupField::Buy(AFPGAircraftPawn* Pawn, FDock& Dock, int32 OfferIndex)
 		if (UFPGMatchStats* S = UFPGMatchStats::Get(this))
 		{
 			S->Record(EFPGMatchEvent::AircraftSwap, Pawn, nullptr, Id, Row->MarketPrice,
-				FString::Printf(TEXT("%s 비행기 마켓 교체 ▸ %s → %s  −%d  (남은 %d)"), *UFPGMatchStats::NameOf(Pawn),
+				FString::Printf(TEXT("%s 비행기 마켓 교체 › %s → %s  −%d  (남은 %d)"), *UFPGMatchStats::NameOf(Pawn),
 					*Old.ToString().Replace(TEXT("AIRCRAFT_"), TEXT("")), *Id.ToString().Replace(TEXT("AIRCRAFT_"), TEXT("")), Row->MarketPrice, L->GetCredits()));
 		}
 		return true;
@@ -502,7 +502,7 @@ bool AFPGPickupField::Buy(AFPGAircraftPawn* Pawn, FDock& Dock, int32 OfferIndex)
 	if (UFPGMatchStats* S = UFPGMatchStats::Get(this))
 	{
 		S->Record(EFPGMatchEvent::Purchase, Pawn, nullptr, Id, Row->ShopPrice,
-			FString::Printf(TEXT("%s 구매 ▸ %s · %s  −%d  (남은 %d)"), *UFPGMatchStats::NameOf(Pawn), GradeLabel(Row->Grade),
+			FString::Printf(TEXT("%s 구매 › %s · %s  −%d  (남은 %d)"), *UFPGMatchStats::NameOf(Pawn), GradeLabel(Row->Grade),
 				*FPGItemVisuals::GetDisplayName(Id).ToString(), Row->ShopPrice, L->GetCredits()));
 	}
 	return true;

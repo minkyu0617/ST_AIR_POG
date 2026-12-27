@@ -37,6 +37,7 @@ protected:
 private:
 	void SignalPressed();
 	void SignalReleased();
+	void PadSignal(int32 Kind);
 	void PadAttack();
 	void PadOnMyWay();
 	void PadAssist();

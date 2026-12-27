@@ -73,7 +73,10 @@ bool UFPGBotPilotComponent::ApplySignalGoal(const FVector& Loc, float Now)
 	if (Now >= SignalUntil) { return false; }
 	const EFPGSignal Kind = static_cast<EFPGSignal>(SignalKind);
 	const AActor* T = SignalTarget.Get();
-	const FVector Point = T ? T->GetActorLocation() : SignalLocation;
+	// 적이 우리 팀 레이더에서 사라지면 마지막으로 본 자리까지만 압니다 (D-40)
+	const AFPGAircraftPawn* Mine = GetPawn();
+	if (T && AFPGTeamMatchDirector::IsVisibleToTeam(this, Mine ? Mine->GetTeam() : -1, T)) { SignalLocation = T->GetActorLocation(); }
+	const FVector Point = SignalLocation;
 	const float Reach = Tune(TEXT("SIGNAL_REACH_RADIUS_M"), 300.f) * M;
 
 	if (Kind == EFPGSignal::Danger)
@@ -163,7 +166,8 @@ void UFPGBotPilotComponent::Replan()
 		AFPGAircraftPawn* Marked = Cast<AFPGAircraftPawn>(SignalTarget.Get());
 		if (Marked && Marked->GetHealth() && !Marked->GetHealth()->IsDead() && !Marked->IsHidden() && !UFPGLoadoutComponent::AreAllies(Me, Marked))
 		{
-			Best = Marked;
+			// 레이더에서 사라진 적은 쫓지 않고 마지막으로 본 자리로 갑니다 (ApplySignalGoal)
+			if (AFPGTeamMatchDirector::IsVisibleToTeam(this, Me->GetTeam(), Marked)) { Best = Marked; }
 		}
 		else if (SignalTarget.IsValid())
 		{
@@ -297,7 +301,7 @@ void UFPGBotPilotComponent::UseItems()
 		{
 		case EFPGItemEffect::Flare:      bUse = EnumHasAnyFlags(Warn, EFPGWarn::Lock); break;
 		case EFPGItemEffect::Shield:     bUse = EnumHasAnyFlags(Warn, EFPGWarn::Aim | EFPGWarn::Area); break;
-		case EFPGItemEffect::Heal:       bUse = H->GetHealthRatio() < 0.55f && !EnumHasAnyFlags(Warn, EFPGWarn::Lock | EFPGWarn::Aim); break;
+		case EFPGItemEffect::Heal:       bUse = !L->IsHealing() && H->GetHealthRatio() < 0.55f && !EnumHasAnyFlags(Warn, EFPGWarn::Lock | EFPGWarn::Aim); break;
 		case EFPGItemEffect::SpeedBuff:  bUse = (Goal == EGoal::Fight) ? Dist > 1300.f * M : FVector::Dist(GoalLocation, Loc) > 4000.f * M; break;
 		case EFPGItemEffect::Smoke:      bUse = bBehind && Dist < 1500.f * M; break;
 		case EFPGItemEffect::Mine:       bUse = bBehind && Dist < 1200.f * M; break;

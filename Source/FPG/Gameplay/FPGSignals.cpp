@@ -15,10 +15,13 @@
 
 #define LOCTEXT_NAMESPACE "FPGSignals"
 
-FVector FFPGSignal::GetLocation() const
+void UFPGSignalSubsystem::FollowTargets() const
 {
-	const AActor* T = Target.Get();
-	return T ? T->GetActorLocation() : Location;
+	for (FFPGSignal& S : Signals)
+	{
+		const AActor* T = S.Target.Get();
+		if (T && AFPGTeamMatchDirector::IsVisibleToTeam(this, S.Team, T)) { S.Location = T->GetActorLocation(); }
+	}
 }
 
 FText FPGSignals::Label(EFPGSignal Kind)
@@ -152,6 +155,7 @@ EFPGSignalReject UFPGSignalSubsystem::RequestSignal(AFPGAircraftPawn* Sender, EF
 	S.StartTime = Now;
 	S.EndTime = Now + Tune(Kind == EFPGSignal::Ping ? TEXT("SIGNAL_PING_SEC") : TEXT("SIGNAL_LIFETIME_SEC"), Kind == EFPGSignal::Ping ? 20.f : 8.f);
 
+	FollowTargets();   // 대상이 보이면 처음부터 대상 자리에
 	const FFPGSignal Copy = S;   // OnSignal 안에서 배열이 바뀌어도 안전하게
 	if (Copy.Team >= 0) { OrderBots(Copy); }
 	OnSignal.Broadcast(Copy);
@@ -162,6 +166,7 @@ void UFPGSignalSubsystem::GetVisibleSignals(const AFPGAircraftPawn* Viewer, TArr
 {
 	const UWorld* World = GetWorld();
 	const float Now = World ? World->GetTimeSeconds() : 0.f;
+	FollowTargets();
 	for (const FFPGSignal& S : Signals)
 	{
 		if (S.EndTime > Now && IsVisibleTo(S, Viewer)) { Out.Add(S); }

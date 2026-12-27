@@ -496,7 +496,7 @@ void UFPGScenarioHudWidget::BuildTree()
 		V->AddChildToVerticalBox(Sized(T, MakeDynBar([this]()
 		{
 			const AFPGScenarioDirector* D = Director();
-			return D ? D->GetProgress() : 0.f;
+			return D ? D->GetBarRatio() : 0.f;
 		}, Select(), 8.f), 360.f, 8.f))->SetPadding(FMargin(0.f, 4.f));
 		UTextBlock* Sub = MakeDynText([this]()
 		{
