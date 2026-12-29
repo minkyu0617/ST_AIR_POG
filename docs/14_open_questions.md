@@ -811,10 +811,10 @@ UBT가 생성한 `.vsconfig`의 요구 컴포넌트(`Component.Unreal.Ide`, `Com
 | | |
 |---|---|
 | **문제** | 사용자 요청(2026-12-09): "초기화면 몇가지 시안 만들어봤어. 이런 구성으로 초기화면 다시 구성해줘" + 시안 4장 (① 도심 상공 공중전 + L.A.F. ② 같은 배경 + LEGEND / OF THE / AIR FORCE + 부제 ③ 새벽 이착륙장 + 엠블럼 + 금속 글자 ④ 우주 이착륙장 + 같은 구성). 기존 타이틀은 홈과 같은 그린 새벽 하늘 + 왼쪽 정렬 제목 + "아무 키나 누르세요" |
-| **결정** | ① **배경은 키아트 그림**(`/Game/FPG/UI/Title/T_FPG_TitleArt_<STYLE>`) — 지금은 **대장 시안 그림에서 글자 자리만 지운 임시 배경**(`Tools/make_title_art.py`: 제목·엠블럼·안내·저작권·워터마크 자리를 주변 색으로 메움 → 1920×1080) ② **방향 3개를 설정으로 고름**: `Config/DefaultGame.ini [FPG.Title] Style = BATTLE / DAWN / SPACE`, 로고 `Logo = FULL`(LEGEND / OF THE / AIR FORCE + 부제 띠) / `SHORT`(약칭 LAF + 전체 제목 띠). 기본 BATTLE·FULL(대장 선택 전 임시) ③ **제목은 여전히 `GAME_TITLE` 하나**에서 — 줄 나눔(가운데 작은 단어 OF THE 를 작은 줄로)과 약칭(큰 단어 머리글자 = LAF)은 코드가 제목에서 계산. 약칭은 D-07 메모대로 점 없는 LAF(시안 ①의 L.A.F. 와 다름) ④ 새 문자열: `TITLE_TAGLINE` "THE ULTIMATE COMBAT FLIGHT SIMULATOR", `TITLE_PRESS_START` "PRESS START TO ENGAGE", `COPYRIGHT_NOTICE` "© 2026 반석엔터테인먼트. ALL RIGHTS RESERVED." ⑤ 연출: 로고·안내 0.8 초 떠오름, 배경 25 초에 4% 천천히 다가옴, PRESS START 2 초 주기 숨쉬기(시안의 "with soft pulse" 는 표시 문구가 아니라 연출 지시로 봄), 전투 시안은 안내 위아래 반짝이 선, 이착륙장 시안은 서리 유리 판 + 엠블럼(날개 달린 별, 코드로 그린 오리지널 도안) ⑥ 촬영 `Tools/capture_title.ps1` (`-FPGTitleShot -FPGTitleStyle= -FPGTitleLogo=`) |
+| **결정** | ① **배경은 키아트 그림**(`/Game/FPG/UI/Title/T_FPG_TitleArt_<STYLE>`) — 지금은 **대장 시안 그림에서 글자 자리만 지운 임시 배경**(`Tools/make_title_art.py`: 제목·엠블럼·안내·저작권·워터마크 자리를 주변 색으로 메움 → 1920×1080) ② **방향 3개를 설정으로 고름**: `Config/DefaultGame.ini [FPG.Title] Style = BATTLE / DAWN / SPACE`, 로고 `Logo = FULL`(LEGEND / OF THE / AIR FORCE + 부제 띠) / `SHORT`(약칭 LAF + 전체 제목 띠). 기본 BATTLE·FULL(대장 선택 전 임시) ③ **제목은 여전히 `GAME_TITLE` 하나**에서 — 줄 나눔(가운데 작은 단어 OF THE 를 작은 줄로)과 약칭(큰 단어 머리글자 = LAF)은 코드가 제목에서 계산. 약칭은 D-07 메모대로 점 없는 LAF(시안 ①의 L.A.F. 와 다름) ④ 새 문자열: `TITLE_TAGLINE` "THE ULTIMATE COMBAT FLIGHT SIMULATOR", `TITLE_PRESS_START` "PRESS START TO ENGAGE", `COPYRIGHT_NOTICE` "© 2026 코드스톤AI. ALL RIGHTS RESERVED."(처음에는 반석엔터테인먼트, 2026-12-29 D-81 로 변경) ⑤ 연출: 로고·안내 0.8 초 떠오름, 배경 25 초에 4% 천천히 다가옴, PRESS START 2 초 주기 숨쉬기(시안의 "with soft pulse" 는 표시 문구가 아니라 연출 지시로 봄), 전투 시안은 안내 위아래 반짝이 선, 이착륙장 시안은 서리 유리 판 + 엠블럼(날개 달린 별, 코드로 그린 오리지널 도안) ⑥ 촬영 `Tools/capture_title.ps1` (`-FPGTitleShot -FPGTitleStyle= -FPGTitleLogo=`) |
 | **근거** | 시안 4장의 공통 구성을 그대로 따름. 글자를 그림에 굽지 않고 게임이 그려야 제목·언어·저작권 표기를 문자열 테이블 한 곳에서 바꿀 수 있음(D-07·D-13). 시안 속 "AEROCOM STUDIOS"·"2024" 는 이미지 생성기가 넣은 임시 문구로 보고 쓰지 않음 |
 | **한계** | ⚠️ 배경은 **임시** — 시안 원본이 1408×768 이라 1080p 에서 조금 흐리고, 지운 자리(제목 뒤)는 뭉갠 빛으로 메워 제목이 덮음. 이미지 생성기 결과물이라 **전투 시안의 기체가 실존 기체(F-22·F-35)와 닮음** — 출시 키아트로 쓰기 전 라이선스 문제 확인 필요(2026-12-04 메모와 같은 이유). 글꼴은 엔진 기본 Roboto(Black·BoldCondensed·Medium) — 시안의 베벨·크롬 그라데이션 글자는 아직 못 냄(글꼴 머티리얼 필요) |
-| **선택** | 2026-12-09 대장: **1번(전투 + LEGEND / OF THE / AIR FORCE, `Style=BATTLE` `Logo=FULL`) 우선 선택**, 나중에 3·4번(DAWN·SPACE)으로 바꿀 수 있으니 **그 배경 그림은 지우지 않고 유지**. 저작권 표기는 **반석엔터테인먼트** |
+| **선택** | 2026-12-09 대장: **1번(전투 + LEGEND / OF THE / AIR FORCE, `Style=BATTLE` `Logo=FULL`) 우선 선택**, 나중에 3·4번(DAWN·SPACE)으로 바꿀 수 있으니 **그 배경 그림은 지우지 않고 유지**. 저작권 표기는 반석엔터테인먼트 → **코드스톤AI** (2026-12-29 상호 변경, D-81) |
 | **미결정** | ① 나중에 DAWN·SPACE 로 바꿀지 ② 부제 "THE ULTIMATE COMBAT FLIGHT SIMULATOR" 유지 여부(게임은 아케이드라 "SIMULATOR" 가 맞는지) ③ 최종 키아트(고해상도·글자 없는 원본) 제작 방법 |
 | **영향 문서** | [09 §9.1](09_ui_ux_flow.md) · 코드 `Source/FPG/UI/FPGTitleWidget.*` · `Modes/FPGFrontEndGameMode.cpp`(-FPGTitleShot) · `Content/Strings/FPGStrings.csv` · `Config/DefaultGame.ini` · `Tools/make_title_art.py` · `import_title_art.ps1` · `capture_title.ps1` · 원본 `SourceArt/UI/TitleMockups`·`TitleArt` · 작업 정리 [worklog/2026-12-09_title_screen](worklog/2026-12-09_title_screen.md) |
 
@@ -895,6 +895,15 @@ UBT가 생성한 `.vsconfig`의 요구 컴포넌트(`Component.Unreal.Ide`, `Com
 | **확인할 것** (로컬 PC) | 빌드 · `run_match.ps1 -Team` 자동 경기 → `FPG_TEAM_*_ALLY_VIEW.png`(판 시작 10초 뒤 1번 아군 창) · 직접 팀전에서 1~4·0, 격추 후 숫자 키 · 창 열었을 때 프레임 |
 | **로컬 확인** (2026-12-11) | ✅ 같은 빌드·테스트 44개 · `run_match.ps1 -Team -Map MAP_SEOUL` 자동 경기 끝까지(RED 2:0 BLUE) · `FPG_TEAM_*_ALLY_VIEW.png` — 판 시작 10초 뒤 오른쪽 가운데 창(480×270)에 1번 아군(BOT-102 · 암살) 시점이 **실제 그림으로** 나옴(검은·빈 창 아님), 제목 줄·팀 색 테두리, 왼쪽 아군 현황·위 처치 알림·오른쪽 아래 무장 칸과 겹치지 않음 → `SourceArt/TeamBattle/AllyView/`. 고친 것: 현황 칸 이름 앞 번호가 이름을 잘라("BOT-10") 역할 칸 모서리 키캡으로 옮김. **아직**: 직접 조작(1~4·0, 격추 뒤 숫자 키), 창 열었을 때 프레임 측정, 조종석 시점(D-57)에서 창 위치 |
 | **번호 변경** | 브랜치에서 D-43 으로 적었으나 main 의 D-43(시나리오 개편)과 겹쳐 2026-12-10 병합 때 D-59 로 바꿨다가, PC 로컬 main 이 D-58~D-61(로딩 화면·기체 v4 등)을 먼저 써서 **D-63** 으로 다시 바꿈 (관전자는 D-62) |
+
+### D-81. 회사 상호 — 코드스톤AI (영문 CODESTONE AI) ✅ **대장 결정** (2026-12-29)
+| | |
+|---|---|
+| **결정** | 상호를 반석엔터테인먼트에서 **코드스톤AI**(영문 **CODESTONE AI**)로 변경 (대장, 2026-12-29) |
+| **적용** | 타이틀 저작권 줄은 한글 — `FPGStrings.csv` `COPYRIGHT_NOTICE`. 실행 파일 속성(회사·저작권)은 영문 — `Config/DefaultGame.ini` `CompanyName`·`CopyrightNotice` (그전에는 비어 있어 Epic Games 로 표시됐음) |
+| **그대로 둠** | `BS_STUDIO` 폴더·저장소 경로, 지난 작업 기록, 게임 제목·LAF |
+| **미확인** | 새 상호의 상표 충돌 여부. Steam 퍼블리셔 표기는 가입할 때([15](15_steam_release_ops.md)) |
+| **기록** | [작업 정리](worklog/2026-12-29_company_name.md) |
 
 ### D-80. 버그 고치면서 정한 규칙 — 미사일은 아군을 지나감 · 차폐를 켜면 충전 취소 🟡 **잠정 적용 · 직접 해 본 의견 대기** (2026-12-27)
 | | |
